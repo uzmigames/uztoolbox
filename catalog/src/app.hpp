@@ -3,6 +3,7 @@
 #include "background.hpp"
 #include "library.hpp"
 #include "renderer.hpp"
+#include "stage.hpp"
 
 #include <imgui.h>
 
@@ -50,6 +51,14 @@ public:
     void show_side(Side side);
     void show_tab(Tab tab) { tab_ = tab; wake(); }
     bool in_screenshots() const { return tab_ == Tab::Screenshots && shown_.staged; }
+    bool in_set() const { return in_screenshots() && stage_ && stage_->is_open(); }   // the set of a photograph is on the card
+    void go_to(int photograph);                  // the camera flies to where it was taken, on its set
+    int photograph() const { return shot_; }
+    int find_photograph(const std::string& name) const;   // by its title or its file; -1: none
+    Stage* stage() { return stage_.get(); }
+    Lens& lens() { return lens_; }
+    void arrive() { if (flying_ < 1) { flying_ = 1; lens_ = to_; } }   // without the flight
+    void take_photograph();                      // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
     bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
     void show_step(int step);
@@ -116,6 +125,9 @@ private:
     void process_column();
     void screenshots_view(ImVec2 at, ImVec2 size);
     void screenshots_column();
+    void lens_bar();
+    void leave_set();
+    void fly(const Lens& to);
     void gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures);   // all at once, as large as they fit
     void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
     void texture_window();
@@ -170,6 +182,16 @@ private:
     int pace_frames_ = 0;
     float pace_ = 0;                             // pictures a second in the last half second; 0: not known yet
 
+    std::unique_ptr<Stage> stage_;               // only while the screenshots are looked at
+    std::string set_file_;                       // what stage_ shows, or is about to
+    std::atomic<int> set_load_{0};
+    int shot_ = -1;                              // the photograph the camera was sent to
+    Lens lens_, from_, to_, drawn_lens_;
+    float flying_ = 1;                           // 0 to 1 on the way to a photograph; 1: there
+    bool set_changed_ = false;
+    ID3D11ShaderResourceView* set_picture_ = nullptr;
+    int set_width_ = 0, set_height_ = 0;
+
     std::string filter_;
     Order order_ = Order::Newest;
     std::set<std::string> folded_;
@@ -189,7 +211,8 @@ private:
     std::atomic<int> source_load_{0};
 
     bool helpers_ = false;
-    Child lister_, builder_;
+    Child lister_, builder_, photographer_;
+    std::string photographing_;                  // the file it is working on
     std::vector<std::unique_ptr<FolderWatch>> watches_;
     ULONGLONG refresh_at_ = 0, refreshed_ = 0, build_after_ = 0;
     bool listing_ = false;                       // lister_ is refreshing the index (else it draws a tile)

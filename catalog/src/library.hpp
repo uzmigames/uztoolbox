@@ -1,5 +1,6 @@
 // What the catalogue lists: the index written by Pipeline/panel/portal.py, its filter, its order and its wording.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -13,6 +14,13 @@ struct MapFile { std::string kind, path, size; };   // paths are relative to the
 struct TextureSet { std::string name; std::vector<MapFile> maps; };
 
 struct Shot { std::string name, path; int width = 0, height = 0; };   // a picture worth seeing of a step
+
+struct Photograph : Shot {    // a picture of the finished model on its own set
+    std::string set;                   // the file of that set; empty: it was not made for the catalogue
+    bool own = false, framed = false;  // taken here, from the view in lens: camera, target, millimetres, stop, focus, light
+    std::array<float, 10> lens{};
+    std::string state;                 // of one's own: waiting for its final picture, done, failed
+};
 
 struct Coat { std::string name, state, fresh; };   // of the paint that is being made: done, now, waiting; fresh: painted, exporting (not on the model yet)
 
@@ -46,7 +54,7 @@ struct Listed {   // one model
     bool seen_from = false;              // the scene has its own view: turned and raised by these angles, in radians
     float yaw = 0, pitch = 0;
     bool staged = false;     // it is finished and its biome has a map: it has a tab for its photographs, also while there are none
-    std::vector<Shot> photographs;       // of the model on its own set, for the stores
+    std::vector<Photograph> photographs; // of the model on its own set, for the stores
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model

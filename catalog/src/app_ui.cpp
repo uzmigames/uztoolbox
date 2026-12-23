@@ -103,6 +103,7 @@ constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow};
 }  // namespace
 
 void App::ui() {
+    if (stage_ && !(in_screenshots() && in_area())) leave_set();   // its memory is given back
     if (!window_open_ && source_.texture) {
         source_ = {};
         renderer_.context()->ClearState();
@@ -346,9 +347,7 @@ void App::toolbar(ImVec2 at, float width, float height) {
         ImGui::SameLine(0, px(18));
     }
     if (in_screenshots()) {
-        ImGui::AlignTextToFramePadding();
-        const auto count = shown_.photographs.size();
-        ImGui::TextDisabled("%s", count ? (std::to_string(count) + (count == 1 ? " picture" : " pictures") + " \xc2\xb7 a click opens one at full size").c_str() : "none yet");
+        lens_bar();
         ImGui::End();
         return;
     }
@@ -674,13 +673,6 @@ void App::process_view(ImVec2 at, ImVec2 size) {
     gallery(at, size, step.pictures);
 }
 
-void App::screenshots_view(ImVec2 at, ImVec2 size) {
-    if (!shown_.photographs.empty()) return gallery(at, size, shown_.photographs);
-    const char* const text = "This model has not been photographed yet.";
-    const auto t = ImGui::CalcTextSize(text);
-    GetWindowDrawList()->AddText({at.x + (size.x - t.x) / 2, at.y + (size.y - t.y) / 2}, kDim, text);
-}
-
 // Every picture at once, as large as they fit: the middle never scrolls.
 void App::gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures) {
     auto* draw = GetWindowDrawList();
@@ -945,29 +937,6 @@ void App::object_list() {
     reveal_ = false;
     listed_ = under;
     if (chosen != view_.only) show_object(chosen);
-}
-
-void App::screenshots_column() {
-    ImGui::Dummy({1, px(4)});
-    ImGui::PushFont(bold(), 0);
-    ImGui::TextColored(ImColor(kAccent), "Screenshots");
-    ImGui::PopFont();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
-    auto* draw = GetWindowDrawList();
-    const float height = ImGui::GetTextLineHeight() + px(9);
-    for (const auto& s : shown_.photographs) {
-        const auto lo = ImGui::GetCursorScreenPos();
-        const ImVec2 span{ImGui::GetContentRegionAvail().x, height};
-        ImGui::PushID(s.path.c_str());
-        if (ImGui::InvisibleButton("photograph", span)) open_shot(s);
-        ImGui::PopID();
-        if (ImGui::IsItemHovered()) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, kRaised, px(4));
-        const std::string pixels = std::to_string(s.width) + " \xc3\x97 " + std::to_string(s.height);
-        const float tail = ImGui::CalcTextSize(pixels.c_str()).x, y = lo.y + (height - ImGui::GetTextLineHeight()) / 2;
-        draw->AddText({lo.x + px(6), y}, kText, clipped(s.name, span.x - tail - px(24)).c_str());
-        draw->AddText({lo.x + span.x - tail - px(6), y}, kDim, pixels.c_str());
-    }
-    ImGui::PopStyleVar();
 }
 
 void App::process_column() {

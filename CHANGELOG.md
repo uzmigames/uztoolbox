@@ -17,7 +17,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
   card time over the model, and switches between its levels of detail. A sign marks finished models, and the props of an
   environment are one scene in which a click shows one of them alone. The list has four
   tabs (creatures, players, maps, visual effects) and can be grouped in each, with groups that close.
-  A finished creature whose biome has a map has a tab for its screenshots, photographs of the model in a set of its own.
+  A finished creature whose biome has a map has a tab for its screenshots: the set of each photograph in 3D, lit as in the
+  photograph, with a free camera (lens, aperture, focus, light) and a button that takes further pictures.
 - **Delivery:** `delivery.consolidate` joins the pieces of a creature into one skinned mesh with material atlases,
   sockets, collision boxes and LODs. `delivery.cook_uzengine` writes the UzEngine files of a delivery.
 - **Export:** `export.skinned_glb`, `export.textured_glb` and `export.skinned_textured_glb`, each verified by importing

@@ -57,6 +57,7 @@ App::~App() {
     ++source_load_;
     ++level_load_;
     ++shots_load_;
+    ++set_load_;
     loads_.reset();
     pictures_.reset();
     ImGui_ImplDX11_Shutdown();
@@ -202,6 +203,7 @@ void App::show_step(int step) {
 }
 
 void App::show(const Entry& entry, const Listed& model, bool keep) {
+    if (stage_) leave_set();
     follow(entry, model);
     ++level_load_;
     level_ = 0;
@@ -430,7 +432,7 @@ bool App::animating() const { return playing && view_.clip >= 0 && view_.mode !=
 
 std::vector<HANDLE> App::handles() const {
     std::vector<HANDLE> all{wake_event_};
-    for (const auto* child : {&lister_, &builder_}) if (child->running()) all.push_back(child->handle());
+    for (const auto* child : {&lister_, &builder_, &photographer_}) if (child->running()) all.push_back(child->handle());
     for (const auto& w : watches_) all.push_back(w->handle());
     return all;
 }
@@ -504,6 +506,22 @@ void App::run_helpers() {
                 }
         }
     }
+    if (const auto code = photographer_.finished()) {
+        if (*code) failed_.insert(photographing_);
+        photographing_.clear();
+        refresh_at_ = 1;
+        wake();
+    }
+    if (!photographer_.running() && !refresh_at_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
+        for (const auto& e : library_.entries)
+            for (const auto& m : e.models)
+                for (const auto& p : m.photographs) {
+                    if (photographer_.running() || !p.own || p.state != "waiting" || failed_.contains(p.path)) continue;
+                    photographing_ = p.path;
+                    if (!photographer_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --photograph \"" + wide(e.id).wstring() + L"\" \"" + wide(p.path).stem().wstring() + L"\"",
+                                             root_, cache_ / "photograph.log")) { failed_.insert(p.path); photographing_.clear(); }
+                    wake();
+                }
     if (!builder_.running() && now >= build_after_) {
         build_after_ = 0;
         const bool reading = (lister_.running() && listing_) || (refresh_at_ && now >= refresh_at_);   // the list still says what was just built

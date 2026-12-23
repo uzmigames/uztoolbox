@@ -1010,6 +1010,138 @@ if sys.argv[1] == '--index':
     CHECK(until([&] { return app.next_deadline() != INFINITE; }) && app.next_deadline() <= 20000);   // the list will be read again
 }
 
+// The set of a photograph: a red wall 4 m wide at y = 0 with a white light on it, seen by its camera from 3 m in front.
+void write_set(const fs::path& file, std::uint8_t red) {
+    std::string bytes;
+    json blocks;
+    const auto block = [&](const char* name, const void* data, std::size_t size) {
+        blocks[name] = {bytes.size(), size};
+        bytes.append(static_cast<const char*>(data), size);
+        bytes.resize((bytes.size() + 15) / 16 * 16);
+    };
+    std::string v;
+    for (int k = 0; k < 4; ++k) {
+        const float at[3] = {k == 1 || k == 2 ? 2.f : -2.f, 0, k >= 2 ? 2.f : 0.f};
+        const std::int16_t normal[4] = {0, -32767, 0, 0};
+        const std::uint16_t uv[2] = {0, 0}, light[4] = {0x3c00, 0x3c00, 0x3c00, 0};   // 1, 1, 1 on part 0
+        const std::uint8_t a[4] = {red, 0, 0, 255}, b[4] = {0, 255, 0, 0};
+        v.append(reinterpret_cast<const char*>(at), 12).append(reinterpret_cast<const char*>(normal), 8).append(reinterpret_cast<const char*>(uv), 4);
+        v.append(reinterpret_cast<const char*>(light), 8).append(reinterpret_cast<const char*>(a), 4).append(reinterpret_cast<const char*>(b), 4);
+    }
+    block("vertices", v.data(), v.size());
+    const std::uint32_t index[6] = {0, 1, 2, 0, 2, 3};
+    block("indices", index, sizeof index);
+    const float part[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0};
+    block("parts", part, sizeof part);
+    std::vector<std::uint16_t> cube;   // each colour by its own light, in stops
+    for (int i = 0; i < 8; ++i) for (const int on : {i & 1, i >> 1 & 1, i >> 2 & 1, 1}) cube.push_back(on ? 65535 : 0);
+    block("cube", cube.data(), cube.size() * 2);
+    const std::vector<std::uint16_t> dark((8 * 4 + 4 * 2 + 2) * 4, 0);
+    block("round", dark.data(), dark.size() * 2);
+    json matt = json::array();
+    for (int i = 0; i < 9; ++i) matt.push_back({i ? 0. : 1., i ? 0. : 1., i ? 0. : 1.});
+    std::string head = json{{"format", "uz.set/2"}, {"name", file.stem().string()}, {"title", "Wall"}, {"camera", {{"at", {0, -3, 1}}, {"target", {0, 0, 1}}, {"lens", 50}, {"stop", 8}, {"focus", {0, 0, 1}}}},
+        {"finish", {{"exposure", 0}, {"saturation", 1}, {"vignette", 0}, {"bloom", 0}, {"fog", 0}, {"fog_colour", {0, 0, 0}}}}, {"matt", matt}, {"round", {{8, 4, 0}, {4, 2, .5}, {2, 1, 1}}},
+        {"cube", {{"side", 2}, {"low", -10}, {"span", 16}}}, {"steep", {{"stone", 1}, {"crust", 1}, {"grain", 0}}}, {"melt", {{"near", 0}, {"far", 0}, {"glow", 0}, {"level", -.05}}}, {"grain", 1},
+        {"textures", {{{"file", "melt.png"}, {"kind", "color"}}, {{"file", "grain.png"}, {"kind", "data"}}}}, {"draws", {{{"kind", "standin"}, {"first", 0}, {"count", 6}, {"maps", json::array()}}}}, {"blocks", blocks}}.dump();
+    const auto size = static_cast<std::uint32_t>(head.size());
+    write(file, "UZSET002" + std::string(reinterpret_cast<const char*>(&size), 4) + head + bytes);
+}
+
+void test_set(const fs::path& work) {
+    // the camera: it turns round what it looks at, stays in the room and above the ground, and flies without a jump
+    Lens l;
+    const float reach = l.distance();
+    l.turn(1, .2f);
+    CHECK(about(l.distance(), reach) && about(l.target.z, 0) && !about(l.at.x, 0));
+    l.turn(0, -9);
+    CHECK(l.at.z >= .049f);
+    l = Lens();
+    l.closer(.5f);
+    CHECK(about(l.distance(), reach / 2) && about(l.focus, 3 - reach / 2));
+    l.move(1, 0);
+    CHECK(l.target.x > .1f && about(l.at.x, l.target.x) && about(l.distance(), reach / 2));
+    for (int i = 0; i < 200; ++i) l.closer(1.3f);
+    CHECK(std::hypot(l.at.x, l.at.y) <= 7.501f);
+    Lens there;
+    there.at = {3, 0, 1};
+    there.mm = 90;
+    CHECK(between(Lens(), there, 0) == Lens() || about(between(Lens(), there, 0).at.y, -3));
+    CHECK(between(Lens(), there, 1) == there && about(between(Lens(), there, .5f).distance(), there.distance(), .01f));
+
+    // the file
+    const auto root = work / "stage";
+    const auto cache = root / "Pipeline/panel/cache";
+    const auto sets = cache / "sets/Demons/Beast";
+    write_set(sets / "01-lair.uzset", 250);
+    write_set(sets / "02-hall.uzset", 0);
+    std::ifstream in(sets / "01-lair.uzset", std::ios::binary);
+    const std::string whole{std::istreambuf_iterator<char>(in), {}};
+    write(work / "short.uzset", whole.substr(0, whole.size() - 200));
+    write(work / "other.uzset", "something else entirely");
+    CHECK(throws([&] { read_set(work / "short.uzset"); }) && throws([&] { read_set(work / "other.uzset"); }) && throws([&] { read_set(work / "none.uzset"); }));
+    CHECK(about(read_set(sets / "01-lair.uzset").lens.focus, 3));
+    write_png(root / "melt.png", {4, 4, std::vector<std::uint8_t>(64, 0)});
+    write_png(root / "grain.png", {4, 4, std::vector<std::uint8_t>(64, 128)});
+
+    // the tab: the set of the first photograph, the camera in the hand, a click on another photograph, one taken here
+    fs::create_directories(cache / "glb");
+    fs::copy_file(work / "red.glb", cache / "glb/one.glb");
+    write_png(root / "paint.png", {4, 4, std::vector<std::uint8_t>(64, 200)});
+    const std::string folder = "Creatures/Demons/Beast/Screenshots/";
+    fs::create_directories(root / folder);
+    auto m = listed("00-Body", glb_of("one"), 12, 2);
+    m["process"] = json::array({step("concept", "done")});
+    m["screenshots"] = json::array();
+    for (const auto* name : {"01-lair", "02-hall"}) {
+        write_png(root / (folder + name + ".png"), {16, 9, std::vector<std::uint8_t>(16 * 9 * 4, 99)});
+        m["screenshots"].push_back({{"name", name}, {"path", folder + name + ".png"}, {"width", 16}, {"height", 9}, {"set", std::string("Pipeline/panel/cache/sets/Demons/Beast/") + name + ".uzset"}});
+    }
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {m})}));
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Beast");
+    Hand hand(app);
+    hand.settle();
+    app.show_tab(Tab::Screenshots);
+    hand.frame();
+    hand.settle();
+    CHECK(app.in_set() && app.photograph() == 0 && app.stage()->set().name == "01-lair" && app.status().empty());
+    if (!app.in_set()) throw std::runtime_error("the set did not open: " + app.status());
+    const auto seen = [&](float x, float y) { return at(hand.read(), static_cast<int>(x), static_cast<int>(y)); };
+    const auto lit = seen(788, 434);
+    CHECK(lit.r > lit.g + 40 && about(app.lens().distance(), 3));
+    CHECK(about(app.stage()->distance_at(.5f, .5f).value_or(0), 3, .02f) && !app.stage()->distance_at(.5f, 1.5f));
+    app.lens().light = -2;
+    hand.frame();
+    CHECK(seen(788, 434).r + 10 < lit.r);
+    app.lens().light = 0;
+    const Lens was = app.lens();
+    hand.drag(0, 788, 434, 838, 424);
+    CHECK(app.lens().at.x < was.at.x - .1f && about(app.lens().distance(), 3, .01f));
+    hand.drag(1, 788, 434, 838, 434);
+    CHECK(app.lens().target.x < was.target.x - .05f);
+    hand.wheel(3);
+    CHECK(app.lens().distance() < 2.5f);
+    app.take_photograph();
+    CHECK(app.status().empty() && app.shown().photographs.size() == 3 && app.photograph() == 2 && app.shown().photographs[2].own);
+    const auto kept = json::parse(std::ifstream(root / folder / "views.json"));
+    CHECK(kept["views"].size() == 1 && kept["views"][0]["set"] == "01-lair" && kept["views"][0]["state"] == "waiting" && fs::exists(root / app.shown().photographs[2].path));
+    const Lens mine = app.lens();
+    app.go_to(1);
+    hand.settle();
+    app.arrive();
+    hand.frame();
+    CHECK(app.stage()->set().name == "02-hall" && about(app.lens().at.x, 0) && seen(788, 434).r < 60);
+    app.go_to(2);   // back to one's own view: its set and its camera
+    hand.settle();
+    for (int i = 0; i < 80; ++i) hand.frame(.016f);
+    CHECK(app.stage()->set().name == "01-lair" && about(app.lens().at.x, mine.at.x) && about(app.lens().focus, mine.focus));
+    app.show_tab(Tab::Model);
+    hand.settle();
+    CHECK(!app.stage() && app.renderer().model() && seen(788, 434).r > 80);   // its memory is given back, the model is as it was
+}
+
 }  // namespace
 
 int main(int count, char** list) {
@@ -1025,7 +1157,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"groups", test_groups}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

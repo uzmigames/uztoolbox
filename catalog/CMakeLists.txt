@@ -28,6 +28,14 @@ foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
         DEPENDS src/shaders.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
+foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish)
+    string(SUBSTRING ${entry} 0 1 stage)
+    string(TOLOWER ${stage} stage)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
+        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/stage.hlsl"
+        DEPENDS src/stage.hlsl VERBATIM)
+    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
 foreach(entry PSEasu PSRcas)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /O3 /T ps_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/fsr.hlsl"
@@ -42,12 +50,12 @@ target_include_directories(catalog_imgui SYSTEM PUBLIC ${IMGUI})
 target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_compile_options(catalog_imgui PRIVATE /W0)
 
-add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp ${SHADER_HEADERS})
+add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/stage.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party)
 target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32)
 
-add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/background.cpp)
+add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/background.cpp)
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32)
 
 add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)

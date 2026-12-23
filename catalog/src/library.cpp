@@ -65,7 +65,18 @@ Listed read_model(const json& j) {
         }
     if (const auto taken = j.find("screenshots"); taken != j.end()) {
         m.staged = true;
-        for (const auto& p : *taken) m.photographs.push_back(read_shot(p));
+        for (const auto& p : *taken) {
+            Photograph o;
+            static_cast<Shot&>(o) = read_shot(p);
+            o.set = text(p, "set");
+            o.own = p.value("own", false);
+            o.state = text(p, "state");
+            if (const auto lens = p.find("lens"); lens != p.end()) {
+                o.lens = lens->get<std::array<float, 10>>();
+                o.framed = true;
+            }
+            m.photographs.push_back(std::move(o));
+        }
     }
     m.lods = j.value("lods", std::vector<std::string>{});
     if (const auto scene = j.find("scene"); scene != j.end())
