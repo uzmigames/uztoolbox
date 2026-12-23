@@ -100,6 +100,7 @@ int screenshot(App& app, const Arguments& a) {
         settle(app);
         app.arrive();
         if (!app.stage() || !app.stage()->is_open()) throw std::runtime_error(app.status().empty() ? "this photograph has no set" : app.status());
+        app.light_set();
         if (!a.has("ui")) {
             app.stage()->draw(app.lens(), width, height);
             write_png(wide(a.get("screenshot")), app.renderer().read_back(app.stage()->drawn()));
@@ -170,6 +171,7 @@ int screenshot(App& app, const Arguments& a) {
     for (int i = 0; i < 6; ++i) {   // the first frames find out what the list needs
         app.draw_frame(target.Get(), width, height, 0);
         settle(app);
+        app.light_set();
     }
     write_png(file, r.read_back(screen.Get()));
     return 0;

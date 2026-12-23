@@ -1,4 +1,4 @@
-#include "stage.hpp"
+#include "stage_data.hpp"
 
 #include "library.hpp"
 #include "shaders/PSBright.h"
@@ -10,7 +10,6 @@
 #include "shaders/VSSet.h"
 #include "shaders/VSWhole.h"
 
-#include <DirectXPackedVector.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -24,30 +23,6 @@ using namespace DirectX;
 namespace catalog {
 namespace {
 
-constexpr int kSamples = 4, kVertex = 40, kPart = 64;
-constexpr float kFrame = 36, kGround = .05f, kRoom = 7.5f, kClosest = .25f;   // millimetres; metres
-constexpr const char* kKinds[] = {"model", "prop", "rock basalt", "rock stone", "crust", "melt", "standin", "ember", "ash"};   // as in stage.hlsl
-
-struct FrameData {
-    XMFLOAT4X4 view_proj;
-    XMFLOAT3 eye; float fog;
-    XMFLOAT3 fog_colour; float round_mips;
-    XMFLOAT4 matt[9], steep, lens, finish, cube, melt_edge;
-};
-struct DrawData { unsigned kind = 0; float pad[3]{}; XMFLOAT4 size{}; };
-
-void check(HRESULT hr, const char* what) {
-    if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);
-}
-
-Com<ID3D11Buffer> buffer(ID3D11Device* device, std::size_t bytes, UINT bind, const void* data, UINT misc = 0, UINT stride = 0) {
-    const D3D11_BUFFER_DESC d{static_cast<UINT>(bytes), data ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DEFAULT, bind, 0, misc, stride};
-    const D3D11_SUBRESOURCE_DATA from{data, 0, 0};
-    Com<ID3D11Buffer> out;
-    check(device->CreateBuffer(&d, data ? &from : nullptr, &out), "no memory for the set");
-    return out;
-}
-
 XMFLOAT3 triple(const nlohmann::json& j) { return {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>()}; }
 
 }  // namespace
@@ -58,8 +33,8 @@ float Lens::distance() const { return XMVectorGetX(XMVector3Length(XMLoadFloat3(
 
 void Lens::hold() {
     const float round = std::hypot(at.x, at.y);
-    if (round > kRoom) { at.x *= kRoom / round; at.y *= kRoom / round; }
-    at.z = std::clamp(at.z, kGround, kRoom);
+    if (round > room) { at.x *= room / round; at.y *= room / round; }
+    at.z = std::clamp(at.z, kGround, room);
 }
 
 void Lens::turn(float yaw, float pitch) {
@@ -76,14 +51,14 @@ void Lens::move(float right, float up) {
     const XMVECTOR by = side * (right * tall) + XMVector3Cross(side, ahead) * (up * tall);
     XMFLOAT3 new_target;
     XMStoreFloat3(&new_target, to + by);
-    if (std::hypot(new_target.x, new_target.y) > kRoom || new_target.z < -.2f || new_target.z > kRoom) return;
+    if (std::hypot(new_target.x, new_target.y) > room || new_target.z < -.2f || new_target.z > room) return;
     target = new_target;
     XMStoreFloat3(&at, eye + by);
     hold();
 }
 
 void Lens::closer(float factor) {
-    const float was = distance(), now = std::clamp(was * factor, kClosest, 2 * kRoom), k = now / was;
+    const float was = distance(), now = std::clamp(was * factor, kClosest, 2 * room), k = now / was;
     at = {target.x + (at.x - target.x) * k, target.y + (at.y - target.y) * k, target.z + (at.z - target.z) * k};
     focus = std::max(.1f, focus + now - was);   // what was sharp stays sharp
     hold();
@@ -108,18 +83,19 @@ Lens between(const Lens& a, const Lens& b, float t) {
     out.stop = mix(a.stop, b.stop);
     out.focus = mix(a.focus, b.focus);
     out.light = mix(a.light, b.light);
+    out.room = b.room;
     return t >= 1 ? b : out;
 }
 
 // ---- the file
 
-Set read_set(const std::filesystem::path& file) {
+Set read_set(const std::filesystem::path& file, const std::filesystem::path& root, const std::filesystem::path& glb) {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     const auto size = in ? static_cast<std::size_t>(in.tellg()) : 0;
     char magic[8]{};
     std::uint32_t head = 0;
     in.seekg(0);
-    if (size < 12 || !in.read(magic, 8) || std::memcmp(magic, "UZSET002", 8) || !in.read(reinterpret_cast<char*>(&head), 4) || size < 12 + std::size_t{head})
+    if (size < 12 || !in.read(magic, 8) || (std::memcmp(magic, "UZSET002", 8) && std::memcmp(magic, "UZSET003", 8)) || !in.read(reinterpret_cast<char*>(&head), 4) || size < 12 + std::size_t{head})
         throw std::runtime_error("this set cannot be read: " + file.filename().string());
     std::string text(head, 0);
     in.read(text.data(), head);
@@ -136,17 +112,15 @@ Set read_set(const std::filesystem::path& file) {
         s.lens.mm = c.value("lens", 50.f);
         s.lens.stop = c.value("stop", 8.f);
         const auto sharp = c.contains("focus") ? triple(c.at("focus")) : s.lens.target;
+        s.lens.room = j.value("room", s.lens.room);
         s.lens.focus = std::hypot(sharp.x - s.lens.at.x, sharp.y - s.lens.at.y, sharp.z - s.lens.at.z);
         const auto& f = j.at("finish");
         s.exposure = f.at("exposure"); s.saturation = f.at("saturation"); s.vignette = f.at("vignette"); s.bloom = f.at("bloom"); s.fog = f.at("fog");
-        s.fog_colour = triple(f.at("fog_colour"));
-        for (int i = 0; i < 9; ++i) { const auto v = triple(j.at("matt").at(i)); s.matt[i] = {v.x, v.y, v.z, 0}; }
         const auto& steep = j.at("steep");
         const auto& melt = j.at("melt");
         s.steep = {steep.at("stone"), steep.at("crust"), steep.at("grain"), melt.at("glow")};
         s.cube_side = j.at("cube").at("side"); s.cube_low = j.at("cube").at("low"); s.cube_span = j.at("cube").at("span");
         s.grain = j.at("grain");
-        for (const auto& r : j.at("round")) s.round.push_back({r.at(0).get<int>(), r.at(1).get<int>()});
         for (const auto& t : j.at("textures")) {
             const std::string kind = t.at("kind");
             s.textures.push_back({t.at("file"), kind == "color" ? Texel::Color : kind == "normal" ? Texel::Normal : Texel::Data});
@@ -158,10 +132,18 @@ Set read_set(const std::filesystem::path& file) {
             if (at + long_ > s.bytes.size() || (wanted && long_ < wanted)) throw std::runtime_error("this set is cut off: " + file.filename().string());
             return long_;
         };
+        block("cube", s.cube, std::size_t(s.cube_side) * s.cube_side * s.cube_side * 8);
+        if (magic[7] == '3') {   // its light and its reflections are made here
+            s.live = Live::read(j, s.bytes, root, glb);
+            for (int w = 1024; w >= 16; w /= 2) s.round.push_back({w, w / 2});
+            return s;
+        }
+        s.fog_colour = triple(f.at("fog_colour"));
+        for (int i = 0; i < 9; ++i) { const auto v = triple(j.at("matt").at(i)); s.matt[i] = {v.x, v.y, v.z, 0}; }
+        for (const auto& r : j.at("round")) s.round.push_back({r.at(0).get<int>(), r.at(1).get<int>()});
         s.vertices_size = block("vertices", s.vertices, kVertex);
         s.indices_size = block("indices", s.indices, 12);
         s.parts_size = block("parts", s.parts, kPart);
-        block("cube", s.cube, std::size_t(s.cube_side) * s.cube_side * s.cube_side * 8);
         std::size_t texels = 0;
         for (const auto& r : s.round) texels += std::size_t(r[0]) * r[1];
         block("round", s.view, texels * 8);
@@ -230,6 +212,7 @@ Stage::Stage(Renderer& renderer) : renderer_(renderer), device_(renderer.device(
     d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
     d.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
     check(device_->CreateDepthStencilState(&d, &depth_on_), "depth");
+    prepare_light();
 }
 
 Stage::Target Stage::target(int width, int height, DXGI_FORMAT format, int samples) {
@@ -246,7 +229,7 @@ Stage::Target Stage::target(int width, int height, DXGI_FORMAT format, int sampl
 
 void Stage::resize(int width, int height) {
     if (width == shown_.width && height == shown_.height) return;
-    samples_ = folded_ = open_ = shown_ = {};
+    samples_ = folded_ = open_ = shown_ = air_ = {};
     glow_.clear();
     samples_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, kSamples);
     const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_D32_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
@@ -255,6 +238,7 @@ void Stage::resize(int width, int height) {
     check(device_->CreateDepthStencilView(depth_.Get(), nullptr, &dsv_), "depth");
     folded_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
     open_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    air_ = target((width + 1) / 2, (height + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT);
     shown_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
     for (int w = width / 2, h = height / 2; w > 12 && h > 12 && glow_.size() < 7; w /= 2, h /= 2) glow_.push_back(target(w, h, DXGI_FORMAT_R11G11B10_FLOAT));
 }
@@ -269,7 +253,8 @@ void Stage::close() {
     set_ = {};
     vertices_.Reset(); indices_.Reset(); parts_.Reset(); parts_view_.Reset(); round_.Reset(); cube_.Reset();
     textures_.clear();
-    samples_ = folded_ = open_ = shown_ = {};
+    forget_light();
+    samples_ = folded_ = open_ = shown_ = air_ = {};
     glow_.clear();
     depth_.Reset();
     dsv_.Reset();
@@ -279,10 +264,24 @@ void Stage::close() {
 
 void Stage::open(Set&& set, std::map<std::string, Picture>&& pictures) {
     vertices_.Reset(); indices_.Reset(); parts_.Reset(); parts_view_.Reset();
+    forget_light();
     set_ = std::move(set);
     std::erase_if(textures_, [&](const auto& t) { return std::none_of(set_.textures.begin(), set_.textures.end(), [&](const auto& w) { return w.file == t.first; }); });
     for (const auto& t : set_.textures)
         if (const auto p = pictures.find(t.file); p != pictures.end() && !p->second.rgba.empty()) textures_[t.file] = renderer_.upload(p->second, t.texel, true);
+    if (set_.live) open_live();
+    else open_measured();
+    const auto side = static_cast<UINT>(set_.cube_side);
+    const D3D11_TEXTURE3D_DESC cube{side, side, side, 1, DXGI_FORMAT_R16G16B16A16_UNORM, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
+    const D3D11_SUBRESOURCE_DATA cells{set_.bytes.data() + set_.cube, side * 8, side * side * 8};
+    Com<ID3D11Texture3D> block;
+    check(device_->CreateTexture3D(&cube, &cells, &block), "colours");
+    check(device_->CreateShaderResourceView(block.Get(), nullptr, cube_.ReleaseAndGetAddressOf()), "colours");
+    set_.bytes.clear();
+    set_.bytes.shrink_to_fit();
+}
+
+void Stage::open_measured() {
     // the square of melt goes behind the last vertices, with a part of its own that leaves it where it is
     const auto* bytes = set_.bytes.data();
     const auto count = static_cast<std::uint32_t>(set_.vertices_size / kVertex), parts = static_cast<std::uint32_t>(set_.parts_size / kPart);
@@ -322,14 +321,6 @@ void Stage::open(Set&& set, std::map<std::string, Picture>&& pictures) {
     Com<ID3D11Texture2D> flat;
     check(device_->CreateTexture2D(&view, levels.data(), &flat), "reflections");
     check(device_->CreateShaderResourceView(flat.Get(), nullptr, round_.ReleaseAndGetAddressOf()), "reflections");
-    const auto side = static_cast<UINT>(set_.cube_side);
-    const D3D11_TEXTURE3D_DESC cube{side, side, side, 1, DXGI_FORMAT_R16G16B16A16_UNORM, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    const D3D11_SUBRESOURCE_DATA cells{bytes + set_.cube, side * 8, side * side * 8};
-    Com<ID3D11Texture3D> block;
-    check(device_->CreateTexture3D(&cube, &cells, &block), "colours");
-    check(device_->CreateShaderResourceView(block.Get(), nullptr, cube_.ReleaseAndGetAddressOf()), "colours");
-    set_.bytes.clear();
-    set_.bytes.shrink_to_fit();
 }
 
 void Stage::pass(ID3D11PixelShader* shader, const Target& to, const Target& from, const Target* glow) {
@@ -348,15 +339,70 @@ void Stage::pass(ID3D11PixelShader* shader, const Target& to, const Target& from
     context_->Draw(3, 0);
 }
 
-ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height) {
+void Stage::draw_pieces(const FrameData& f, bool with_model, int chosen) {   // into the target and with the pixel shader that are bound
+    context_->UpdateSubresource(frame_.Get(), 0, nullptr, &f, 0, 0);
+    ID3D11Buffer* constants[] = {frame_.Get(), draw_.Get()};
+    ID3D11SamplerState* samplers[] = {tiling_.Get(), edge_.Get(), around_.Get()};
+    context_->GSSetShader(nullptr, nullptr, 0);
+    context_->VSSetConstantBuffers(0, 2, constants);
+    context_->PSSetConstantBuffers(0, 2, constants);
+    context_->PSSetSamplers(0, 3, samplers);
+    context_->VSSetShaderResources(0, 1, parts_view_.GetAddressOf());
+    context_->PSSetShaderResources(0, 1, parts_view_.GetAddressOf());
+    const auto map = [&](int i) { const auto t = i < 0 ? textures_.end() : textures_.find(set_.textures[i].file); return t == textures_.end() ? nullptr : t->second.view.Get(); };
+    ID3D11ShaderResourceView* grain = map(set_.grain);
+    context_->PSSetShaderResources(5, 1, &grain);
+    context_->RSSetState(both_sides_.Get());
+    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+    const UINT stride = kVertex, offset = 0;
+    context_->IASetInputLayout(layout_.Get());
+    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
+    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->VSSetShader(vs_set_.Get(), nullptr, 0);
+    DrawData o;
+    const auto next = [&](unsigned kind, const int (&of)[4]) {
+        ID3D11ShaderResourceView* maps[4];
+        for (int k = 0; k < 4; ++k) maps[k] = map(of[k]);
+        context_->PSSetShaderResources(1, 4, maps);
+        o.kind = kind;
+        context_->UpdateSubresource(draw_.Get(), 0, nullptr, &o, 0, 0);
+    };
+    if (set_.live) {
+        ID3D11ShaderResourceView* in[] = {places_view_.Get(), gathered_view_.Get()};
+        context_->VSSetShaderResources(10, 2, in);
+        o.live = 1;
+        o.share = 1.f / std::max(rounds_, 1);
+        o.chosen = chosen;
+        for (const auto& b : set_.live->batches) {
+            if (!with_model && !b.kind) continue;
+            o.first = b.first;
+            next(b.kind, b.maps);
+            context_->DrawIndexedInstanced(b.range.count, b.count, b.range.first, static_cast<INT>(b.range.base), 0);
+        }
+    }
+    for (const auto& d : set_.draws) {
+        next(d.kind, d.maps);
+        context_->DrawIndexed(d.count, d.first, 0);
+    }
+}
+
+XMFLOAT4X4 Stage::seen_through(const Lens& lens, int width, int height) {
+    const float near_ = .02f, across = near_ * kFrame / lens.mm;
+    XMFLOAT4X4 out;
+    XMStoreFloat4x4(&out, XMMatrixLookAtRH(XMLoadFloat3(&lens.at), XMLoadFloat3(&lens.target), XMVectorSet(0, 0, 1, 0)) * XMMatrixPerspectiveRH(across, across * height / width, near_, 60));
+    return out;
+}
+
+ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height, bool marked) {
     if (!is_open()) return nullptr;
+    if (set_.live && !rounds_) refine(1);
     width = std::clamp(width, 32, 8192);
     height = std::clamp(height, 32, 8192);
     resize(width, height);
     FrameData f{};
-    const XMVECTOR eye = XMLoadFloat3(&lens.at);
-    const float near_ = .02f, across = near_ * kFrame / lens.mm;
-    XMStoreFloat4x4(&f.view_proj, XMMatrixLookAtRH(eye, XMLoadFloat3(&lens.target), XMVectorSet(0, 0, 1, 0)) * XMMatrixPerspectiveRH(across, across * height / width, near_, 60));
+    f.view_proj = seen_through(lens, width, height);
     f.eye = lens.at;
     f.fog = set_.fog;
     f.fog_colour = set_.fog_colour;
@@ -368,52 +414,25 @@ ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height) {
     f.finish = {set_.exposure + lens.light, set_.saturation, set_.vignette, set_.bloom};
     f.cube = {set_.cube_low, set_.cube_span, static_cast<float>(set_.cube_side), 1 / 255.f};
     f.melt_edge = set_.melt_edge;
-    context_->UpdateSubresource(frame_.Get(), 0, nullptr, &f, 0, 0);
 
-    ID3D11Buffer* constants[] = {frame_.Get(), draw_.Get()};
-    ID3D11SamplerState* samplers[] = {tiling_.Get(), edge_.Get(), around_.Get()};
-    context_->GSSetShader(nullptr, nullptr, 0);
-    context_->VSSetConstantBuffers(0, 2, constants);
-    context_->PSSetConstantBuffers(0, 2, constants);
-    context_->PSSetSamplers(0, 3, samplers);
-    context_->VSSetShaderResources(0, 1, parts_view_.GetAddressOf());
-    context_->PSSetShaderResources(0, 1, parts_view_.GetAddressOf());
-    const auto map = [&](int i) { const auto t = i < 0 ? textures_.end() : textures_.find(set_.textures[i].file); return t == textures_.end() ? nullptr : t->second.view.Get(); };
-    ID3D11ShaderResourceView* all[] = {map(set_.grain), round_.Get()};
-    context_->PSSetShaderResources(5, 2, all);
     const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     context_->RSSetViewports(1, &port);
-    context_->RSSetState(both_sides_.Get());
-    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+    context_->PSSetShaderResources(6, 1, round_.GetAddressOf());
+    context_->PSSetShader(ps_set_.Get(), nullptr, 0);
     context_->OMSetRenderTargets(1, samples_.rtv.GetAddressOf(), dsv_.Get());
     const float haze = 1 - std::exp(-set_.fog * 25);   // a gap in the backdrop shows the air of the room, not a black hole
     const float empty[4] = {set_.fog_colour.x * haze, set_.fog_colour.y * haze, set_.fog_colour.z * haze, 60};
     context_->ClearRenderTargetView(samples_.rtv.Get(), empty);
     context_->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-    const UINT stride = kVertex, offset = 0;
-    context_->IASetInputLayout(layout_.Get());
-    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context_->VSSetShader(vs_set_.Get(), nullptr, 0);
-    context_->PSSetShader(ps_set_.Get(), nullptr, 0);
-    for (const auto& d : set_.draws) {
-        ID3D11ShaderResourceView* maps[4];
-        for (int k = 0; k < 4; ++k) maps[k] = map(d.maps[k]);
-        context_->PSSetShaderResources(1, 4, maps);
-        DrawData o;
-        o.kind = d.kind;
-        context_->UpdateSubresource(draw_.Get(), 0, nullptr, &o, 0, 0);
-        context_->DrawIndexed(d.count, d.first, 0);
-    }
+    draw_pieces(f, true, marked ? chosen_ : 0);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     context_->ResolveSubresource(folded_.texture.Get(), 0, samples_.texture.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
 
     context_->IASetInputLayout(nullptr);
     context_->VSSetShader(vs_whole_.Get(), nullptr, 0);
     context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-    pass(ps_lens_.Get(), open_, folded_);
+    if (set_.live) draw_air(lens);
+    pass(ps_lens_.Get(), open_, folded_, set_.live ? &air_ : nullptr);
     if (!glow_.empty()) {
         pass(ps_bright_.Get(), glow_[0], open_);
         for (std::size_t i = 1; i < glow_.size(); ++i) pass(ps_halve_.Get(), glow_[i], glow_[i - 1]);
@@ -426,6 +445,7 @@ ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height) {
     ID3D11ShaderResourceView* none[10] = {};
     context_->PSSetShaderResources(0, 10, none);
     context_->VSSetShaderResources(0, 1, none);
+    context_->VSSetShaderResources(10, 2, none);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     return shown_.srv.Get();
 }

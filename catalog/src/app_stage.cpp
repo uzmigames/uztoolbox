@@ -54,15 +54,19 @@ void App::go_to(int photograph) {
     wake();
     const auto shot = shown_.photographs[photograph];
     if (shot.set.empty()) return;
-    const auto aim = [shot](const Set& set) { return shot.framed ? lens_of(shot.lens) : set.lens; };
+    const auto aim = [shot](const Set& set) {
+        Lens to = shot.framed ? lens_of(shot.lens) : set.lens;
+        to.room = set.lens.room;
+        return to;
+    };
     if (set_file_ == shot.set && stage_ && stage_->is_open() && stage_->set().name == wide(shot.set).stem().string()) return fly(aim(stage_->set()));
     set_file_ = shot.set;
     if (!stage_) stage_ = std::make_unique<Stage>(renderer_);
     const int request = ++set_load_;
-    loads_->post([this, request, aim, file = root_ / wide(shot.set), have = stage_->loaded(), root = root_]() -> Worker::Apply {
+    loads_->post([this, request, aim, file = root_ / wide(shot.set), glb = root_ / wide(shown_.glb), have = stage_->loaded(), root = root_]() -> Worker::Apply {
         if (set_load_ != request) return {};
         try {
-            auto set = std::make_shared<Set>(read_set(file));
+            auto set = std::make_shared<Set>(read_set(file, root, glb));
             auto pictures = std::make_shared<std::map<std::string, Picture>>();
             std::vector<std::pair<std::string, std::future<Picture>>> reading;
             for (const auto& t : set->textures)
@@ -88,8 +92,15 @@ void App::go_to(int photograph) {
     });
 }
 
+void App::light_set() {
+    if (!stage_ || !stage_->refining()) return;
+    stage_->refine(Stage::kRounds);
+    set_changed_ = true;
+}
+
 void App::take_photograph() {
     if (!in_set()) return;
+    light_set();
     const auto folder = root_ / wide(entry_id_) / "Screenshots";
     const auto listing = folder / "views.json";
     const auto now = std::time(nullptr);
@@ -191,6 +202,11 @@ void App::screenshots_view(ImVec2 at, ImVec2 size) {
     if (flying_ < 1) {
         flying_ = std::min(1.f, flying_ + std::min(io.DeltaTime, .05f) / kFlight);
         lens_ = between(from_, to_, flying_);
+        wake();
+    }
+    if (stage_->refining()) {   // its light gets finer from picture to picture, until it is done
+        stage_->refine(1);
+        set_changed_ = true;
         wake();
     }
     if (set_changed_ || !set_picture_ || w != set_width_ || h != set_height_ || !(lens_ == drawn_lens_)) {

@@ -28,7 +28,8 @@ foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
         DEPENDS src/shaders.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
-foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish)
+foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
+        VSCast CSGather CSBounce CSForget PSRound PSSmaller PSRough PSPick PSAir)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
@@ -50,9 +51,11 @@ target_include_directories(catalog_imgui SYSTEM PUBLIC ${IMGUI})
 target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
 target_compile_options(catalog_imgui PRIVATE /W0)
 
-add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/stage.cpp ${SHADER_HEADERS})
+set(MESHOPT ../third_party/meshoptimizer)
+add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+    ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_include_directories(catalog_core SYSTEM PUBLIC ../third_party)
+target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
 target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32)
 
 add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/background.cpp)

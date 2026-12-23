@@ -13,9 +13,21 @@ cbuffer Frame : register(b0) {
     float4 cube;                // low, span, edge of the colour cube; grain of the last bit
     float4 meltEdge;            // half size of the near and of the far picture of the melt
 };
-cbuffer Draw : register(b1) { uint kind; float3 drawPad; float4 size; };   // size: of the picture that is read, and one over it
-struct Part { float4 r0, r1, r2; float4 tune; };   // object to world; tone, glow of the model, shift, glow of a prop
+cbuffer Draw : register(b1) {
+    uint kind;
+    uint firstPlace;            // of a live set: where the list of the places of this mesh begins
+    uint live;                  // 1: the light is gathered here, by the passes at the end of this file
+    float share;                // one over the rounds of light so far
+    float4 size;                // of the picture that is read, and one over it
+    uint chosen;                // the piece that is being moved; its edge shines
+    float3 drawPad;
+};
+struct Part { float4 r0, r1, r2; float4 tune; };   // object to world; tone, glow of the model, shift, glow of a prop or how bright flesh is
+struct Place { uint part; uint light; int piece; };
+struct Gathered { float4 light; float4 way; };     // on a white matt surface; where it comes from, as long as it is bright
 StructuredBuffer<Part> parts : register(t0);
+StructuredBuffer<Place> places : register(t10);
+StructuredBuffer<Gathered> gathered : register(t11);
 Texture2D map0 : register(t1);
 Texture2D map1 : register(t2);
 Texture2D map2 : register(t3);
@@ -41,20 +53,32 @@ struct Mid {
     float3 world : POSITION0; float3 own : POSITION1;
     float3 normal : NORMAL0; float3 ownNormal : NORMAL1;
     float2 uv : TEXCOORD0; float3 light : COLOR0; float4 a : COLOR1; float4 b : COLOR2;
+    float3 way : COLOR3;
     nointerpolation uint part : PART;
+    nointerpolation int piece : PIECE;
 };
 
-Mid VSSet(In v) {
-    const uint id = (uint)(v.light.w + .5);
-    const Part p = parts[id];
+Mid VSSet(In v, uint corner : SV_VertexID, uint copy : SV_InstanceID) {
     Mid o;
+    uint id = (uint)(v.light.w + .5);
+    o.light = v.light.rgb;
+    o.way = 0;
+    o.piece = -1;
+    if (live) {
+        const Place at = places[firstPlace + copy];
+        const Gathered g = gathered[at.light + corner];
+        id = at.part;
+        o.light = g.light.rgb * share;
+        o.way = g.way.xyz * share;
+        o.piece = at.piece;
+    }
+    const Part p = parts[id];
     o.own = v.at;
     o.ownNormal = v.normal.xyz;
     o.world = float3(dot(p.r0, float4(v.at, 1)), dot(p.r1, float4(v.at, 1)), dot(p.r2, float4(v.at, 1)));
     o.normal = float3(dot(p.r0.xyz, v.normal.xyz), dot(p.r1.xyz, v.normal.xyz), dot(p.r2.xyz, v.normal.xyz));
     o.pos = mul(viewProj, float4(o.world, 1));
     o.uv = float2(v.uv.x, 1 - v.uv.y);
-    o.light = v.light.rgb;
     o.a = v.a;
     o.b = v.b;
     o.part = id;
@@ -147,7 +171,7 @@ Skin skin_of(Mid i, Part p) {
     if (kind == MODEL) {
         const float3 c = map0.Sample(tiling, i.uv).rgb, orm = map2.Sample(tiling, i.uv).rgb;
         const float most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b));
-        const float flesh = span(most > 0 ? (most - least) / most : 0, .18, .42);
+        const float flesh = span(most > 0 ? (most - least) / most : 0, .18, .42) * (p.tune.w > 0 ? span(most, p.tune.w, p.tune.w * 1.8) : 1);
         s.colour = c * (orm.r * .5 + .5);
         s.rough = orm.g;
         s.metal = orm.b;
@@ -204,8 +228,9 @@ Skin skin_of(Mid i, Part p) {
     } else if (kind == STANDIN) {
         s.colour = pow(max(i.a.rgb, 0), 2.2) * (i.b.g * .6 + .4) * p.tune.x;
         s.rough = i.a.a;
+        if (live && i.b.a > .99) s.normal = normalize(s.normal * .15 + float3(0, 0, .85));      // a puddle is flat to its rim, which is not a white line
         s.metal = i.b.r;
-        const float3 slope = laid_slope(grainMap, own, .35, 1) * steep.z;
+        const float3 slope = laid_slope(grainMap, own, .35, 1) * steep.z * (1 - i.b.a);      // a liquid has no grain
         s.normal = bent(s.normal, to_world(p, slope) / scale * .5 * .004 / .35 / scale);
         s.glow = melt_colour(i.b.b) * .5;
     } else if (kind == EMBER) {
@@ -235,7 +260,12 @@ float4 PSSet(Mid i, bool front : SV_IsFrontFace) : SV_Target {
     if (kind == MELT) { plain = float3(0, 0, 1); i.light = matt_light(plain); }
     // The light was measured on the form; what the relief turns towards and away from comes from the view all round.
     const float3 base = matt_light(plain);
-    const float3 light = max(i.light, 0) * clamp(matt_light(s.normal) / base, .15, 4);
+    float3 turned = clamp(matt_light(s.normal) / base, .15, 4);
+    if (live) {                                                                          // here it is known where the light comes from
+        const float bright = length(i.way);
+        turned = clamp(max(dot(s.normal, i.way), .03 * bright) / max(dot(plain, i.way), .16 * bright + 1e-9), .05, 3);
+    }
+    const float3 light = max(i.light, 0) * turned;
     const float seen = saturate(1.6 * luma(max(i.light, 0)) / luma(base));                     // in the shade the bright things do not mirror either
     const float nv = saturate(abs(dot(s.normal, v)) + 1e-4);
     const float rough = calmer(clamp(s.rough, .06, 1), s.normal), coatRough = calmer(s.coatRough, s.normal);
@@ -251,6 +281,7 @@ float4 PSSet(Mid i, bool front : SV_IsFrontFace) : SV_Target {
         const float back = (.04 * film.x + film.y) * s.coat;
         c = c * (1 - back) + mirrored(r, coatRough) * back * hidden;
     }
+    if (live && chosen && i.piece == (int)chosen - 1) s.glow += float3(.84, .79, .65) * (pow(1 - nv, 3) * .8 + .015);
     return folded(through_air(c + s.glow, far), i.pos.w);
 }
 
@@ -283,7 +314,16 @@ float4 PSLens(Screen i) : SV_Target {   // everything out of focus is spread ove
         r += lens.w / r;
         a += 2.39996323;
     }
-    return float4(sum / count, middle.a);
+    float3 air = 0;                      // what hangs in the air of a live set: half as large, its steps differ in every four by four
+    float all = 0;
+    const int2 corner = int2(floor(i.pos.xy * .5 - 1.5));
+    [loop] for (int k = 0; k < 16; ++k) {
+        const float4 c = glowing.Load(int3(corner + int2(k & 3, k >> 2), 0));
+        const float w = 1 / (abs(c.a - middle.a) / max(middle.a, 1e-3) * 30 + .05);
+        air += c.rgb * w;
+        all += w;
+    }
+    return float4(sum / count + air / all, middle.a);
 }
 
 float4 PSBright(Screen i) : SV_Target {
@@ -317,3 +357,209 @@ float4 PSFinish(Screen i) : SV_Target {
     const float grain = frac(52.9829189 * frac(dot(i.pos.xy, float2(.06711056, .00583715)))) - .5;
     return float4(c + grain * cube.w, 1);
 }
+
+// ---- the light of a live set
+// Round after round every lamp is tried from another point of its face, with a shadow of its own, and a few of its rays go on from
+// where they land. What falls on every corner is summed up; the average is the light, soft shadows and the first bounce included.
+
+struct Cast {                   // something that shines, and the camera that looks out of it
+    float3 at; float reach;     // reach: one over the tangent of half its view
+    float3 right; uint form;    // 0: a round face, 1: a flame, a quarter of all sides at a time, 2: a place that light lands on
+    float3 up; float edge;      // tangent of half the angle its light is held in; 0: not held
+    float3 dir; float even;     // what makes a narrow lamp as strong in all as a wide one
+    float3 colour; float pad;   // times its watts
+};
+struct Spot { float3 at; uint normal; };
+cbuffer Round : register(b2) {
+    uint which, count, side, casters;   // which: of the casts; count: corners; side: of the picture of the shadow
+    float2 lands; float2 roundPad;      // the ray that goes on, in that picture, 0 to 1
+    float4 matte;                       // how much of the light goes on, by colour
+};
+StructuredBuffer<Cast> casts : register(t12);
+StructuredBuffer<Spot> spots : register(t13);
+Texture2D<float> shadowMap : register(t14);
+SamplerComparisonState nearer : register(s3);
+RWStructuredBuffer<Gathered> sum : register(u0);
+RWStructuredBuffer<Cast> castsOut : register(u1);
+
+static const float NEAR = .05, FAR = 60, DEEP = FAR / (FAR - NEAR), FLAT = -NEAR * FAR / (FAR - NEAR);
+
+float4 VSCast(In v, uint copy : SV_InstanceID) : SV_Position {
+    const Part p = parts[places[firstPlace + copy].part];
+    const Cast c = casts[which];
+    const float3 q = float3(dot(p.r0, float4(v.at, 1)), dot(p.r1, float4(v.at, 1)), dot(p.r2, float4(v.at, 1))) - c.at;
+    const float far = dot(q, c.dir);
+    return float4(dot(q, c.right) * c.reach, dot(q, c.up) * c.reach, far * DEEP + FLAT, far);
+}
+
+[numthreads(64, 1, 1)] void CSGather(uint id : SV_DispatchThreadID) {
+    if (id >= count) return;
+    const Cast c = casts[which];
+    const Spot p = spots[id];
+    const float3 n = normalize(float3(p.normal & 1023, (p.normal >> 10) & 1023, (p.normal >> 20) & 1023) / 1023. * 2 - 1);
+    const bool flesh = p.normal >> 31;
+    const float3 d = c.at - p.at;
+    float r2 = max(dot(d, d), 1e-4);
+    const float3 l = d * rsqrt(r2);
+    float falls = dot(n, l);
+    if (flesh) falls = (falls + .18) / 1.18;
+    const float leaves = -dot(l, c.dir);
+    if (falls <= 0 || leaves <= .02) return;
+    float e = leaves / PI;                                                                // of a watt, for each steradian
+    if (c.form == 0) { if (c.edge > 0) e *= max(c.edge - sqrt(saturate(1 - leaves * leaves)) / leaves, 0) * c.even; }
+    else if (c.form == 1) { if (leaves < .5) return; e = 1 / PI; }
+    else r2 = max(r2, .16);                                                               // one place stands for many: no hot spot beside it
+    if (e <= 0) return;
+    const float grain = 2 * sqrt(r2) / (c.reach * side);
+    const float3 q = p.at + (n + l) * (.006 + grain * 1.2) - c.at;
+    const float far = dot(q, c.dir);
+    if (far <= NEAR) return;
+    const float2 uv = float2(dot(q, c.right), -dot(q, c.up)) * c.reach / far * .5 + .5;
+    if (any(uv < 0) || any(uv > 1)) return;
+    const float3 add = c.colour * (e * falls / (r2 * PI) * shadowMap.SampleCmpLevelZero(nearer, uv, DEEP + FLAT / far));
+    sum[id].light.rgb += add;
+    sum[id].way.xyz += l * luma(add);
+}
+
+float3 seen_at(Cast c, int2 texel, out float depth) {
+    depth = shadowMap.Load(int3(clamp(texel, 0, (int)side - 1), 0));
+    const float far = FLAT / (min(depth, .99999) - DEEP);
+    const float2 xy = ((texel + .5) / side * 2 - 1) * float2(1, -1) * far / c.reach;
+    return c.at + c.dir * far + c.right * xy.x + c.up * xy.y;
+}
+
+[numthreads(1, 1, 1)] void CSBounce() {
+    const Cast c = castsOut[0];
+    const int2 at = int2(lands * side);
+    float depth, d1, d2;
+    const float3 p = seen_at(c, at, depth), a = seen_at(c, at + int2(1, 0), d1) - p, b = seen_at(c, at + int2(0, 1), d2) - p;
+    float3 n = cross(a, b);
+    n = dot(n, n) > 0 ? normalize(n) : -c.dir;
+    if (dot(n, c.at - p) < 0) n = -n;
+    Cast o;
+    o.at = p + n * .03;
+    o.dir = n;
+    o.right = normalize(cross(abs(n.z) < .9 ? float3(0, 0, 1) : float3(1, 0, 0), n));
+    o.up = cross(n, o.right);
+    o.reach = .364;                      // 140 degrees
+    o.form = 2;
+    o.edge = o.even = o.pad = 0;
+    o.colour = depth < 1 && max(length(a), length(b)) < .5 ? c.colour * matte.rgb * matte.w : 0;
+    castsOut[1] = o;
+}
+
+[numthreads(64, 1, 1)] void CSForget(uint id : SV_DispatchThreadID) {
+    if (id < count) { sum[id].light = 0; sum[id].way = 0; }
+}
+
+// ---- the view all round a live set, for its reflections: six pictures laid on one, the lamps put into it, then rougher and rougher
+
+struct Shining { float3 at; float radius; float3 dir; float edge; float3 colour; float even; };   // radius below 0: a flame; colour: its brightness
+StructuredBuffer<Shining> shining : register(t12);
+Texture2DArray<float4> sides : register(t15);
+cbuffer Round2 : register(b3) { float4 middle; uint shinings; float rough; float2 round2Pad; };
+static const float3 AHEAD[6] = {float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1)};
+static const float3 ABOVE[6] = {float3(0, 0, 1), float3(0, 0, 1), float3(0, 0, 1), float3(0, 0, 1), float3(0, 1, 0), float3(0, 1, 0)};
+
+float3 towards(float2 uv) {
+    const float a = (uv.x - .5) * 2 * PI, e = (.5 - uv.y) * PI;
+    return float3(sin(a) * cos(e), cos(a) * cos(e), sin(e));
+}
+
+float4 PSRound(Screen i) : SV_Target {
+    const float3 d = towards(i.uv), w = abs(d);
+    const uint k = w.x > w.y && w.x > w.z ? (d.x > 0 ? 0 : 1) : w.y > w.z ? (d.y > 0 ? 2 : 3) : (d.z > 0 ? 4 : 5);
+    const float ahead = dot(d, AHEAD[k]);
+    const float4 c = sides.SampleLevel(edge, float3(float2(dot(d, cross(AHEAD[k], ABOVE[k])), -dot(d, ABOVE[k])) / ahead * .5 + .5, k), 0);
+    float3 o = unfolded(c);
+    const float far = c.a / ahead;
+    [loop] for (uint n = 0; n < shinings; ++n) {
+        const Shining s = shining[n];
+        if (s.radius < 0) {
+            const float3 q = s.at - middle.xyz;
+            const float t = dot(q, d);
+            if (t > 0 && t < far + .3 && length(q - d * t) < -s.radius) o += s.colour;
+            continue;
+        }
+        const float leaves = -dot(d, s.dir);
+        if (leaves < .02) continue;
+        const float t = dot(middle.xyz - s.at, s.dir) / leaves;
+        if (t < 0 || t > far || length(middle.xyz + d * t - s.at) > s.radius) continue;
+        o += s.colour * (s.edge > 0 ? max(s.edge - sqrt(saturate(1 - leaves * leaves)) / leaves, 0) * s.even : 1);
+    }
+    return float4(min(o, 60), 1);
+}
+
+float4 PSSmaller(Screen i) : SV_Target {    // a quarter of the texels, or 1 of 64 with rough 8
+    uint w, h;
+    picture.GetDimensions(w, h);
+    const int n = (int)rough;
+    const int2 at = int2(i.pos.xy) * n;
+    float3 c = 0;
+    [loop] for (int y = 0; y < n; ++y) [loop] for (int x = 0; x < n; ++x) c += picture.Load(int3(at + int2(x, y), 0)).rgb;
+    return float4(c / (n * n), 1);
+}
+
+float4 PSRough(Screen i) : SV_Target {      // as a surface of this roughness mirrors it (GGX); reads it 128 wide
+    const float3 d = towards(i.uv);
+    const float a2 = rough * rough * rough * rough;
+    float3 c = 0;
+    float all = 0;
+    [loop] for (int y = 0; y < 64; ++y) {
+        const float solid = cos((.5 - (y + .5) / 64) * PI);
+        [loop] for (int x = 0; x < 128; ++x) {
+            const float turn = dot(d, towards(float2((x + .5) / 128, (y + .5) / 64)));
+            if (turn <= 0) continue;
+            const float b = (1 + turn) / 2 * (a2 - 1) + 1, k = a2 / (b * b) * turn * solid;
+            c += picture.Load(int3(x, y, 0)).rgb * k;
+            all += k;
+        }
+    }
+    return float4(c / max(all, 1e-9), 1);
+}
+
+// ---- the light in the air of a live set: the beams of the lamps, step by step through their shadows, and the glow round the flames
+
+cbuffer Air : register(b3) { float3 airAhead; float airThick; float3 airAcross; uint airBeams; float3 airAbove; uint airAll; };   // the way of the camera, to the edges of the picture
+Texture2D<float> beamShadows[4] : register(t15);
+static const float3 DUST = float3(.75, .80, .9);   // as Stage.air of stage.py; it throws light rather on than back
+static const float STEPS[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+
+float3 beam(Cast c, Texture2D<float> shadow, float3 d, float stride, float first) {
+    float all = 0;
+    [loop] for (int s = 0; s < 40; ++s) {
+        const float3 q = eye + d * ((s + first) * stride) - c.at;
+        const float ahead = dot(q, c.dir);
+        if (ahead <= NEAR) continue;
+        const float2 uv = float2(dot(q, c.right), -dot(q, c.up)) * c.reach / ahead * .5 + .5;
+        if (any(uv < 0) || any(uv > 1)) continue;
+        const float r2 = dot(q, q), leaves = ahead * rsqrt(r2);
+        const float held = c.edge > 0 ? max(c.edge - sqrt(saturate(1 - leaves * leaves)) / leaves, 0) * c.even : 1;
+        const float turn = -dot(q, d) * rsqrt(r2), k = 1.1225 - .7 * turn;                      // Henyey and Greenstein, .35 forward
+        all += leaves / PI * held / r2 * .8775 / (4 * PI * k * sqrt(k)) * shadow.SampleCmpLevelZero(nearer, uv, DEEP + FLAT / ahead);
+    }
+    return c.colour * all * stride;
+}
+
+float4 PSAir(Screen i) : SV_Target {
+    const int2 at = int2(i.pos.xy);
+    const float far = picture.Load(int3(min(at * 2, int2(size.xy) - 1), 0)).a;
+    const float2 xy = i.uv * float2(2, -2) + float2(-1, 1);
+    const float3 ray = airAhead + airAcross * xy.x + airAbove * xy.y, d = normalize(ray);
+    const float most = min(far, 26) * length(ray), stride = most / 40, first = (STEPS[(at.y & 3) * 4 + (at.x & 3)] + .5) / 16;
+    float3 o = 0;
+    if (airBeams > 0) o += beam(casts[0], beamShadows[0], d, stride, first);
+    if (airBeams > 1) o += beam(casts[1], beamShadows[1], d, stride, first);
+    if (airBeams > 2) o += beam(casts[2], beamShadows[2], d, stride, first);
+    if (airBeams > 3) o += beam(casts[3], beamShadows[3], d, stride, first);
+    [loop] for (uint n = airBeams; n < airAll; ++n) {
+        const float3 q = casts[n].at - eye;
+        const float t = dot(q, d), h = sqrt(max(dot(q, q) - t * t, .0064));
+        o += casts[n].colour / (16 * PI * PI) * (atan((most - t) / h) + atan(t / h)) / h;
+    }
+    return float4(min(o * DUST * airThick, 20), far);
+}
+
+// ---- what a click hits
+
+int PSPick(Mid i) : SV_Target { return i.piece; }

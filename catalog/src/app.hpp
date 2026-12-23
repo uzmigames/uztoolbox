@@ -58,7 +58,8 @@ public:
     Stage* stage() { return stage_.get(); }
     Lens& lens() { return lens_; }
     void arrive() { if (flying_ < 1) { flying_ = 1; lens_ = to_; } }   // without the flight
-    void take_photograph();                      // from where the camera is: at once as it is seen, then the final one by the path tracer
+    void light_set();                            // all the light of a live set now, and not from picture to picture
+    void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
     bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
     void show_step(int step);

@@ -1040,7 +1040,7 @@ void write_set(const fs::path& file, std::uint8_t red) {
     block("round", dark.data(), dark.size() * 2);
     json matt = json::array();
     for (int i = 0; i < 9; ++i) matt.push_back({i ? 0. : 1., i ? 0. : 1., i ? 0. : 1.});
-    std::string head = json{{"format", "uz.set/2"}, {"name", file.stem().string()}, {"title", "Wall"}, {"camera", {{"at", {0, -3, 1}}, {"target", {0, 0, 1}}, {"lens", 50}, {"stop", 8}, {"focus", {0, 0, 1}}}},
+    std::string head = json{{"format", "uz.set/2"}, {"name", file.stem().string()}, {"title", "Wall"}, {"room", 5}, {"camera", {{"at", {0, -3, 1}}, {"target", {0, 0, 1}}, {"lens", 50}, {"stop", 8}, {"focus", {0, 0, 1}}}},
         {"finish", {{"exposure", 0}, {"saturation", 1}, {"vignette", 0}, {"bloom", 0}, {"fog", 0}, {"fog_colour", {0, 0, 0}}}}, {"matt", matt}, {"round", {{8, 4, 0}, {4, 2, .5}, {2, 1, 1}}},
         {"cube", {{"side", 2}, {"low", -10}, {"span", 16}}}, {"steep", {{"stone", 1}, {"crust", 1}, {"grain", 0}}}, {"melt", {{"near", 0}, {"far", 0}, {"glow", 0}, {"level", -.05}}}, {"grain", 1},
         {"textures", {{{"file", "melt.png"}, {"kind", "color"}}, {{"file", "grain.png"}, {"kind", "data"}}}}, {"draws", {{{"kind", "standin"}, {"first", 0}, {"count", 6}, {"maps", json::array()}}}}, {"blocks", blocks}}.dump();
@@ -1123,6 +1123,10 @@ void test_set(const fs::path& work) {
     CHECK(app.lens().target.x < was.target.x - .05f);
     hand.wheel(3);
     CHECK(app.lens().distance() < 2.5f);
+    const Lens near_ = app.lens();
+    for (int i = 0; i < 40; ++i) app.lens().closer(1.3f);
+    CHECK(about(std::hypot(app.lens().at.x, app.lens().at.y), 5, .01f));   // as far as this room goes
+    app.lens() = near_;
     app.take_photograph();
     CHECK(app.status().empty() && app.shown().photographs.size() == 3 && app.photograph() == 2 && app.shown().photographs[2].own);
     const auto kept = json::parse(std::ifstream(root / folder / "views.json"));
@@ -1136,10 +1140,113 @@ void test_set(const fs::path& work) {
     app.go_to(2);   // back to one's own view: its set and its camera
     hand.settle();
     for (int i = 0; i < 80; ++i) hand.frame(.016f);
-    CHECK(app.stage()->set().name == "01-lair" && about(app.lens().at.x, mine.at.x) && about(app.lens().focus, mine.focus));
+    CHECK(app.stage()->set().name == "01-lair" && about(app.lens().at.x, mine.at.x) && about(app.lens().focus, mine.focus) && about(app.lens().room, 5));
     app.show_tab(Tab::Model);
     hand.settle();
     CHECK(!app.stage() && app.renderer().model() && seen(788, 434).r > 80);   // its memory is given back, the model is as it was
+}
+
+// A set that is lit here: a white floor of 8 x 8 m, a lamp of 100 W 3 m over (1, 0) that shines straight down, a plate of .8 m
+// halfway in its light, which is a piece, and the block of red.glb as the creature.
+void write_live(const fs::path& file) {
+    std::string bytes;
+    json blocks;
+    const auto block = [&](const char* name, const void* data, std::size_t size) {
+        blocks[name] = {bytes.size(), size};
+        bytes.append(static_cast<const char*>(data), size);
+        bytes.resize((bytes.size() + 15) / 16 * 16);
+    };
+    const auto sheet = [&](const char* v_name, const char* i_name, float half, int cells) {
+        std::vector<SetVertex> v;
+        std::vector<std::uint32_t> i;
+        for (int y = 0; y <= cells; ++y)
+            for (int x = 0; x <= cells; ++x) v.push_back({{-half + 2 * half * x / cells, -half + 2 * half * y / cells, 0}, {0, 0, 32767, 0}, {}, {}, {255, 255, 255, 255}, {0, 255, 0, 0}});
+        for (int y = 0; y < cells; ++y)
+            for (int x = 0; x < cells; ++x) {
+                const auto k = static_cast<std::uint32_t>(y * (cells + 1) + x), up = static_cast<std::uint32_t>(cells + 1);
+                for (const auto n : {k, k + 1, k + up + 1, k, k + up + 1, k + up}) i.push_back(n);
+            }
+        block(v_name, v.data(), v.size() * sizeof v[0]);
+        block(i_name, i.data(), i.size() * 4);
+    };
+    sheet("v0", "i0", 4, 16);
+    sheet("v1", "i1", .4f, 2);
+    const float parts[2][16] = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0}, {1, 0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 1.5f, 1, 1, 0, 0}};
+    block("parts", parts, sizeof parts);
+    const std::int32_t of[4] = {0, -1, 1, 0};
+    block("of", of, sizeof of);
+    const float height[4] = {};
+    block("height", height, sizeof height);
+    std::vector<std::uint16_t> cube;
+    for (int i = 0; i < 8; ++i) for (const int on : {i & 1, i >> 1 & 1, i >> 2 & 1, 1}) cube.push_back(on ? 65535 : 0);
+    block("cube", cube.data(), cube.size() * 2);
+    const json none = json::array(), nothing = json::object();
+    const auto mesh = [&](const char* v, const char* i) { return json{{"name", v}, {"kind", "standin"}, {"maps", none}, {"vertices", v}, {"indices", i}}; };
+    const std::string head = json{{"format", "uz.set/3"}, {"name", file.stem().string()}, {"title", "Lamp"}, {"plan", "scene.json"}, {"room", 5}, {"camera", {{"at", {0, -3, 2.5}}, {"target", {0, 0, 0}}, {"lens", 24}, {"stop", 22}}},
+        {"finish", {{"exposure", 0}, {"saturation", 1}, {"vignette", 0}, {"bloom", 0}, {"fog", 0}}}, {"mood", {{"key", .5}}}, {"reach", 2}, {"haze", 0}, {"sky", {0, 0, 0}},
+        {"cube", {{"side", 2}, {"low", -10}, {"span", 16}}}, {"steep", {{"stone", 1}, {"crust", 1}, {"grain", 0}}}, {"melt", {{"near", -1}, {"far", -1}, {"glow", 0}, {"level", -60}}}, {"grain", 0},
+        {"textures", {{{"file", "grain.png"}, {"kind", "data"}}}}, {"model", {{"maps", {-1, -1, -1, -1}}, {"tools", nothing}, {"skin_from", 0}}},
+        {"creatures", {{{"clip", "idle"}, {"frame", 0}, {"at", {-1.5, 1}}, {"turn", 0}, {"scale", .5}}}}, {"lift", 0}, {"pitch", 0}, {"floor", true}, {"line", {-4, 4}},
+        {"lamps", {{{"name", "Lamp"}, {"kind", "lamps"}, {"piece", nullptr}, {"at", {1, 0, 3}}, {"to", {1, 0, 0}}, {"size", .1}, {"power", 100}, {"colour", {1, 1, 1}}, {"spread", 180}, {"haze", 0}}}},
+        {"lights", nothing}, {"footlights", none}, {"pieces", {{{"name", "plate"}, {"group", "Plates"}, {"own", false}, {"at", {1, 0}}, {"turn", 0}, {"scale", 1}, {"what", "Plate"}}}}, {"props", {"Plate"}},
+        {"meshes", {mesh("v0", "i0"), mesh("v1", "i1")}}, {"blocks", blocks}}.dump();
+    const auto size = static_cast<std::uint32_t>(head.size());
+    write(file, "UZSET003" + std::string(reinterpret_cast<const char*>(&size), 4) + head + bytes);
+}
+
+void test_live(const fs::path& work) {
+    const auto file = work / "live/01-lamp.uzset";
+    write_live(file);
+    CHECK(throws([&] { read_set(file, work, work / "none.glb"); }));
+    Renderer r;
+    Stage stage(r);
+    std::map<std::string, Picture> pictures;
+    pictures["grain.png"] = {4, 4, std::vector<std::uint8_t>(64, 128)};
+    stage.open(read_set(file, work, work / "red.glb"), std::move(pictures));
+    const Lens lens = stage.set().lens;
+    constexpr int w = 640, h = 360;
+    const auto where = [&](float x, float y, float z) {   // of a point, in the picture
+        using namespace DirectX;
+        const XMVECTOR eye = XMLoadFloat3(&lens.at), ahead = XMVector3Normalize(XMLoadFloat3(&lens.target) - eye), right = XMVector3Normalize(XMVector3Cross(ahead, XMVectorSet(0, 0, 1, 0)));
+        const XMVECTOR p = XMVectorSet(x, y, z, 0) - eye;
+        const float k = lens.mm / 36 / XMVectorGetX(XMVector3Dot(p, ahead));
+        return std::array{.5f + XMVectorGetX(XMVector3Dot(p, right)) * k, .5f - XMVectorGetX(XMVector3Dot(p, XMVector3Cross(right, ahead))) * k * w / h};
+    };
+    const auto bright = [&](float x, float y) {   // of the floor there: 100 W at 3 m come to 1.13, which is 162 of 255 through this cube
+        const auto at_ = where(x, y, 0);
+        stage.draw(lens, w, h);
+        return static_cast<int>(at(r.read_back(stage.drawn()), static_cast<int>(at_[0] * w), static_cast<int>(at_[1] * h)).g);
+    };
+    CHECK(stage.live() && stage.refining() && stage.live()->pieces.size() == 1 && stage.live()->actors.size() == 1 && stage.live()->lamps().size() == 1);
+    CHECK(bright(1, 0) < bright(1, -1.5f) - 40);                 // there at once, with its shadow
+    stage.refine(Stage::kRounds);
+    CHECK(!stage.refining());
+    const int shade = bright(1, 0), open = bright(1, -1.5f);
+    CHECK(shade < open - 40);
+    const auto what = [&](float x, float y, float z) { const auto p = where(x, y, z); return stage.piece_at(lens, p[0], p[1], w, h); };
+    CHECK(what(1, 0, 1.5f) == 0 && what(1, 0, 0) == -1 && what(-1.5f, 1, .5f) == -2);
+
+    // the plate goes away: its shadow with it, and the light is that of the lamp
+    stage.live()->pieces[0].x = -1.5f;
+    stage.live()->pieces[0].up = -.25f;
+    stage.live()->place_piece(0);
+    stage.changed();
+    CHECK(stage.refining() && what(-1.5f, 0, 1.25f) == 0 && what(1, 0, 1.5f) == -1);
+    stage.refine(Stage::kRounds);
+    CHECK(about(static_cast<float>(bright(1, 0)), 164, 5));
+    stage.live()->actors[0].x = 1;                               // the creature into the light
+    stage.live()->actors[0].y = 0;
+    stage.live()->place_actor(0);
+    stage.changed();
+    stage.refine(Stage::kRounds);
+    CHECK(what(1, 0, .5f) == -2 && what(-1.5f, 1, .5f) == -1 && bright(1, .5f) < 150);
+
+    // the rig is counted from the camera of the picture, in the units of the scene file
+    stage.live()->rig.push_back({"key", 90, 0, 2, 1, 100, {1, 1, 1}, 70});
+    const auto key = stage.live()->lamps().back();
+    CHECK(about(key.at.x, 4) && about(key.at.y, 0) && about(key.size, 2) && about(key.power, 100 * 4 * .22f * .5f));
+    stage.close();
+    CHECK(!stage.is_open() && !stage.refining());
 }
 
 }  // namespace
@@ -1157,7 +1264,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"groups", test_groups}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }
