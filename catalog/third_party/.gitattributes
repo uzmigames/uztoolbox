@@ -1,2 +1,3 @@
 # Pinned sources are stored byte for byte, so the SHA-256 in README.md holds in every checkout.
 imgui/** -text
+fsr1/** -text

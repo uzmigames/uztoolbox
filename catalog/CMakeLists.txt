@@ -28,6 +28,12 @@ foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
         DEPENDS src/shaders.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
+foreach(entry PSEasu PSRcas)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
+        COMMAND "${FXC}" /nologo /O3 /T ps_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/fsr.hlsl"
+        DEPENDS src/fsr.hlsl third_party/fsr1/ffx_a.h third_party/fsr1/ffx_fsr1.h VERBATIM)
+    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
 
 set(IMGUI third_party/imgui)
 add_library(catalog_imgui STATIC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp

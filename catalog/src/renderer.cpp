@@ -3,6 +3,7 @@
 #include "shaders/PSBlur.h"
 #include "shaders/PSContact.h"
 #include "shaders/PSCutout.h"
+#include "shaders/PSEasu.h"
 #include "shaders/PSFloor.h"
 #include "shaders/PSLine.h"
 #include "shaders/PSLit.h"
@@ -10,6 +11,7 @@
 #include "shaders/PSMomentsV.h"
 #include "shaders/PSPicture.h"
 #include "shaders/PSPictureUi.h"
+#include "shaders/PSRcas.h"
 #include "shaders/VSDepth.h"
 #include "shaders/VSFloor.h"
 #include "shaders/VSLine.h"
@@ -36,6 +38,7 @@ constexpr float kBackdrop[4] = {141 / 255.f, 142 / 255.f, 148 / 255.f, 1};   // 
 // ref_match (Render-Comparison-Standard.json): key 6 degrees to the left of the camera and 45 degrees up, Gaussian of
 // 20 degrees and peak 13.0627; fill radiance of the sky and of the floor.
 constexpr float kKeyIrradiance = 13.0627f * XM_PI * (20 * XM_PI / 180) * (20 * XM_PI / 180);
+constexpr float kSharpness = .87f;   // of FSR, in halvings: 0 is its sharpest
 constexpr float kUnpainted = .32f;   // mid grey: near white burns out under this key and hides the form
 constexpr float kSky = 0.050415f, kFloor = 0.028787f, kFrameFill = 0.96f;
 enum Pass : unsigned { PassLit, PassBehindWire, PassWire, PassShadow, PassContact };
@@ -137,6 +140,7 @@ Renderer::Renderer() {
     SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
     SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
     SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi);
+    SHADER(Pixel, ps_easu_, PSEasu); SHADER(Pixel, ps_rcas_, PSRcas);
 #undef SHADER
     const D3D11_INPUT_ELEMENT_DESC mesh[] = {
         {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D11_INPUT_PER_VERTEX_DATA, 0},
@@ -218,19 +222,16 @@ Renderer::Target Renderer::target(int width, int height, DXGI_FORMAT format, int
     return out;
 }
 
-void Renderer::resize(int width, int height) {
-    if (width == width_ && height == height_) return;
-    color_ = {};
-    depth_.Reset(); dsv_.Reset(); shown_.Reset(); shown_srv_.Reset();
-    color_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM, kSamples);
+void Renderer::resize(Canvas& canvas, int width, int height) {
+    if (width == canvas.width && height == canvas.height) return;
+    canvas = {};
+    canvas.color = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM, kSamples);
     const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_D32_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
-    check(device_->CreateTexture2D(&d, nullptr, &depth_), "no memory for the depth");
-    check(device_->CreateDepthStencilView(depth_.Get(), nullptr, &dsv_), "depth");
-    const auto shown = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
-    shown_ = shown.texture;
-    shown_srv_ = shown.srv;
-    width_ = width;
-    height_ = height;
+    check(device_->CreateTexture2D(&d, nullptr, &canvas.depth), "no memory for the depth");
+    check(device_->CreateDepthStencilView(canvas.depth.Get(), nullptr, &canvas.dsv), "depth");
+    canvas.shown = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+    canvas.width = width;
+    canvas.height = height;
 }
 
 Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
@@ -358,7 +359,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
     context_->VSSetShader(pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
     context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
     for (const auto& d : model_.draws) {
-        if (view.only >= 0 && &d != &model_.draws[view.only]) continue;
+        if (view.only >= 0 && d.object != view.only) continue;
         const auto& m = model_.materials[d.material];
         ObjectData o;
         o.bone_base = d.bone_base;
@@ -398,14 +399,14 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             context_->RSSetState(cutout ? cull_none_.Get() : cull_front_.Get());
             context_->PSSetShader(cutout ? ps_cutout_.Get() : nullptr, nullptr, 0);
         }
-        context_->DrawIndexed(d.index_count, d.first_index, static_cast<INT>(d.base_vertex));
+        context_->DrawIndexedInstanced(d.index_count, d.instances, d.first_index, static_cast<INT>(d.base_vertex), 0);
     }
 }
 
-void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int size) {
+void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int width, int height) {
     ID3D11ShaderResourceView* none = nullptr;
     context_->PSSetShaderResources(7, 1, &none);
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(size), static_cast<float>(size), 0, 1};
+    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
     context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
     context_->OMSetDepthStencilState(depth_off_.Get(), 0);
@@ -418,6 +419,22 @@ void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderRes
     context_->PSSetShaderResources(7, 1, &from);
     context_->Draw(3, 0);
     context_->PSSetShaderResources(7, 1, &none);
+}
+
+void Renderer::enlarge(const Canvas& from, int width, int height) {
+    if (width != large_width_ || height != large_height_) {
+        enlarged_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+        large_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+        large_width_ = width;
+        large_height_ = height;
+    }
+    ObjectData o;   // as fsr.hlsl reads it
+    o.color = {static_cast<float>(from.width), static_cast<float>(from.height), static_cast<float>(width), static_cast<float>(height)};
+    o.emissive.x = kSharpness;
+    put(context_.Get(), object_.Get(), &o, 1);
+    fill(ps_easu_.Get(), enlarged_, from.shown.srv.Get(), width, height);
+    fill(ps_rcas_.Get(), large_, enlarged_.srv.Get(), width, height);
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
 void Renderer::draw_shadows(const View& view) {   // both follow the camera's angle and the pose, never its zoom or target
@@ -442,8 +459,8 @@ void Renderer::draw_shadows(const View& view) {   // both follow the camera's an
     D3D11_VIEWPORT port{0, 0, kShadowSize, kShadowSize, 0, 1};
     context_->RSSetViewports(1, &port);
     draw_model(PassShadow, view);
-    fill(ps_moments_v_.Get(), moments_temp_, shadow_srv_.Get(), kShadowSize);
-    fill(ps_moments_h_.Get(), moments_, moments_temp_.srv.Get(), kShadowSize);
+    fill(ps_moments_v_.Get(), moments_temp_, shadow_srv_.Get(), kShadowSize, kShadowSize);
+    fill(ps_moments_h_.Get(), moments_, moments_temp_.srv.Get(), kShadowSize, kShadowSize);
 
     // contact shadow: the slab above the floor, projected along a light almost overhead, darkest where it touches
     XMFLOAT3 over;
@@ -474,10 +491,10 @@ void Renderer::draw_shadows(const View& view) {   // both follow the camera's an
         ObjectData o;
         o.line = {spread / 256, 0, 0, 0};
         put(context_.Get(), object_.Get(), &o, 1);
-        fill(ps_blur_.Get(), contact_temp_, contact_.srv.Get(), kContactSize);
+        fill(ps_blur_.Get(), contact_temp_, contact_.srv.Get(), kContactSize, kContactSize);
         o.line = {0, spread / 256, 0, 0};
         put(context_.Get(), object_.Get(), &o, 1);
-        fill(ps_blur_.Get(), contact_, contact_temp_.srv.Get(), kContactSize);
+        fill(ps_blur_.Get(), contact_, contact_temp_.srv.Get(), kContactSize, kContactSize);
     }
 }
 
@@ -553,10 +570,14 @@ void Renderer::draw_uv(const View& view, int width, int height) {
     draw_lines({{0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, 0}}, {.53f, .53f, .53f, 1});
 }
 
-ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height) {
-    width = std::clamp(width, 16, 8192);
-    height = std::clamp(height, 16, 8192);
-    resize(width, height);
+ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int full_height, float scale) {
+    full_width = std::clamp(full_width, 16, 8192);
+    full_height = std::clamp(full_height, 16, 8192);
+    const bool reduced = scale < 1;
+    const int width = reduced ? std::max(16, static_cast<int>(std::lround(full_width * scale))) : full_width;
+    const int height = reduced ? std::max(16, static_cast<int>(std::lround(full_height * scale))) : full_height;
+    auto& canvas = reduced ? small_ : full_;
+    resize(canvas, width, height);
     frame_ms();
     const bool measure = loaded_ && !timing_;   // one measurement at a time: the card is never waited for
     if (measure) {
@@ -589,9 +610,9 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
     }
     const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     context_->RSSetViewports(1, &port);
-    context_->OMSetRenderTargets(1, color_.rtv.GetAddressOf(), dsv_.Get());
-    context_->ClearRenderTargetView(color_.rtv.Get(), view.backdrop ? kBackdrop : kBackground);
-    context_->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    context_->OMSetRenderTargets(1, canvas.color.rtv.GetAddressOf(), canvas.dsv.Get());
+    context_->ClearRenderTargetView(canvas.color.rtv.Get(), view.backdrop ? kBackdrop : kBackground);
+    context_->ClearDepthStencilView(canvas.dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
 
     if (loaded_ && view.mode == Mode::Uv) {
         draw_uv(view, width, height);
@@ -599,7 +620,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
         const auto& box = shown_box(view);
         const float radius = std::max({box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z, 1e-3f}) / 2;
         const XMVECTOR centre = (XMLoadFloat3(&box.lo) + XMLoadFloat3(&box.hi)) / 2, target = XMLoadFloat3(&view.camera.target);
-        const float reach = radius * 6 + XMVectorGetX(XMVector3Length(target - centre)), aspect = static_cast<float>(width) / height, half = view.camera.extent(aspect);
+        const float reach = radius * 6 + XMVectorGetX(XMVector3Length(target - centre)), aspect = static_cast<float>(full_width) / full_height, half = view.camera.extent(aspect);
         FrameData f{};
         const auto back = camera_direction(view.camera);
         XMStoreFloat4x4(&f.view_proj, XMMatrixLookToRH(target + XMLoadFloat3(&back) * reach, -XMLoadFloat3(&back), to_world(view.camera, 0, 1, 0)) *
@@ -662,13 +683,16 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
     ID3D11ShaderResourceView* none[8] = {};
     context_->PSSetShaderResources(0, 8, none);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->ResolveSubresource(shown_.Get(), 0, color_.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    context_->ResolveSubresource(canvas.shown.texture.Get(), 0, canvas.color.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    if (reduced) enlarge(canvas, full_width, full_height);
+    const auto& shown = reduced ? large_ : canvas.shown;
+    shown_ = shown.texture;
     if (measure) {
         context_->End(clock_end_.Get());
         context_->End(clock_.Get());
         timing_ = true;
     }
-    return shown_srv_.Get();
+    return shown.srv.Get();
 }
 
 void Renderer::begin_picture_ui(ID3D11ShaderResourceView* source, const XMFLOAT4& mask) {

@@ -4,7 +4,8 @@
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process] [--step ID] [--object NAME]    no window: one picture
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process] [--step ID] [--object NAME]
+//             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
@@ -39,7 +40,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -132,7 +133,7 @@ int screenshot(App& app, const Arguments& a) {
     if (!a.has("ui")) {
         View shot = view;
         shot.maps = MapAll & ~app.maps_off();
-        r.draw(shot, width, height);
+        r.draw(shot, width, height, choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}}));
         write_png(file, r.read_back(r.drawn()));
         return 0;
     }

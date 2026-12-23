@@ -32,6 +32,8 @@ std::int64_t most(const Entry& e, Order order) {
     return n;
 }
 
+Shot read_shot(const json& j) { return {text(j, "name"), text(j, "path"), static_cast<int>(number(j, "width")), static_cast<int>(number(j, "height"))}; }
+
 Listed read_model(const json& j) {
     Listed m;
     m.piece = text(j, "piece"); m.name = text(j, "name"); m.label = text(j, "label");
@@ -56,14 +58,21 @@ Listed read_model(const json& j) {
     if (const auto steps = j.find("process"); steps != j.end())
         for (const auto& s : *steps) {
             Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}, {}};
-            for (const auto& p : s.at("pictures")) step.pictures.push_back({text(p, "name"), text(p, "path"), static_cast<int>(number(p, "width")), static_cast<int>(number(p, "height"))});
+            for (const auto& p : s.at("pictures")) step.pictures.push_back(read_shot(p));
             if (const auto made = s.find("materials"); made != s.end())
                 for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh")});
             m.steps.push_back(std::move(step));
         }
     m.lods = j.value("lods", std::vector<std::string>{});
     if (const auto scene = j.find("scene"); scene != j.end())
-        for (const auto& o : *scene) m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices")});
+        for (const auto& o : *scene) m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}});
+    m.unit = j.value("unit", m.unit);
+    if (const auto photo = j.find("photo"); photo != j.end()) m.photo = read_shot(*photo);
+    if (const auto view = j.find("view"); view != j.end()) {   // in degrees
+        m.seen_from = true;
+        m.yaw = view->at(0).get<float>() * 3.14159265f / 180;
+        m.pitch = view->at(1).get<float>() * 3.14159265f / 180;
+    }
     m.painted |= !m.scene.empty();
     return m;
 }
@@ -186,7 +195,8 @@ std::string shortened(std::int64_t n) {
     char out[32];
     if (n < 1000) std::snprintf(out, sizeof out, "%d", static_cast<int>(n));
     else if (n < 1'000'000) std::snprintf(out, sizeof out, n < 10'000 ? "%.1fk" : "%.0fk", static_cast<double>(n) / 1e3);
-    else std::snprintf(out, sizeof out, "%.1fM", static_cast<double>(n) / 1e6);
+    else if (n < 1'000'000'000) std::snprintf(out, sizeof out, "%.1fM", static_cast<double>(n) / 1e6);
+    else std::snprintf(out, sizeof out, "%.1fB", static_cast<double>(n) / 1e9);
     return out;
 }
 

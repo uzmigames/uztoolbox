@@ -30,7 +30,8 @@ void write(const fs::path& file, const std::string& text) {
 // Clips: "Attack" turns tip by 90 degrees in 2 s, "idle" moves tip 1 m along X in 1 s (absent without clips).
 // A level of detail has fewer sides, its bones in the other order and other names for its material; "lost" names a bone wrong.
 // A scene has two of the blocks instead, without bones: "Altar" 2 m to the left, "Bell" 2 m to the right and twice as large.
-enum class Made { Whole, Level, Lost, Scene };
+// Rooms: "Hall" 10 m to the left holds three of the blocks, 2 m apart, the last twice as high; "Cell" has one of its own.
+enum class Made { Whole, Level, Lost, Scene, Rooms };
 void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool clips = true, Made made = Made::Whole) {
     std::string bytes;
     json views = json::array(), accessors = json::array();
@@ -91,6 +92,16 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
     }
     if (made == Made::Scene) {
         doc["nodes"] = {{{"name", "Altar"}, {"mesh", 0}, {"translation", {-2, 0, 0}}}, {{"name", "Bell"}, {"mesh", 0}, {"translation", {2, 0, 0}}, {"scale", {2, 2, 2}}}};
+        doc.erase("skins");
+    }
+    if (made == Made::Rooms) {
+        const std::vector<float> where{-2, 0, 0, 0, 0, 0, 2, 0, 0}, size{1, 1, 1, 1, 1, 1, 1, 2, 1}, one{0, 0, 0};
+        const auto many = [&](std::size_t translation) { return json{{"mesh", 0}, {"extensions", {{"EXT_mesh_gpu_instancing", {{"attributes", {{"TRANSLATION", translation}}}}}}}}; };
+        auto three = many(accessor(where, 5126, "VEC3", 3));
+        three["extensions"]["EXT_mesh_gpu_instancing"]["attributes"]["SCALE"] = accessor(size, 5126, "VEC3", 3);
+        doc["nodes"] = {{{"name", "Hall"}, {"translation", {-10, 0, 0}}, {"children", {1}}}, three, {{"name", "Cell"}, {"children", {3}}}, many(accessor(one, 5126, "VEC3", 1))};
+        doc["scenes"][0]["nodes"] = {0, 2};
+        doc["extensionsUsed"] = {"EXT_mesh_gpu_instancing"};
         doc.erase("skins");
     }
     if (clips) {
@@ -267,11 +278,17 @@ void test_model(const fs::path& work) {
     const auto swapped = pose_box(m, -1, 0, DirectX::XMMatrixRotationZ(DirectX::XM_PIDIV2));
     CHECK(about(swapped.hi.x - swapped.lo.x, 2) && about(swapped.hi.y - swapped.lo.y, 1));
     const auto scene = load_glb(work / "scene.glb");
-    CHECK(scene.draws.size() == 2 && about(scene.draws[0].box.lo.x, -2.5f) && about(scene.draws[1].box.hi.x, 3) && about(scene.draws[1].box.hi.y, 4) && about(scene.box.lo.x, -2.5f));
+    CHECK(scene.objects.size() == 2 && about(scene.objects[0].box.lo.x, -2.5f) && about(scene.objects[1].box.hi.x, 3) && about(scene.objects[1].box.hi.y, 4) && about(scene.box.lo.x, -2.5f));
+    CHECK(scene.objects[1].name == "Bell" && scene.objects[1].triangles == 12 && scene.triangles() == 24);
     const auto front = [&](float x, float y, int only = -1) { return hit(scene, DirectX::XMVectorSet(x, y, 9, 1), DirectX::XMVectorSet(0, 0, -1, 0), only); };
     CHECK(front(-2, 1) == 0 && front(2, 3.5f) == 1 && front(0, 1) == -1 && front(-2, 3) == -1 && front(-2, 1, 1) == -1);
     const auto along = [&](float way) { return hit(scene, DirectX::XMVectorSet(-9 * way, 1, 0, 1), DirectX::XMVectorSet(way, 0, 0, 0)); };
     CHECK(along(1) == 0 && along(-1) == 1);   // both in the way: the nearer one
+    const auto rooms = load_glb(work / "rooms.glb");   // a mesh in many places: one draw, and the room above it is what is chosen
+    CHECK(rooms.objects.size() == 2 && rooms.objects[0].name == "Hall" && rooms.objects[0].triangles == 36 && rooms.triangles() == 48 && rooms.draws.size() == 2 && rooms.palette_size == 4);
+    CHECK(about(rooms.objects[0].box.lo.x, -12.5f) && about(rooms.objects[0].box.hi.x, -7.5f) && about(rooms.objects[0].box.hi.y, 4) && about(rooms.objects[1].box.hi.y, 2));
+    const auto into = [&](float x, float y, int only = -1) { return hit(rooms, DirectX::XMVectorSet(x, y, 9, 1), DirectX::XMVectorSet(0, 0, -1, 0), only); };
+    CHECK(into(-12, 1) == 0 && into(-8, 3.5f) == 0 && into(-12, 3) == -1 && into(-11, 1) == -1 && into(0, 1) == 1 && into(0, 1, 0) == -1);
     int polls = 0;
     CHECK(load_glb(work / "red.glb", [&] { return ++polls > 1; }).draws.empty());   // a load that is no longer wanted
     std::ifstream in(work / "red.glb", std::ios::binary);
@@ -326,6 +343,32 @@ void test_studio(const fs::path& work) {
     CHECK(throws([&] { r.show_level(load_glb(work / "lost.glb", {}, false)); }) && r.model()->triangles() == 8);
     r.show_whole();
     CHECK(r.model()->triangles() == 12 && draw().rgba == whole.rgba);
+    // drawn smaller and enlarged by FSR: the same size, the same picture but for its edges, and the full one is not touched by it
+    v.clip = -1;
+    const auto still = draw();
+    for (const float scale : {1 / 1.5f, .5f}) {
+        r.draw(v, 200, 150, scale);
+        const auto large = r.read_back(r.drawn());
+        CHECK(large.width == 200 && large.height == 150);
+        int off = 0;
+        for (int y = 0; y < 150; ++y) for (int x = 0; x < 200; ++x) off += apart(at(large, x, y), at(still, x, y)) > 40;
+        CHECK(off < 600 && large.rgba != still.rgba);
+        for (const auto& [x, y] : {std::pair{0, 0}, {199, 149}, {100, 75}}) CHECK(apart(at(large, x, y), at(still, x, y)) < 6);
+    }
+    CHECK(draw().rgba == still.rgba);
+    r.open(load_glb(work / "rooms.glb"), true);   // each of the places is drawn
+    View whole_rooms;
+    whole_rooms.camera.frame(r.model()->box, Side::Front);
+    r.draw(whole_rooms, 400, 100);
+    const auto places = r.read_back(r.drawn());
+    for (const float x : {-12.f, -10.f, -8.f, 0.f}) {
+        const auto p = whole_rooms.camera.place({x, 1, .5f}, 4);
+        CHECK(at(places, static_cast<int>(p.x * 400), static_cast<int>(p.y * 100)).r > 80);
+    }
+    const auto between = whole_rooms.camera.place({-4, 1, 0}, 4);
+    CHECK(apart(at(places, static_cast<int>(between.x * 400), static_cast<int>(between.y * 100)), kBack) < 12);
+    r.open(load_glb(work / "red.glb"), true);
+    v.clip = r.model()->start_clip();
     for (int i = 0; i < 200 && r.frame_ms() == 0; ++i) { draw(); Sleep(1); }   // the first picture of a mesh is not counted
     CHECK(r.frame_ms() > 0 && r.frame_ms() < 1000);
     const auto before = r.video_memory();
@@ -344,6 +387,7 @@ void test_studio(const fs::path& work) {
 void test_background(const fs::path& work) {
     CHECK(FolderWatch::matters(L"Demons\\Lasher\\preview.png") && FolderWatch::matters(L"a/T_Body_BaseColor.png") && FolderWatch::matters(L"x\\Low.BLEND"));
     CHECK(FolderWatch::matters(L"Beast\\Concept\\Beast-01-Front.PNG") && FolderWatch::matters(L"Beast/Stages/01-source/a2/review/front.png") && FolderWatch::matters(L"Beast\\Final\\final-manifest.json"));
+    CHECK(FolderWatch::matters(L"Cave\\Project\\arena\\kit\\SM_Rock_0.npz") && FolderWatch::matters(L"Cave\\catalog.json") && FolderWatch::matters(L"Cave\\Project\\dungeon.json"));
     CHECK(FolderWatch::matters(L"Cave\\Project\\kit\\SM_Prop_Bell.npz") && !FolderWatch::matters(L"Cave\\Temp\\other.npz"));
     CHECK(!FolderWatch::matters(L"a\\render_0012.png") && !FolderWatch::matters(L"a\\notes.md") && !FolderWatch::matters(L"a\\low.blend1"));
     const auto folder = work / "watched/deep";
@@ -368,6 +412,13 @@ void test_background(const fs::path& work) {
     std::getline(std::ifstream(work / "child.log"), line);
     CHECK(line.starts_with("said"));
     CHECK(!child.start(L"no-such-program-anywhere.exe", work, work / "child.log"));
+}
+
+void test_pace() {   // near 60 on every screen, and never more
+    for (const auto& [hertz, screens, fps] : {std::tuple{60, 1, 60.}, {59, 1, 59.}, {119, 2, 59.5}, {120, 2, 60.}, {165, 3, 55.}, {240, 4, 60.}, {75, 1, 60.}, {144, 1, 60.}, {360, 1, 60.}, {0, 1, 60.}}) {
+        const auto p = pace_of(hertz);
+        CHECK(p.screens == screens && std::abs(1 / p.seconds - fps) < .01 && p.even == (hertz != 0 && hertz != 75 && hertz != 144 && hertz != 360));
+    }
 }
 
 // ---- the program, with a hand on a mouse that does not exist
@@ -775,6 +826,55 @@ void test_scene(const fs::path& work) {
     app.open("Environments/Cave");
     hand.settle();
     CHECK(app.in_scene() && app.object() == -1);
+
+    // a level: its rooms, seen as its file says, and the picture taken of a room in the game below its name
+    fs::copy_file(work / "rooms.glb", cache / "glb/rooms.glb");
+    Picture blue{16, 9, std::vector<std::uint8_t>(16 * 9 * 4, 255)};
+    for (std::size_t i = 0; i < blue.rgba.size(); i += 4) blue.rgba[i] = blue.rgba[i + 1] = 10;
+    write_png(root / "hall.png", blue);
+    level["glb"] = glb_of("rooms");
+    level["unit"] = "rooms";
+    level["view"] = {90, 30};
+    level["scene"] = {{{"name", "Hall"}, {"triangles", 3600}, {"vertices", 24}, {"photo", {{"name", "Hall"}, {"path", "hall.png"}, {"width", 16}, {"height", 9}}}}, {{"name", "Cell"}, {"triangles", 12}, {"vertices", 8}}};
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {listed("00-Body", glb_of("one"), 12, 2)}), entry("Environments/Cave", "Cave", 9, {level, props}, true)}));
+    app.read_index();
+    app.open("Environments/Cave/Level");
+    hand.settle();
+    CHECK(app.in_scene() && app.shown().unit == "rooms" && about(app.view().camera.yaw, DirectX::XM_PIDIV2) && about(app.view().camera.pitch, DirectX::XM_PI / 6));
+    const auto photo = [&] {
+        hand.settle();
+        const auto screen = hand.read();
+        int found = 0;
+        for (int y = 40; y < hand.height; ++y) for (int x = 1280; x < hand.width; ++x) found += apart(at(screen, x, y), {10, 10, 255}) < 6;
+        return found;
+    };
+    CHECK(photo() == 0);
+    app.show_object(app.find_object("Hall"));
+    CHECK(photo() > 20000);
+    app.show_object(app.find_object("Cell"));
+    CHECK(photo() == 0);
+
+    // small and enlarged only while it moves: what stands still was drawn in full
+    CHECK(app.upscale() == 1 && !app.upscaled());
+    hand.move(700, 400);
+    hand.button(0, true);
+    hand.move(760, 400);
+    CHECK(app.upscaled());
+    hand.button(0, false);
+    hand.settle();
+    CHECK(!app.upscaled() && !app.wants_frame());
+    app.set_upscale(0);
+    hand.drag(0, 700, 400, 760, 400);
+    CHECK(!app.upscaled());
+    app.set_upscale(1);
+    app.open("Creatures/Demons/Beast");   // a clip that plays is drawn small, and asks for no picture beside its own; paused, it is drawn in full
+    hand.settle();
+    app.playing = true;
+    for (int i = 0; i < 12; ++i) hand.frame(.03f);
+    CHECK(app.animating() && app.upscaled() && !app.wants_frame());
+    app.playing = false;
+    hand.frame();
+    CHECK(!app.upscaled());
 }
 
 // The biomes in the list: their titles close and open them, a filter looks into all of them, and the closed ones are kept.
@@ -814,9 +914,11 @@ void test_groups(const fs::path& work) {
         app.list_as("", Order::Newest);
         hand.click(150, 60);
         CHECK(app.folded("Creatures/Abyss") && hand.tab(250) == "Maps" && app.open_id() == "Environments/Cave" && !app.folded("Maps/Abyss"));   // each tab closes its own
+        app.set_upscale(3);
     }
     App again(root, nullptr, 1);
     again.remember(cache / "view.json");
+    CHECK(again.upscale() == 3);
     again.read_index();
     again.open("");
     CHECK(again.folded("Creatures/Abyss") && !again.folded("Creatures/Graves"));   // the model of the start opens no group, one that is asked for does
@@ -891,8 +993,9 @@ int main(int count, char** list) {
     write_glb(work / "level.glb", {9, 9, 9}, false, Made::Level);
     write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
+    write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"groups", test_groups}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

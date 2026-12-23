@@ -148,14 +148,30 @@ void App::show_area(const std::string& area) {
 
 void App::fold(const std::string& group, bool closed) {
     if (closed ? !folded_.insert(group).second : !folded_.erase(group)) return;
-    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}}.dump(1);
+    keep();
+    wake();
+}
+
+void App::keep() const {
+    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"upscale", kUpscales[upscale_].name}}.dump(1);
+}
+
+void App::set_upscale(int choice) {
+    if (choice == upscale_) return;
+    upscale_ = choice;
+    keep();
     wake();
 }
 
 void App::remember(const std::filesystem::path& file) {
     kept_ = file;
     std::ifstream in(file);
-    try { folded_ = nlohmann::json::parse(in).value("folded", folded_); } catch (const nlohmann::json::exception&) {}   // no file yet: all open
+    try {
+        const auto kept = nlohmann::json::parse(in);
+        folded_ = kept.value("folded", folded_);
+        const auto name = kept.value("upscale", std::string());
+        for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
+    } catch (const nlohmann::json::exception&) {}   // no file yet: all open
     wake();
 }
 
@@ -284,18 +300,18 @@ void App::apply(Model&& model, bool painted, bool keep) {
 
 int App::find_object(const std::string& name) const {
     if (in_scene())
-        for (int i = 0; i < static_cast<int>(renderer_.model()->draws.size()); ++i) if (object_name(i) == name) return i;
+        for (int i = 0; i < static_cast<int>(renderer_.model()->objects.size()); ++i) if (object_name(i) == name) return i;
     return -1;
 }
 
 Counted App::object_counts(int object) const {
     for (const auto& o : shown_.scene) if (o.name == object_name(object)) return o;
-    const auto triangles = static_cast<std::int64_t>(renderer_.model()->draws[object].index_count / 3);
-    return {object_name(object), triangles, triangles * 3};
+    const auto triangles = static_cast<std::int64_t>(renderer_.model()->objects[object].triangles);
+    return {object_name(object), triangles, triangles * 3, {}};
 }
 
 void App::show_object(int object) {
-    if (!in_scene() || object >= static_cast<int>(renderer_.model()->draws.size())) return;
+    if (!in_scene() || object >= static_cast<int>(renderer_.model()->objects.size())) return;
     auto& c = view_.camera;
     const bool back = object < 0 && view_.only >= 0;
     if (object >= 0 && view_.only < 0) scene_camera_ = c;
@@ -304,8 +320,8 @@ void App::show_object(int object) {
     reveal_ = object >= 0;
     if (back) c = scene_camera_;
     else {
-        c.yaw = object < 0 ? 0 : DirectX::XM_PI / 6;
-        c.pitch = object < 0 ? .6f : .2f;   // a scene from above: no row hides the one behind it
+        c.yaw = shown_.seen_from ? shown_.yaw : object < 0 ? 0 : DirectX::XM_PI / 6;
+        c.pitch = shown_.seen_from ? shown_.pitch : object < 0 ? .6f : .2f;   // a scene from above: no row hides the one behind it
         c.fit(*renderer_.model(), -1, 0, object);
         if (object < 0) c.zoom = .93f;   // room for the names
     }
@@ -355,7 +371,7 @@ void App::show_level(int level) {
 
 void App::show_side(Side side) {
     if (const auto* m = renderer_.model()) {   // what the clip shows, not the rest pose: folded wings fill the view too
-        Box box = view_.only >= 0 ? m->draws[view_.only].box : m->box;
+        Box box = view_.only >= 0 ? m->objects[view_.only].box : m->box;
         if (view_.clip >= 0) {
             box = pose_box(*m, view_.clip, 0);
             for (int i = 1; i < 4; ++i) {
@@ -557,6 +573,7 @@ struct Shell {
     int width = 0, height = 0;
     LONGLONG last = 0, frequency = 1;
     std::uint64_t frames = 0;
+    int screens = 1;   // refreshes of the screen each picture stays
 
     void size(int w, int h) {
         if (!chain || w <= 0 || h <= 0 || (w == width && h == height)) return;
@@ -567,7 +584,7 @@ struct Shell {
         if (FAILED(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) throw std::runtime_error("Direct3D: the window could not be resized");
         app->wake();
     }
-    void frame(int screens = 1) {   // shown for that many refreshes of the screen
+    void frame() {
         if (!back) {
             Com<ID3D11Texture2D> buffer;
             if (FAILED(chain->GetBuffer(0, IID_PPV_ARGS(&buffer))) || FAILED(app->renderer().device()->CreateRenderTargetView(buffer.Get(), nullptr, &back)))
@@ -653,6 +670,12 @@ double age_seconds() {   // since the process was made
 
 }  // namespace
 
+Pace pace_of(int hertz) {
+    const int screens = std::max(1, (hertz + kFps - 1) / kFps);
+    if (screens > 4 || hertz * 10 < screens * kFps * 9) return {};   // Present holds a picture for four refreshes at most
+    return {screens, static_cast<double>(screens) / hertz, true};
+}
+
 int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report) {
     const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
     ImGui_ImplWin32_EnableDpiAwareness();
@@ -721,14 +744,11 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     shell.frame();
     if (!hidden) ShowWindow(shell.window, SW_SHOW);
 
-    MONITORINFOEXW which;
-    which.cbSize = sizeof which;
-    GetMonitorInfoW(screen, &which);
-    DEVMODEW mode{};
-    mode.dmSize = sizeof mode;
-    EnumDisplaySettingsW(which.szDevice, ENUM_CURRENT_SETTINGS, &mode);
-    const DWORD hertz = std::clamp<DWORD>(mode.dmDisplayFrequency, 30, 500);
-    const HANDLE pace = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);   // ordinary waits are 16 ms coarse
+    HMONITOR paced = nullptr;   // the screen the pace was made for: the window can be dragged to another one
+    int hertz = 0;
+    Pace pace;
+    LONGLONG due = 0;           // when the next picture may be drawn
+    const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);   // ordinary waits are 16 ms coarse
     const auto since = [&](LONGLONG from) { QueryPerformanceCounter(&t); return static_cast<double>(t.QuadPart - from) / shell.frequency; };
 
     nlohmann::json phases = nlohmann::json::array();   // hidden runs: a third with the clip playing, a third idle, a third minimised
@@ -739,6 +759,17 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     bool unseen = false;
     ULONGLONG seen_checked = 0;
     for (;;) {
+        if (const auto on = MonitorFromWindow(shell.window, MONITOR_DEFAULTTONEAREST); on != paced) {
+            paced = on;
+            MONITORINFOEXW which;
+            which.cbSize = sizeof which;
+            DEVMODEW mode{};
+            mode.dmSize = sizeof mode;
+            if (GetMonitorInfoW(on, &which)) EnumDisplaySettingsW(which.szDevice, ENUM_CURRENT_SETTINGS, &mode);
+            hertz = static_cast<int>(mode.dmDisplayFrequency);
+            pace = pace_of(hertz);
+            shell.screens = pace.screens;
+        }
         if (hidden && !born) {
             if (!model_ready && app.settled() && !app.wants_frame()) model_ready = age_seconds();
             if (model_ready && app.settled() && !app.helping()) {
@@ -766,30 +797,31 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             unseen = IsIconic(shell.window);
         }
         const bool draw = !unseen && (app.wants_frame() || app.animating());
-        // a clip that only plays needs 60 to 119 pictures a second; the owner's own movements get every refresh
-        const int screens = app.wants_frame() ? 1 : std::min(4, static_cast<int>(std::max<DWORD>(1, hertz / 60)));
-        const double interval = static_cast<double>(screens) / hertz;
         DWORD wait = app.next_deadline();
         if (unseen && app.animating() && !hidden) wait = std::min<DWORD>(wait, 500);
         if (hidden) wait = std::min<DWORD>(wait, 1000);
         auto handles = app.handles();
         if (draw) {   // Present waits for the screen; the timer holds the pace when it does not
-            LARGE_INTEGER due;
-            due.QuadPart = -std::max(1LL, static_cast<LONGLONG>((interval * .9 - since(shell.last)) * 1e7));
-            SetWaitableTimer(pace, &due, 0, nullptr, nullptr, FALSE);
-            handles.push_back(pace);
+            LARGE_INTEGER left;
+            left.QuadPart = -std::max(1LL, static_cast<LONGLONG>(-since(due) * 1e7));
+            SetWaitableTimer(timer, &left, 0, nullptr, nullptr, FALSE);
+            handles.push_back(timer);
         }
         MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) {
-            if (m.message == WM_QUIT) { CloseHandle(pace); return 0; }
+            if (m.message == WM_QUIT) { CloseHandle(timer); return 0; }
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
         app.poll();
-        if (draw && since(shell.last) >= interval * .85) shell.frame(screens);
+        if (draw && since(due) >= -.0003) {
+            shell.frame();
+            const double step = pace.seconds * shell.frequency;   // a late picture does not make the next ones late too
+            due = pace.even ? shell.last + static_cast<LONGLONG>(step * .9) : std::max(due + static_cast<LONGLONG>(step), shell.last + static_cast<LONGLONG>(step * .75));
+        }
     }
-    CloseHandle(pace);
-    std::ofstream(report) << nlohmann::json{{"screen_hz", mode.dmDisplayFrequency}, {"window", {shell.width, shell.height}}, {"process", GetCurrentProcessId()},
+    CloseHandle(timer);
+    std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"process", GetCurrentProcessId()},
                                            {"model_on_screen_s", model_ready}, {"phases_from_s", measured_from}, {"phases", phases}}.dump(1);
     return 0;
 }

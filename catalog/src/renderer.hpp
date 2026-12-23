@@ -69,7 +69,8 @@ public:
     unsigned maps() const { return available_; }        // which maps the model has
     const Texture* map_picture(const std::string& kind, const std::string& set, DirectX::XMFLOAT4& mask) const;
 
-    ID3D11ShaderResourceView* draw(const View& view, int width, int height);
+    // scale below 1: drawn that much smaller and brought to full size by FSR 1, for a picture that moves
+    ID3D11ShaderResourceView* draw(const View& view, int width, int height, float scale = 1);
     Picture read_back(ID3D11Texture2D* texture);
     ID3D11Texture2D* drawn() const { return shown_.Get(); }
 
@@ -79,21 +80,28 @@ public:
 
 private:
     struct Target { Com<ID3D11Texture2D> texture; Com<ID3D11RenderTargetView> rtv; Com<ID3D11ShaderResourceView> srv; };
+    struct Canvas {   // what a picture of one size needs
+        int width = 0, height = 0;
+        Target color, shown;   // with its samples; resolved
+        Com<ID3D11Texture2D> depth;
+        Com<ID3D11DepthStencilView> dsv;
+    };
     Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
-    void resize(int width, int height);
+    void resize(Canvas& canvas, int width, int height);
+    void enlarge(const Canvas& from, int width, int height);   // into large_
     void upload_mesh();
-    const Box& shown_box(const View& view) const { return view.only >= 0 ? model_.draws[view.only].box : model_.box; }
+    const Box& shown_box(const View& view) const { return view.only >= 0 ? model_.objects[view.only].box : model_.box; }
     void draw_model(unsigned pass, const View& view);
     void draw_shadows(const View& view);
     void draw_uv(const View& view, int width, int height);
     void draw_lines(const std::vector<DirectX::XMFLOAT3>& points, const DirectX::XMFLOAT4& color);
-    void fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int size);
+    void fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int width, int height);
 
     Com<ID3D11Device> device_;
     Com<ID3D11DeviceContext> context_;
     Com<IDXGIAdapter3> adapter_;
     Com<ID3D11VertexShader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_;
-    Com<ID3D11PixelShader> ps_lit_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_;
+    Com<ID3D11PixelShader> ps_lit_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_easu_, ps_rcas_;
     Com<ID3D11InputLayout> mesh_layout_, line_layout_;
     Com<ID3D11Buffer> frame_, object_, vertices_, indices_, bones_, lines_, uv_edges_;
     Com<ID3D11ShaderResourceView> bones_view_;
@@ -105,11 +113,10 @@ private:
     Com<ID3D11DepthStencilView> shadow_dsv_;
     Com<ID3D11ShaderResourceView> shadow_srv_;
     Target moments_, moments_temp_, contact_, contact_temp_;
-    Target color_;
-    Com<ID3D11Texture2D> depth_, shown_;
-    Com<ID3D11DepthStencilView> dsv_;
-    Com<ID3D11ShaderResourceView> shown_srv_;
-    int width_ = 0, height_ = 0;
+    Canvas full_, small_;          // small_ is made with the first picture that moves
+    Target enlarged_, large_;      // of FSR, before and after its sharpening
+    int large_width_ = 0, large_height_ = 0;
+    Com<ID3D11Texture2D> shown_;   // the last picture: of full_ or large_
     UINT uv_edge_count_ = 0;
 
     Model model_;

@@ -27,7 +27,7 @@ struct Step {   // of a creature that is being made, from its concept to its del
     bool done() const { return state == "done"; }
 };
 
-struct Counted { std::string name; std::int64_t triangles = 0, vertices = 0; };   // an object of a scene, as its source has it
+struct Counted { std::string name; std::int64_t triangles = 0, vertices = 0; Shot photo; };   // an object of a scene, as its source has it; photo: of it in the game
 
 struct Listed {   // one model
     std::string piece, name, label, glb, picture, key;
@@ -41,6 +41,10 @@ struct Listed {   // one model
     std::vector<Step> steps;             // empty: scenery, and lists written before the steps were in them
     std::vector<std::string> lods;       // GLB files of LOD1, LOD2...: this mesh with fewer triangles
     std::vector<Counted> scene;          // not empty: many objects side by side, each a node of the GLB with this name
+    std::string unit = "props";          // what those objects are: props, pieces, rooms
+    Shot photo;                          // of the whole scene in the game; no path: none
+    bool seen_from = false;              // the scene has its own view: turned and raised by these angles, in radians
+    float yaw = 0, pitch = 0;
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model

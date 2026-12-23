@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 
 using namespace DirectX;
 
@@ -161,6 +162,33 @@ void read_materials(const cgltf_data& data, Model& model) {
     model.materials.back().metallic = 0;
 }
 
+// The places of a mesh that stands in many (EXT_mesh_gpu_instancing), each inside its node.
+void read_places(const cgltf_node& n, Model& model, Draw& draw) {
+    const auto& given = n.mesh_gpu_instancing;
+    std::vector<float> t, r, s;
+    std::size_t count = 0;
+    for (cgltf_size i = 0; i < given.attributes_count; ++i) {
+        const auto& a = given.attributes[i];
+        const std::string name = a.name ? a.name : "";
+        auto* to = name == "TRANSLATION" ? &t : name == "ROTATION" ? &r : name == "SCALE" ? &s : nullptr;
+        if (!to) continue;
+        if (cgltf_num_components(a.data->type) != (to == &r ? 4u : 3u)) fail("unreadable places of a mesh");
+        *to = floats(a.data);
+        count = a.data->count;
+    }
+    if (!count) fail("a mesh in many places without any");
+    draw.placed = true;
+    draw.first_place = static_cast<std::uint32_t>(model.places.size());
+    draw.instances = static_cast<std::uint32_t>(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        XMMATRIX m = XMMatrixIdentity();
+        if (!s.empty()) m = XMMatrixScaling(s[i * 3], s[i * 3 + 1], s[i * 3 + 2]);
+        if (!r.empty()) m = m * XMMatrixRotationQuaternion(XMQuaternionNormalize(XMVectorSet(r[i * 4], r[i * 4 + 1], r[i * 4 + 2], r[i * 4 + 3])));
+        if (!t.empty()) m = m * XMMatrixTranslation(t[i * 3], t[i * 3 + 1], t[i * 3 + 2]);
+        XMStoreFloat4x4(&model.places.emplace_back(), m);
+    }
+}
+
 void read_nodes(const cgltf_data& data, Model& model, std::vector<int>& place) {
     place.assign(data.nodes_count, -1);
     model.nodes.reserve(data.nodes_count);
@@ -257,10 +285,16 @@ void sample(const std::vector<float>& keys, const Channel& c, float time, float*
 
 }  // namespace
 
+std::size_t Mesh::triangles() const {
+    std::size_t n = 0;
+    for (const auto& d : draws) n += std::size_t{d.index_count / 3} * d.instances;
+    return n;
+}
+
 std::size_t Mesh::points() const {
-    std::set<std::tuple<float, float, float>> places;
-    for (const auto& v : vertices) places.emplace(v.position.x, v.position.y, v.position.z);
-    return places.size();
+    std::set<std::tuple<float, float, float>> apart;
+    for (const auto& v : vertices) apart.emplace(v.position.x, v.position.y, v.position.z);
+    return apart.size();
 }
 
 int Model::bones() const {
@@ -300,6 +334,11 @@ void pose_nodes(const Model& model, int clip, float time, std::vector<XMFLOAT4X4
 void palette(const Model& model, const std::vector<XMFLOAT4X4>& world, std::vector<XMFLOAT3X4>& bones) {
     bones.resize(model.palette_size);
     for (const auto& d : model.draws) {
+        if (d.placed) {
+            const XMMATRIX node = XMLoadFloat4x4(&world[d.node]);
+            for (std::uint32_t i = 0; i < d.instances; ++i) XMStoreFloat3x4(&bones[d.bone_base + i], XMLoadFloat4x4(&model.places[d.first_place + i]) * node);
+            continue;
+        }
         if (d.skin < 0) {
             XMStoreFloat3x4(&bones[d.bone_base], XMLoadFloat4x4(&world[d.node]));
             continue;
@@ -317,10 +356,23 @@ Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX tur
     palette(model, world, bones);
     XMVECTOR lo = XMVectorReplicate(1e30f), hi = XMVectorReplicate(-1e30f);
     for (const auto& d : model.draws) {
-        if (only >= 0 && &d != &model.draws[only]) continue;
-        std::vector<XMFLOAT4X4> ready(d.skin >= 0 ? model.skins[d.skin].joints.size() : 1);
+        if (only >= 0 && d.object != only) continue;
+        std::vector<XMFLOAT4X4> ready(d.skin >= 0 ? model.skins[d.skin].joints.size() : d.instances);
         for (std::size_t i = 0; i < ready.size(); ++i) XMStoreFloat4x4(&ready[i], XMLoadFloat3x4(&bones[d.bone_base + i]) * turn);
         std::vector<char> used(model.vertices.size() - d.base_vertex);
+        if (d.placed) {
+            std::vector<XMFLOAT3> points;
+            for (std::uint32_t i = 0; i < d.index_count; ++i)
+                if (const auto at = model.indices[d.first_index + i]; !std::exchange(used[at], char{1})) points.push_back(model.vertices[d.base_vertex + at].position);
+            for (const auto& to : ready) {
+                const XMMATRIX m = XMLoadFloat4x4(&to);
+                for (const auto& p : points) {
+                    const XMVECTOR at = XMVector3Transform(XMLoadFloat3(&p), m);
+                    lo = XMVectorMin(lo, at); hi = XMVectorMax(hi, at);
+                }
+            }
+            continue;
+        }
         for (std::uint32_t i = 0; i < d.index_count; ++i) {
             const auto at = model.indices[d.first_index + i];
             if (used[at]) continue;
@@ -343,24 +395,35 @@ int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int
     pose_nodes(model, -1, 0, world);
     int found = -1;
     float nearest = std::numeric_limits<float>::max();
-    for (std::size_t i = 0; i < model.draws.size(); ++i) {
-        const auto& d = model.draws[i];
-        if (d.skin >= 0 || (only >= 0 && static_cast<int>(i) != only)) continue;
-        const XMVECTOR a = (XMLoadFloat3(&d.box.lo) - from) / direction, b = (XMLoadFloat3(&d.box.hi) - from) / direction;
+    const auto meets = [&](const Box& box, FXMVECTOR o, FXMVECTOR r) {   // before what was found: a ray keeps its length in every place
+        const XMVECTOR a = (XMLoadFloat3(&box.lo) - o) / r, b = (XMLoadFloat3(&box.hi) - o) / r;
         const XMVECTOR in = XMVectorMin(a, b), out = XMVectorMax(a, b);
         const float enters = std::max({XMVectorGetX(in), XMVectorGetY(in), XMVectorGetZ(in)}), leaves = std::min({XMVectorGetX(out), XMVectorGetY(out), XMVectorGetZ(out)});
-        if (!(enters <= leaves) || leaves < 0 || enters > nearest) continue;
-        const XMMATRIX back = XMMatrixInverse(nullptr, XMLoadFloat4x4(&world[d.node]));
-        const XMVECTOR o = XMVector3Transform(from, back), r = XMVector3TransformNormal(direction, back);
-        for (std::uint32_t k = 0; k < d.index_count; k += 3) {
-            const auto corner = [&](int c) { return XMLoadFloat3(&model.vertices[d.base_vertex + model.indices[d.first_index + k + c]].position); };
-            const XMVECTOR p = corner(0), e1 = corner(1) - p, e2 = corner(2) - p, q = XMVector3Cross(r, e2), s = o - p, t = XMVector3Cross(s, e1);
-            const float area = XMVectorGetX(XMVector3Dot(e1, q));
-            if (std::abs(area) < 1e-12f) continue;
-            const float u = XMVectorGetX(XMVector3Dot(s, q)) / area, v = XMVectorGetX(XMVector3Dot(r, t)) / area, far = XMVectorGetX(XMVector3Dot(e2, t)) / area;
-            if (u >= 0 && v >= 0 && u + v <= 1 && far > 0 && far < nearest) {
-                nearest = far;
-                found = static_cast<int>(i);
+        return enters <= leaves && leaves >= 0 && enters <= nearest;
+    };
+    std::vector<char> crossed(model.objects.size());
+    for (std::size_t i = 0; i < crossed.size(); ++i) crossed[i] = (only < 0 || static_cast<int>(i) == only) && meets(model.objects[i].box, from, direction);
+    for (const auto& d : model.draws) {
+        if (d.skin >= 0 || !crossed[d.object]) continue;
+        Box own{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+        for (std::uint32_t k = 0; d.placed && k < d.index_count; ++k) {
+            const XMVECTOR p = XMLoadFloat3(&model.vertices[d.base_vertex + model.indices[d.first_index + k]].position);
+            XMStoreFloat3(&own.lo, XMVectorMin(XMLoadFloat3(&own.lo), p)); XMStoreFloat3(&own.hi, XMVectorMax(XMLoadFloat3(&own.hi), p));
+        }
+        for (std::uint32_t i = 0; i < d.instances; ++i) {
+            const XMMATRIX node = XMLoadFloat4x4(&world[d.node]), back = XMMatrixInverse(nullptr, d.placed ? XMLoadFloat4x4(&model.places[d.first_place + i]) * node : node);
+            const XMVECTOR o = XMVector3Transform(from, back), r = XMVector3TransformNormal(direction, back);
+            if (d.placed && !meets(own, o, r)) continue;
+            for (std::uint32_t k = 0; k < d.index_count; k += 3) {
+                const auto corner = [&](int c) { return XMLoadFloat3(&model.vertices[d.base_vertex + model.indices[d.first_index + k + c]].position); };
+                const XMVECTOR p = corner(0), e1 = corner(1) - p, e2 = corner(2) - p, q = XMVector3Cross(r, e2), s = o - p, t = XMVector3Cross(s, e1);
+                const float area = XMVectorGetX(XMVector3Dot(e1, q));
+                if (std::abs(area) < 1e-12f) continue;
+                const float u = XMVectorGetX(XMVector3Dot(s, q)) / area, v = XMVectorGetX(XMVector3Dot(r, t)) / area, far = XMVectorGetX(XMVector3Dot(e2, t)) / area;
+                if (u >= 0 && v >= 0 && u + v <= 1 && far > 0 && far < nearest) {
+                    nearest = far;
+                    found = d.object;
+                }
             }
         }
     }
@@ -424,9 +487,13 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
         }
         model.skins.push_back(std::move(skin));
     }
+    std::unordered_map<int, int> objects;   // of the node that names them
     for (cgltf_size i = 0; i < data->nodes_count; ++i) {
         const auto& n = data->nodes[i];
         if (!n.mesh) continue;
+        const int named = place[n.has_mesh_gpu_instancing && n.parent ? n.parent - data->nodes : static_cast<std::ptrdiff_t>(i)];
+        const auto [object, fresh] = objects.try_emplace(named, static_cast<int>(model.objects.size()));
+        if (fresh) model.objects.push_back({model.nodes[named].name, {}, 0});
         for (cgltf_size p = 0; p < n.mesh->primitives_count; ++p) {
             if (n.mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
             read_primitive(n.mesh->primitives[p], model);
@@ -435,9 +502,15 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
             d.material = static_cast<int>(m ? m - data->materials : static_cast<std::ptrdiff_t>(data->materials_count));
             d.node = place[i];
             d.skin = n.skin ? static_cast<int>(n.skin - data->skins) : -1;
+            d.object = object->second;
+            if (n.has_mesh_gpu_instancing) {
+                if (n.skin) fail("a mesh with bones in many places");
+                read_places(n, model, d);
+            }
+            model.objects[d.object].triangles += std::size_t{d.index_count / 3} * d.instances;
             d.bone_base = model.palette_size;
             const auto joints = d.skin >= 0 ? static_cast<std::uint32_t>(model.skins[d.skin].joints.size()) : 1u;
-            model.palette_size += joints;
+            model.palette_size += d.placed ? d.instances : joints;
             for (std::size_t v = d.base_vertex; v < model.vertices.size(); ++v)
                 for (auto& joint : model.vertices[v].joints) {
                     if (d.skin < 0) joint = 0;
@@ -449,7 +522,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     if (stopped()) return {};
     read_clips(*data, place, model);
     model.box = pose_box(model, -1, 0);
-    for (std::size_t i = 0; i < model.draws.size(); ++i) model.draws[i].box = model.draws.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
+    for (std::size_t i = 0; i < model.objects.size(); ++i) model.objects[i].box = model.objects.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
     for (std::size_t i = 0; i < pictures.size(); ++i)
         if (pictures[i].valid()) model.images[i].picture = pictures[i].get();
     return model;

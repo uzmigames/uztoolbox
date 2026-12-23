@@ -43,7 +43,15 @@ struct Draw {
     std::uint32_t first_index = 0, index_count = 0, base_vertex = 0;
     int material = 0, node = 0, skin = -1;   // skin -1: the node's own transform is its only bone
     std::uint32_t bone_base = 0;             // into the palette
-    Box box;                                 // at rest
+    std::uint32_t instances = 1, first_place = 0;   // the same mesh in many places of its node: one bone each, from Mesh::places
+    bool placed = false;                     // its places are in Mesh::places
+    int object = 0;                          // into Mesh::objects
+};
+
+struct Object {   // what is chosen in a scene: a node with a mesh, or the node above meshes that stand in many places (a room and its stones)
+    std::string name;
+    Box box;      // at rest
+    std::size_t triangles = 0;
 };
 
 struct Pose { DirectX::XMFLOAT3 t{0, 0, 0}; DirectX::XMFLOAT4 r{0, 0, 0, 1}; DirectX::XMFLOAT3 s{1, 1, 1}; };
@@ -65,8 +73,10 @@ struct Mesh {   // what differs between the levels of detail of one model
     std::vector<std::uint32_t> indices;
     std::vector<Draw> draws;
     std::vector<Skin> skins;
+    std::vector<Object> objects;
+    std::vector<DirectX::XMFLOAT4X4> places;
     std::uint32_t palette_size = 0;
-    std::size_t triangles() const { return indices.size() / 3; }
+    std::size_t triangles() const;   // as drawn: a mesh in ten places counts ten times
     std::size_t points() const;   // vertices as the artist counts them: the card needs more, split at seams and hard edges
 };
 
@@ -86,13 +96,13 @@ struct Model : Mesh {
 Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {}, bool pictures = true);
 // The mesh of a level of detail bound to the bones and materials of its model, by their names. Throws when a bone is missing.
 Mesh fit_level(Model&& level, const Model& model);
-// The draw a ray meets first at rest, or -1. only >= 0: no other draw counts.
+// The object a ray meets first at rest, or -1. only >= 0: no other object counts.
 int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1);
 
 // World matrices of the nodes at a clip's time (clip -1: at rest), then the skinning palette as rows of 3x4 matrices.
 void pose_nodes(const Model& model, int clip, float time, std::vector<DirectX::XMFLOAT4X4>& world);
 void palette(const Model& model, const std::vector<DirectX::XMFLOAT4X4>& world, std::vector<DirectX::XMFLOAT3X4>& bones);
 // The bounds of the skinned mesh in a pose (clip -1: at rest), along the axes of the turned model.
-Box XM_CALLCONV pose_box(const Model& model, int clip, float time, DirectX::FXMMATRIX turn = DirectX::XMMatrixIdentity(), int only = -1);   // only: of one draw
+Box XM_CALLCONV pose_box(const Model& model, int clip, float time, DirectX::FXMMATRIX turn = DirectX::XMMatrixIdentity(), int only = -1);   // only: of one object
 
 }  // namespace catalog

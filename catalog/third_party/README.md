@@ -24,6 +24,19 @@
 - `imgui/imstb_textedit.h` `1596ceb3f28e83dbfe690e4bf525e2a77abde8002fae2eb15508c37a8583fca7`
 - `imgui/imstb_truetype.h` `e5d9abe6e4b99ac827d4830330014d766d0cdd85c5b206284a9920ebe7132f8f`
 
-It is kept here and not in `third_party` because that folder is the package list (SBOM) of `UzAsset3D.exe`, which
-does not contain it. UzCatalog takes cgltf and nlohmann/json from there. UzCatalog is an internal tool; if it is ever given
-to somebody outside, the three MIT notices go with it.
+## AMD FidelityFX Super Resolution 1 (FSR 1)
+
+- Upstream: https://github.com/GPUOpen-Effects/FidelityFX-FSR, commit `a21ffb8f6c13233ba336352bdff293894c706575`
+- License: MIT, `Copyright (c) 2021 Advanced Micro Devices, Inc.`; full text in `fsr1/license.txt`.
+- Unmodified files, fetched from `raw.githubusercontent.com/GPUOpen-Effects/FidelityFX-FSR/master/` on 2026-12-23: the two
+  headers with the passes EASU (enlarge) and RCAS (sharpen). `src/fsr.hlsl` calls them. Stored without line-ending conversion:
+
+- `fsr1/ffx_a.h` `f60e2722fcd13989523b9164d776ab382b3692791767f3bf8bb19967f763f3fb`
+- `fsr1/ffx_fsr1.h` `93c3922362ea7fc99cbcc698ca30c98de4f8c246d1fbb0b09e015ddef38ce3a5`
+- `fsr1/license.txt` `db089274ce766da70f5b7d791029c3486f9f9e27c8c79c652689603d3192e802`
+
+## Why they are here
+
+They are kept here and not in `third_party` because that folder is the package list (SBOM) of `UzAsset3D.exe`, which
+does not contain them. UzCatalog takes cgltf and nlohmann/json from there. UzCatalog is an internal tool; if it is ever given
+to somebody outside, the four MIT notices go with it.

@@ -15,6 +15,19 @@ namespace catalog {
 
 enum class Tab { Model, Process };
 
+inline constexpr int kFps = 60;   // of every preview, at most (owner 2026-12-23: 30 was tried the same day and refused)
+
+// How long a picture stays on a screen of so many refreshes a second: a whole number of them where that comes near kFps, so that
+// all pictures stay equally long; else (144 Hz: 72 or 48) kFps by the clock, each shown at the next refresh.
+struct Pace {
+    int screens = 1;
+    double seconds = 1. / kFps;
+    bool even = false;
+};
+Pace pace_of(int hertz);
+struct Upscale { const char *name, *title; float scale; };   // of what moves: drawn this much smaller, brought to full size by FSR
+inline constexpr Upscale kUpscales[] = {{"off", "FSR off", 1}, {"quality", "FSR quality", 1 / 1.5f}, {"balanced", "FSR balanced", 1 / 1.7f}, {"performance", "FSR performance", .5f}};
+
 struct PanView { float zoom = 1; ImVec2 centre{.5f, .5f}; };   // 1 fits the picture
 
 class App {
@@ -43,7 +56,7 @@ public:
     int step() const { return step_; }
     void show_level(int level);                  // 0: the open model; 1, 2...: its levels of detail
     int level() const { return level_; }
-    bool in_scene() const { return !shown_.scene.empty() && renderer_.model(); }   // many objects side by side, each a draw of the model
+    bool in_scene() const { return !shown_.scene.empty() && renderer_.model(); }   // many objects side by side, each an object of the model
     void show_object(int object);                // one object of the scene alone; -1: all of them
     int find_object(const std::string& name) const;   // -1: none
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
@@ -59,7 +72,10 @@ public:
     bool in_area() const { return entry_id_.empty() || open_area_ == area_; }   // false: this tab has nothing to open
     void fold(const std::string& group, bool closed);   // "<tab>/<group>": its title alone, or with its rows
     bool folded(const std::string& group) const { return folded_.contains(group); }
-    void remember(const std::filesystem::path& file);   // the closed groups are read from this file, and kept there
+    void remember(const std::filesystem::path& file);   // the closed groups and the upscale are read from this file, and kept there
+    void set_upscale(int choice);                // into kUpscales
+    int upscale() const { return upscale_; }
+    bool upscaled() const { return drawn_scale_ < 1; }   // the last picture of the model was drawn small
 
     // ---- drawing
     void draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds);   // interface and model
@@ -105,7 +121,9 @@ private:
     void pan_picture(const char* id, ImVec2 at, ImVec2 size, const Texture& texture, PanView& pan, DirectX::XMFLOAT4 mask);
     const Tile* tile(const Listed& model);
     const Tile* thumbnail(const Shot& shot, int side);
-    const std::string& object_name(int object) const { return renderer_.model()->nodes[renderer_.model()->draws[object].node].name; }
+    const std::string& object_name(int object) const { return renderer_.model()->objects[object].name; }
+    void keep() const;
+    void photo(const Shot& shot);                // in the right column; a click opens it
     Counted object_counts(int object) const;     // of its source
     float px(float x) const { return x * scale_; }
 
@@ -135,6 +153,8 @@ private:
     View view_, drawn_view_;
     ID3D11ShaderResourceView* drawn_ = nullptr;
     int drawn_width_ = 0, drawn_height_ = 0;
+    float drawn_scale_ = 1;                      // below 1: it moved; at rest it is drawn once more in full
+    int upscale_ = 1;
     bool model_changed_ = true;
     int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
     bool reveal_ = false;                        // the list goes to the object that was chosen in the picture

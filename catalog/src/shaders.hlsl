@@ -34,6 +34,7 @@ SamplerState bilinear : register(s1);  // clamp
 struct VertexIn {
     float3 pos : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD;
     uint4 joints : JOINTS; float4 weights : WEIGHTS;
+    uint place : SV_InstanceID;            // a mesh in many places has one bone for each
 };
 struct Lit {
     float4 clip : SV_Position; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD0;
@@ -44,7 +45,7 @@ struct Flat { float4 clip : SV_Position; float2 uv : TEXCOORD0; };
 Bone skin(VertexIn v) {
     Bone m = (Bone)0;
     for (int i = 0; i < 4; ++i) {
-        Bone b = bones[boneBase + v.joints[i]];
+        Bone b = bones[boneBase + v.joints[i] + v.place];
         m.r0 += b.r0 * v.weights[i]; m.r1 += b.r1 * v.weights[i]; m.r2 += b.r2 * v.weights[i];
     }
     return m;
