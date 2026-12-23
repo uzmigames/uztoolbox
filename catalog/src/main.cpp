@@ -4,7 +4,7 @@
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process] [--step ID] [--object NAME]
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
@@ -90,7 +90,7 @@ int screenshot(App& app, const Arguments& a) {
         throw std::runtime_error("--size is WIDTHxHEIGHT");
     app.open(a.get("model"));
     settle(app);
-    if (a.has("tab")) app.show_tab(choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}}));
+    if (a.has("tab")) app.show_tab(choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}}));
     if (a.has("step")) {
         const auto& steps = app.shown().steps;
         const auto at = std::find_if(steps.begin(), steps.end(), [&](const Step& s) { return s.id == a.get("step"); });

@@ -118,7 +118,7 @@ void App::ui() {
         return;
     }
     data_column({screen.x - right, top}, {right, screen.y - top});
-    const bool model = renderer_.model() != nullptr && !in_process(), clips = model && !renderer_.model()->clips.empty();
+    const bool model = renderer_.model() != nullptr && !in_process() && !in_screenshots(), clips = model && !renderer_.model()->clips.empty();
     toolbar({left, top}, width, bar);
     middle({left, top + bar}, {width, screen.y - top - bar * (clips ? 2 : 1)});
     if (clips) clip_bar({left, screen.y - bar}, width, bar);
@@ -341,9 +341,16 @@ void App::toolbar(ImVec2 at, float width, float height) {
     ImGui::SetCursorPosY((height - ImGui::GetFrameHeight()) / 2);
     GetWindowDrawList()->AddLine({at.x, at.y + height - 1}, {at.x + width, at.y + height - 1}, kLine);
     if (!shown_.steps.empty() && !shown_.glb.empty()) {
-        static const char* const tabs[] = {"model", "process"};
-        if (const int t = segments("tab", tabs, 2, in_process()); t >= 0) show_tab(static_cast<Tab>(t));
+        static const char* const tabs[] = {"model", "process", "screenshots"};   // as Tab
+        if (const int t = segments("tab", tabs, shown_.staged ? 3 : 2, in_screenshots() ? 2 : in_process()); t >= 0) show_tab(static_cast<Tab>(t));
         ImGui::SameLine(0, px(18));
+    }
+    if (in_screenshots()) {
+        ImGui::AlignTextToFramePadding();
+        const auto count = shown_.photographs.size();
+        ImGui::TextDisabled("%s", count ? (std::to_string(count) + (count == 1 ? " picture" : " pictures") + " \xc2\xb7 a click opens one at full size").c_str() : "none yet");
+        ImGui::End();
+        return;
     }
     if (in_process()) {
         const auto& s = shown_.steps[step_];
@@ -444,8 +451,8 @@ void App::middle(ImVec2 at, ImVec2 size) {
     column("view", at, size, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    if (in_process() && !in_paint()) {
-        process_view(at, size);
+    if (in_screenshots() || (in_process() && !in_paint())) {
+        in_screenshots() ? screenshots_view(at, size) : process_view(at, size);
         ImGui::End();
         return;
     }
@@ -647,10 +654,9 @@ const App::Tile* App::thumbnail(const Shot& shot, int side) {
     return &at->second;
 }
 
-// Every picture of the step at once, as large as they fit: the middle never scrolls.
 void App::process_view(ImVec2 at, ImVec2 size) {
     auto* draw = GetWindowDrawList();
-    const float edge = px(14), gap = px(12), line = ImGui::GetTextLineHeight(), caption = line + px(5);
+    const float line = ImGui::GetTextLineHeight();
     int from = step_;   // the step the work is in has nothing to show yet: what came before it is shown, and said
     if (step_ == current_step(shown_)) while (from > 0 && shown_.steps[from].pictures.empty()) --from;
     const auto& step = shown_.steps[from];
@@ -665,6 +671,21 @@ void App::process_view(ImVec2 at, ImVec2 size) {
         at.y += line + px(6);
         size.y -= line + px(6);
     }
+    gallery(at, size, step.pictures);
+}
+
+void App::screenshots_view(ImVec2 at, ImVec2 size) {
+    if (!shown_.photographs.empty()) return gallery(at, size, shown_.photographs);
+    const char* const text = "This model has not been photographed yet.";
+    const auto t = ImGui::CalcTextSize(text);
+    GetWindowDrawList()->AddText({at.x + (size.x - t.x) / 2, at.y + (size.y - t.y) / 2}, kDim, text);
+}
+
+// Every picture at once, as large as they fit: the middle never scrolls.
+void App::gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures) {
+    auto* draw = GetWindowDrawList();
+    const int count = static_cast<int>(pictures.size());
+    const float edge = px(14), gap = px(12), caption = ImGui::GetTextLineHeight() + px(5);
     const ImVec2 room{size.x - edge * 2, size.y - edge * 2};
     const auto cell = [&](int columns) {
         const int rows = (count + columns - 1) / columns;
@@ -680,13 +701,13 @@ void App::process_view(ImVec2 at, ImVec2 size) {
         const auto place = cell(c);
         if (place.x < 1 || place.y < 1) continue;
         float area = 0;
-        for (const auto& s : step.pictures) { const auto f = fitted(s, place); area += f.x * f.y; }
+        for (const auto& s : pictures) { const auto f = fitted(s, place); area += f.x * f.y; }
         if (area > best) { best = area; columns = c; }
     }
     const auto place = cell(columns);
     if (place.x < 1 || place.y < 1) return;
     for (int i = 0; i < count; ++i) {
-        const auto& s = step.pictures[i];
+        const auto& s = pictures[i];
         const int line_of = i / columns, in_line = std::min(columns, count - line_of * columns);   // a short last line stands in the middle
         const float start = at.x + edge + (room.x - in_line * place.x - (in_line - 1) * gap) / 2;
         const auto f = fitted(s, place);
@@ -766,8 +787,8 @@ void App::data_column(ImVec2 at, ImVec2 size) {
     if (finished_) finished_badge(GetWindowDrawList(), name_at.x + name_room, name_at.y, name_line);
     if (!shown_.label.empty()) ImGui::SetItemTooltip("%s", shown_.label.c_str());
     ImGui::TextDisabled("%s", ((several_ ? shown_.name + kDot : std::string()) + shown_family_ + (shown_.time > 0 ? kDot + when(shown_.time) : std::string())).c_str());
-    if (in_process()) {
-        process_column();
+    if (in_process() || in_screenshots()) {
+        in_process() ? process_column() : screenshots_column();
         ImGui::End();
         return;
     }
@@ -924,6 +945,29 @@ void App::object_list() {
     reveal_ = false;
     listed_ = under;
     if (chosen != view_.only) show_object(chosen);
+}
+
+void App::screenshots_column() {
+    ImGui::Dummy({1, px(4)});
+    ImGui::PushFont(bold(), 0);
+    ImGui::TextColored(ImColor(kAccent), "Screenshots");
+    ImGui::PopFont();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
+    auto* draw = GetWindowDrawList();
+    const float height = ImGui::GetTextLineHeight() + px(9);
+    for (const auto& s : shown_.photographs) {
+        const auto lo = ImGui::GetCursorScreenPos();
+        const ImVec2 span{ImGui::GetContentRegionAvail().x, height};
+        ImGui::PushID(s.path.c_str());
+        if (ImGui::InvisibleButton("photograph", span)) open_shot(s);
+        ImGui::PopID();
+        if (ImGui::IsItemHovered()) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, kRaised, px(4));
+        const std::string pixels = std::to_string(s.width) + " \xc3\x97 " + std::to_string(s.height);
+        const float tail = ImGui::CalcTextSize(pixels.c_str()).x, y = lo.y + (height - ImGui::GetTextLineHeight()) / 2;
+        draw->AddText({lo.x + px(6), y}, kText, clipped(s.name, span.x - tail - px(24)).c_str());
+        draw->AddText({lo.x + span.x - tail - px(6), y}, kDim, pixels.c_str());
+    }
+    ImGui::PopStyleVar();
 }
 
 void App::process_column() {

@@ -729,6 +729,36 @@ void test_process(const fs::path& work) {
     app.view().camera.yaw = .7f;
     const auto camera = app.view().camera;
     app.playing = false;
+
+    // finished, in a biome with a map: a third tab with its photographs, which is there before the first one is taken
+    app.show_tab(Tab::Screenshots);
+    CHECK(!app.in_screenshots() && !app.in_process());   // not offered yet
+    app.show_tab(Tab::Model);
+    const auto photographed = [&](const std::vector<std::string>& files) {
+        auto m = listed("00-Body", "", 0, 0);
+        m["glb"] = glb_of("one");
+        m["process"] = {step("concept", "done", {front, back}), step("source", "done", {high}), step("paint", "done", {uv})};
+        m["lods"] = {"Pipeline/panel/cache/glb/level.glb", "Pipeline/panel/cache/glb/lost.glb"};
+        m["screenshots"] = json::array();
+        for (const auto& f : files) m["screenshots"].push_back({{"name", "Lair"}, {"path", f}, {"width", 40}, {"height", 20}});
+        write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {m})}));
+        app.read_index();
+        hand.settle();
+    };
+    photographed({});
+    CHECK(!app.in_screenshots());
+    hand.click(460, 19);
+    hand.settle();
+    CHECK(app.in_screenshots() && !app.in_process() && apart(seen(788, 300), kBack) == 0);
+    photographed({front});
+    CHECK(app.in_screenshots() && apart(seen(788, 434), {250, 0, 0}) < 6);
+    hand.click(788, 434);
+    hand.settle();
+    CHECK(app.texture_open());
+    hand.key(ImGuiKey_Escape);
+    hand.frame();
+    app.show_tab(Tab::Model);
+    hand.settle();
     hand.click(1190, 130);
     hand.settle();
     CHECK(app.level() == 1 && app.renderer().model()->triangles() == 8 && app.status().empty());

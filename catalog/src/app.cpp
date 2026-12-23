@@ -424,7 +424,7 @@ void App::open_source(const MapFile& map, const std::string& set, const std::str
 }
 
 bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
-bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && in_area(); }
+bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
 // ---- work beside the drawing
 

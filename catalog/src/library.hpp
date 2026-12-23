@@ -45,6 +45,8 @@ struct Listed {   // one model
     Shot photo;                          // of the whole scene in the game; no path: none
     bool seen_from = false;              // the scene has its own view: turned and raised by these angles, in radians
     float yaw = 0, pitch = 0;
+    bool staged = false;     // it is finished and its biome has a map: it has a tab for its photographs, also while there are none
+    std::vector<Shot> photographs;       // of the model on its own set, for the stores
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model

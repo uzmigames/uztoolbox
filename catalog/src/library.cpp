@@ -63,6 +63,10 @@ Listed read_model(const json& j) {
                 for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh")});
             m.steps.push_back(std::move(step));
         }
+    if (const auto taken = j.find("screenshots"); taken != j.end()) {
+        m.staged = true;
+        for (const auto& p : *taken) m.photographs.push_back(read_shot(p));
+    }
     m.lods = j.value("lods", std::vector<std::string>{});
     if (const auto scene = j.find("scene"); scene != j.end())
         for (const auto& o : *scene) m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}});

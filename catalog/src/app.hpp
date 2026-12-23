@@ -13,7 +13,7 @@
 
 namespace catalog {
 
-enum class Tab { Model, Process };
+enum class Tab { Model, Process, Screenshots };
 
 inline constexpr int kFps = 60;   // of every preview, at most (owner 2026-12-23: 30 was tried the same day and refused)
 
@@ -49,7 +49,8 @@ public:
     void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
     void show_tab(Tab tab) { tab_ = tab; wake(); }
-    bool in_process() const { return !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
+    bool in_screenshots() const { return tab_ == Tab::Screenshots && shown_.staged; }
+    bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
     bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
     void show_step(int step);
     const Listed& shown() const { return shown_; }
@@ -113,6 +114,9 @@ private:
     void object_list();
     void process_view(ImVec2 at, ImVec2 size);
     void process_column();
+    void screenshots_view(ImVec2 at, ImVec2 size);
+    void screenshots_column();
+    void gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures);   // all at once, as large as they fit
     void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
     void texture_window();
     bool group_title(const std::string& group, const std::vector<const Entry*>& shown);
