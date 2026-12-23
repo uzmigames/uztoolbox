@@ -10,6 +10,7 @@ $work = Join-Path ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../out/test-
 $token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N')
 $client = [Net.Http.HttpClient]::new()
 $client.Timeout = [TimeSpan]::FromSeconds(10)
+$client.DefaultRequestHeaders.ConnectionClose = $true   # a new connection per request: the server closes an idle one after 2 s, which can drop a POST sent at that moment
 $processes = [Collections.Generic.List[object]]::new()
 $script:count = 0
 $script:port = 0

@@ -192,6 +192,7 @@ try {
     $processes.Add($server)
     $null = $server.StandardOutput.ReadToEndAsync(); $null = $server.StandardError.ReadToEndAsync()
     $client = [Net.Http.HttpClient]::new(); $client.Timeout = [TimeSpan]::FromSeconds(10)
+    $client.DefaultRequestHeaders.ConnectionClose = $true   # a new connection per request: the server closes an idle one after 2 s, which can drop a POST sent at that moment
     function Send([string]$Method, [string]$Path, $Body = $null, [string]$Authorization = "Bearer $token", [hashtable]$Headers = @{}) {
         $message = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), "http://127.0.0.1:$port$Path")
         try {

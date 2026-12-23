@@ -10,6 +10,7 @@ $ctx = @{ Count = 0; Token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid()
     Root = (Join-Path $work 'assets'); Store = (Join-Path $work 'assets/store');
     Client = [Net.Http.HttpClient]::new(); Port = 0 }
 $ctx.Client.Timeout = [TimeSpan]::FromSeconds(5)
+$ctx.Client.DefaultRequestHeaders.ConnectionClose = $true   # a new connection per request: the server closes an idle one after 2 s, which can drop a POST sent at that moment
 $junction = $null
 
 function Check($Context, $Condition, [string]$Message) {

@@ -12,6 +12,7 @@ $ctx = @{ Count = 0; Token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid()
     Root = (Join-Path $work 'assets'); Store = (Join-Path $work 'store');
     Client = [Net.Http.HttpClient]::new(); Port = 0; LastErr = '' }
 $ctx.Client.Timeout = [TimeSpan]::FromSeconds(10)
+$ctx.Client.DefaultRequestHeaders.ConnectionClose = $true   # a new connection per request: the server closes an idle one after 2 s, which can drop a POST sent at that moment
 
 function Check($Condition, [string]$Message) {
     if (-not $Condition) { throw "Assertion failed: $Message $($ctx.LastErr)" }

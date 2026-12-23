@@ -14,6 +14,7 @@ $work = Join-Path $workRoot ([Guid]::NewGuid().ToString('N'))
 $ctx = @{ Count = 0; Token = [Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'); Port = 0
     Processes = [Collections.Generic.List[object]]::new(); Client = [Net.Http.HttpClient]::new() }
 $ctx.Client.Timeout = [TimeSpan]::FromSeconds(10)
+$ctx.Client.DefaultRequestHeaders.ConnectionClose = $true   # a new connection per request: the server closes an idle one after 2 s, which can drop a POST sent at that moment
 
 function Check($Condition, [string]$Message) {
     if (-not $Condition) { throw "Assertion failed: $Message" }
