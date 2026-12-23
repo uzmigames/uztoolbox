@@ -29,13 +29,22 @@ struct Rig {   // a lamp by where it stands round the model, counted from the ca
     float spread = 70;
 };
 
+struct Footlight {   // low on the ground before the model, counted like the rig
+    float turn = -34, far_ = 3.4f, size = .45f, power = 15;
+    DirectX::XMFLOAT3 colour{1, .6f, .3f};
+    int from = -1;                                               // which one of the file it was
+};
+
 struct SetPiece {
     std::string name, group, what;
     bool own = false;                                            // of this picture alone
     float x = 0, y = 0, turn = 0, scale = 1, up = 0;             // up: over where it stood
+    float candles = 0;                                           // watts of each of its lights
     bool gone = false;
-    float x0 = 0, y0 = 0, turn0 = 0, scale0 = 1;                 // as it was laid out
-    bool changed() const { return gone || up != 0 || x != x0 || y != y0 || turn != turn0 || scale != scale0; }
+    float x0 = 0, y0 = 0, turn0 = 0, scale0 = 1, candles0 = 0;   // as it was laid out
+    float base = 0;                                              // the height it grows from
+    bool free = false;                                           // on a chain or at a height of its own: the ground does not carry it
+    bool changed() const { return gone || up != 0 || x != x0 || y != y0 || turn != turn0 || scale != scale0 || candles != candles0; }
 };
 
 struct Actor { std::string clip; float frame = 0, x = 0, y = 0, turn = 0, scale = 1, glow = 1; };
@@ -51,10 +60,11 @@ public:
     // what is in it; after a change of these call the function below it, which tells what has to go to the card again
     std::vector<SetPiece> pieces;
     void place_piece(int piece);
+    std::vector<SetPiece> left_out;          // of the set, but not in this picture
     std::vector<Actor> actors;
     void place_actor(int actor);          // also when its clip or frame changed
     std::vector<Rig> rig;
-    std::vector<std::array<float, 7>> footlights;   // turn, distance, size, watts, red, green, blue
+    std::vector<Footlight> footlights;
     std::vector<Lamp> fixed;              // of the set: lamps, fires, candles
     std::vector<Lamp> lamps() const;      // all of them, where they stand now
     DirectX::XMFLOAT3 camera{}, target{}; // of the picture: the rig is counted from it
@@ -79,6 +89,7 @@ public:
     std::string plan;                     // the file it comes from
 
 private:
+    float height_of(const SetPiece& piece) const;   // of its base, now
     void put_points(std::uint32_t placed);
     Model model_;
     std::vector<SetPart> laid_;           // as they were laid out

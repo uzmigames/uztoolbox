@@ -8,6 +8,7 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -59,6 +60,16 @@ public:
     Lens& lens() { return lens_; }
     void arrive() { if (flying_ < 1) { flying_ = 1; lens_ = to_; } }   // without the flight
     void light_set();                            // all the light of a live set now, and not from picture to picture
+    // ---- changing the set (app_edit.cpp)
+    void edit_scene(bool on) { editing_ = on; if (!on && stage_) choose_piece(-1); wake(); }
+    bool editing() const { return editing_; }
+    void choose_piece(int piece);                // as Stage::choose
+    int chosen() const { return chosen_; }
+    int find_piece(const std::string& name) const;   // "table", "creature 1"; -1: none
+    nlohmann::json scene_change() const;         // what differs from the file; an empty object: nothing
+    void scene_changed();                        // after a change of the pieces, creatures or lamps of the set
+    void keep_scene(const nlohmann::json& more = {});   // into scene.json, and the set is laid out again
+
     void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
     bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
@@ -127,6 +138,15 @@ private:
     void screenshots_view(ImVec2 at, ImVec2 size);
     void screenshots_column();
     void lens_bar();
+    void open_set(const std::string& file, std::function<Lens(const Set&)> aim);
+    void edit_column();
+    bool edit_mouse(ImVec2 lo, int w, int h);
+    void move_chosen(float x, float y);
+    void turn_chosen(float by);
+    void begin_scene();
+    void end_scene();
+    bool compose(const std::wstring& how);
+    void scene_kept(unsigned long code);
     void leave_set();
     void fly(const Lens& to);
     void gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures);   // all at once, as large as they fit
@@ -190,6 +210,25 @@ private:
     Lens lens_, from_, to_, drawn_lens_;
     float flying_ = 1;                           // 0 to 1 on the way to a photograph; 1: there
     bool set_changed_ = false;
+    struct Scene {   // what can be changed in a set
+        std::vector<SetPiece> pieces;
+        std::vector<Actor> actors;
+        std::vector<Rig> rig;
+        std::vector<Footlight> footlights;
+        std::vector<Lamp> fixed;
+        DirectX::XMFLOAT3 camera{}, target{};
+        std::optional<Lens> taken;
+    };
+    static Scene scene_of(const Live& live);
+    void put_back(const Scene& scene);
+    bool editing_ = false, holding_ = false, previewing_ = false, reveal_piece_ = false;
+    int chosen_ = -1, pressed_ = -1;
+    ImVec2 grip_{};                              // from the mouse to the foot of what it holds, in parts of the picture
+    std::optional<Lens> taken_;                  // the picture is to be taken from here
+    Scene as_read_;
+    std::map<std::string, Scene> unsaved_;       // by set: changes that were not kept yet
+    std::string opened_, composing_, choose_next_, open_lamp_;   // the set on the card; the one that is laid out again
+    Child composer_;
     ID3D11ShaderResourceView* set_picture_ = nullptr;
     int set_width_ = 0, set_height_ = 0;
 
@@ -221,6 +260,6 @@ private:
     std::set<std::string> failed_;               // previews and tiles that could not be made in this run
 };
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report);
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {});
 
 }  // namespace catalog

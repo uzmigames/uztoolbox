@@ -40,6 +40,9 @@ void App::fly(const Lens& to) {
 
 void App::leave_set() {
     ++set_load_;
+    end_scene();
+    opened_.clear();
+    chosen_ = -1;
     set_picture_ = nullptr;
     set_file_.clear();
     shot_ = -1;
@@ -59,11 +62,15 @@ void App::go_to(int photograph) {
         to.room = set.lens.room;
         return to;
     };
-    if (set_file_ == shot.set && stage_ && stage_->is_open() && stage_->set().name == wide(shot.set).stem().string()) return fly(aim(stage_->set()));
-    set_file_ = shot.set;
+    if (set_file_ == shot.set && opened_ == shot.set) return fly(aim(stage_->set()));
+    open_set(shot.set, aim);
+}
+
+void App::open_set(const std::string& set_file, std::function<Lens(const Set&)> aim) {
+    set_file_ = set_file;
     if (!stage_) stage_ = std::make_unique<Stage>(renderer_);
     const int request = ++set_load_;
-    loads_->post([this, request, aim, file = root_ / wide(shot.set), glb = root_ / wide(shown_.glb), have = stage_->loaded(), root = root_]() -> Worker::Apply {
+    loads_->post([this, request, aim, set_file, file = root_ / wide(set_file), glb = root_ / wide(shown_.glb), have = stage_->loaded(), root = root_]() -> Worker::Apply {
         if (set_load_ != request) return {};
         try {
             auto set = std::make_shared<Set>(read_set(file, root, glb));
@@ -73,11 +80,14 @@ void App::go_to(int photograph) {
                 if (!have.contains(t.file) && std::none_of(reading.begin(), reading.end(), [&](const auto& r) { return r.first == t.file; }))
                     reading.emplace_back(t.file, std::async(std::launch::async, [from = root / wide(t.file)] { return read_picture(from); }));
             for (auto& [name, picture] : reading) (*pictures)[name] = picture.get();
-            return [this, request, aim, set, pictures] {
+            return [this, request, aim, set_file, set, pictures] {
                 if (set_load_ != request || !stage_) return;
                 const bool first = !stage_->is_open();
                 const Lens to = aim(*set);
+                end_scene();
                 stage_->open(std::move(*set), std::move(*pictures));
+                opened_ = set_file;
+                begin_scene();
                 set_changed_ = true;
                 if (first) { lens_ = to_ = to; flying_ = 1; wake(); }
                 else fly(to);
@@ -100,6 +110,7 @@ void App::light_set() {
 
 void App::take_photograph() {
     if (!in_set()) return;
+    if (stage_->live() && composing_.empty()) keep_scene();   // the final picture is made from the file
     light_set();
     const auto folder = root_ / wide(entry_id_) / "Screenshots";
     const auto listing = folder / "views.json";
@@ -162,6 +173,11 @@ void App::lens_bar() {
     slider("##light", &lens_.light, -2.5f, 2.5f, "light %+.1f", 66, true, "In stops: +1 is twice the light.");
     if (ImGui::Button("back to the picture") && shot_ >= 0) go_to(shot_);
     ImGui::SameLine(0, px(8));
+    if (stage_->live()) {
+        if (ImGui::Button(editing_ ? "done" : "change the scene")) edit_scene(!editing_);
+        ImGui::SetItemTooltip("Move, turn, add and take away pieces; the creature, its clip and its place; every lamp.");
+        ImGui::SameLine(0, px(8));
+    }
     ImGui::PushStyleColor(ImGuiCol_Button, kAccent);
     ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0x26, 0x24, 0x1e, 255));
     if (ImGui::Button("take a picture")) take_photograph();
@@ -192,12 +208,13 @@ void App::screenshots_view(ImVec2 at, ImVec2 size) {
     ImGui::SetCursorScreenPos(lo);
     ImGui::InvisibleButton("set", {static_cast<float>(w), static_cast<float>(h)}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
     const auto& io = ImGui::GetIO();
-    const bool dragged = ImGui::IsItemActive() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0), wheel = ImGui::IsItemHovered() && io.MouseWheel != 0;
+    const bool held = edit_mouse(lo, w, h);
+    const bool dragged = !held && ImGui::IsItemActive() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0), wheel = !held && ImGui::IsItemHovered() && io.MouseWheel != 0;
     if (dragged || wheel) flying_ = 1;
     if (dragged && ImGui::IsMouseDown(0)) lens_.turn(-io.MouseDelta.x * 1.4f * DirectX::XM_PI / h, io.MouseDelta.y * 1.4f * DirectX::XM_PI / h);
     else if (dragged) lens_.move(-io.MouseDelta.x / h, io.MouseDelta.y / h);
     if (wheel) lens_.closer(std::pow(.9f, io.MouseWheel));
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
+    if (!held && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
         if (const auto far_ = stage_->distance_at((io.MousePos.x - lo.x) / w, (io.MousePos.y - lo.y) / h)) lens_.focus = *far_;
     if (flying_ < 1) {
         flying_ = std::min(1.f, flying_ + std::min(io.DeltaTime, .05f) / kFlight);
@@ -210,7 +227,7 @@ void App::screenshots_view(ImVec2 at, ImVec2 size) {
         wake();
     }
     if (set_changed_ || !set_picture_ || w != set_width_ || h != set_height_ || !(lens_ == drawn_lens_)) {
-        set_picture_ = stage_->draw(lens_, w, h);
+        set_picture_ = stage_->draw(lens_, w, h, editing_ && chosen_ != -1);
         drawn_lens_ = lens_;
         set_width_ = w;
         set_height_ = h;
@@ -218,11 +235,13 @@ void App::screenshots_view(ImVec2 at, ImVec2 size) {
     }
     draw->AddImage(reinterpret_cast<ImTextureID>(set_picture_), lo, {lo.x + w, lo.y + h});
     const char* const help = "drag: turn   \xc2\xb7   right button: move   \xc2\xb7   wheel: nearer, farther   \xc2\xb7   double click: focus";
-    const std::string note = !status_.empty() ? status_ : stage_->set().name != wide(set_file_).stem().string() ? "the next set is being opened\xe2\x80\xa6" : help;
+    const char* const change = "click: choose   \xc2\xb7   drag what is chosen: move   \xc2\xb7   shift and wheel: turn it   \xc2\xb7   delete: take away   \xc2\xb7   drag anything else: the camera";
+    const std::string note = !status_.empty() ? status_ : stage_->set().name != wide(set_file_).stem().string() ? "the next set is being opened\xe2\x80\xa6" : editing_ && stage_->live() ? change : help;
     draw->AddText({at.x + (size.x - ImGui::CalcTextSize(note.c_str()).x) / 2, at.y + size.y - foot + px(2)}, kDim, note.c_str());
 }
 
 void App::screenshots_column() {
+    if (editing_ && in_set() && stage_->live()) return edit_column();
     const auto title = [](const char* text) {
         const auto& fonts = ImGui::GetIO().Fonts->Fonts;
         ImGui::Dummy({1, ImGui::GetStyle().FramePadding.y});

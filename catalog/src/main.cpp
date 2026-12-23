@@ -1,11 +1,11 @@
 // UzCatalog: every creature and prop of the project as a 3D model, in a native window.
 //   UzCatalog                                            the window, on the newest creature
-//   UzCatalog --model "Demons/Abyssal Lasher"            the window, on that model
+//   UzCatalog --model "Demons/Abyssal Lasher" [--tab T]   the window, on that model
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
 //             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME]
-//             [--shot NAME: the camera of a photograph; without --ui only its set]
+//             [--shot NAME: the camera of a photograph; without --ui only its set] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
@@ -41,7 +41,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -80,6 +80,8 @@ template <class T> T choose(const std::string& value, const std::vector<std::pai
     throw std::runtime_error("unknown value " + value);
 }
 
+Tab tab_of(const Arguments& a) { return choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}}); }
+
 void settle(App& app) {   // windowless: until every load is on the card
     while (!app.settled()) { Sleep(1); app.poll(); }
     app.poll();
@@ -91,7 +93,7 @@ int screenshot(App& app, const Arguments& a) {
         throw std::runtime_error("--size is WIDTHxHEIGHT");
     app.open(a.get("model"));
     settle(app);
-    if (a.has("tab")) app.show_tab(choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}}));
+    if (a.has("tab")) app.show_tab(tab_of(a));
     if (a.has("shot")) {
         const int shot = app.find_photograph(a.get("shot"));
         if (shot < 0) throw std::runtime_error("no photograph called " + a.get("shot"));
@@ -100,6 +102,12 @@ int screenshot(App& app, const Arguments& a) {
         settle(app);
         app.arrive();
         if (!app.stage() || !app.stage()->is_open()) throw std::runtime_error(app.status().empty() ? "this photograph has no set" : app.status());
+        if (a.has("edit")) {   // the set with its controls, and one of its pieces chosen
+            const int piece = app.find_piece(a.get("edit"));
+            if (piece == -1) throw std::runtime_error("no piece called " + a.get("edit"));
+            app.edit_scene(true);
+            app.choose_piece(piece);
+        }
         app.light_set();
         if (!a.has("ui")) {
             app.stage()->draw(app.lens(), width, height);
@@ -243,7 +251,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool windowless = a.has("screenshot") || a.has("check") || a.has("switches");
         quiet = windowless || a.has("hidden-run");
         const auto root = find_root(a);
-        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")));
+        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt);
         App app(root, nullptr, 1);
         if (!wide(a.get("model")).has_extension()) app.read_index();
         if (a.has("check")) return check_all(app);

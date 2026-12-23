@@ -117,14 +117,16 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
     for (const auto& p : j.at("pieces")) {
         SetPiece o{p.at("name"), p.at("group"), p.at("what"), p.at("own")};
         o.x = o.x0 = p.at("at").at(0); o.y = o.y0 = p.at("at").at(1); o.turn = o.turn0 = p.at("turn"); o.scale = o.scale0 = p.at("scale");
+        o.candles = o.candles0 = p.value("candles", 0.f); o.base = p.value("base", 0.f); o.free = p.value("free", false);
         s.pieces.push_back(o);
     }
+    for (const auto& p : j.value("left", nlohmann::json::array())) s.left_out.push_back({p.at("name"), p.at("group"), p.at("what")});
     for (const auto& c : j.at("creatures")) s.actors.push_back({c.at("clip"), c.at("frame"), c.at("at").at(0), c.at("at").at(1), c.at("turn"), c.value("scale", 1.f), c.value("glow", 1.f)});
     for (const auto& [name, l] : j.at("lights").items()) {
         const auto c = triple(l.at(5));
         s.rig.push_back({name, l.at(0), l.at(1), l.at(2), l.at(3), l.at(4), c, l.size() > 6 ? l.at(6).get<float>() : 70.f});
     }
-    for (const auto& l : j.at("footlights")) { const auto c = triple(l.at(4)); s.footlights.push_back({l.at(0), l.at(1), l.at(2), l.at(3), c.x, c.y, c.z}); }
+    for (const auto& l : j.at("footlights")) s.footlights.push_back({l.at(0), l.at(1), l.at(2), l.at(3), triple(l.at(4)), static_cast<int>(s.footlights.size())});
     for (const auto& l : j.at("lamps")) {
         const std::string kind = l.at("kind");
         if (kind == "lights" || kind == "footlights") continue;   // these are counted from the camera, here
@@ -261,10 +263,12 @@ void Live::put_points(std::uint32_t which) {
     new_points.push_back({p.light, b.range.points});
 }
 
+float Live::height_of(const SetPiece& p) const { return p.base + p.up + (p.free ? 0 : ground_at(p.x, p.y) - ground_at(p.x0, p.y0)); }
+
 void Live::place_piece(int piece) {
     const auto& p = pieces.at(piece);
     const float k = p.gone ? 0 : p.scale / std::max(p.scale0, 1e-4f);
-    const XMMATRIX move = XMMatrixTranslation(-p.x0, -p.y0, 0) * XMMatrixScaling(k, k, k) * XMMatrixRotationZ(XMConvertToRadians(p.turn - p.turn0)) * XMMatrixTranslation(p.x, p.y, p.up);
+    const XMMATRIX move = XMMatrixTranslation(-p.x0, -p.y0, -p.base) * XMMatrixScaling(k, k, k) * XMMatrixRotationZ(XMConvertToRadians(p.turn - p.turn0)) * XMMatrixTranslation(p.x, p.y, height_of(p));
     for (std::size_t i = 0; i < laid_.size(); ++i) {
         if (of_piece[i] != piece) continue;
         put(parts[i], matrix_of(laid_[i]) * move);
@@ -323,7 +327,8 @@ std::vector<Lamp> Live::lamps() const {
             const auto& p = pieces[l.piece];
             if (p.gone) continue;
             const float k = p.scale / std::max(p.scale0, 1e-4f), a = XMConvertToRadians(p.turn - p.turn0), x = (l.at.x - p.x0) * k, y = (l.at.y - p.y0) * k;
-            l.at = {p.x + x * std::cos(a) - y * std::sin(a), p.y + x * std::sin(a) + y * std::cos(a), l.at.z * k + p.up};
+            l.at = {p.x + x * std::cos(a) - y * std::sin(a), p.y + x * std::sin(a) + y * std::cos(a), (l.at.z - p.base) * k + height_of(p)};
+            if (l.kind == "candles") l.power = p.candles;
         }
         if (l.power > 0) out.push_back(l);
     }
@@ -342,13 +347,13 @@ std::vector<Lamp> Live::lamps() const {
         if (l.power > 0) out.push_back(l);
     }
     for (const auto& f : footlights) {   // as Stage.footlights
-        const float a = base + XMConvertToRadians(f[0]), x = target.x + std::cos(a) * f[1], y = target.y + std::sin(a) * f[1];
+        const float a = base + XMConvertToRadians(f.turn), x = target.x + std::cos(a) * f.far_, y = target.y + std::sin(a) * f.far_;
         Lamp l{"Footlight", "footlights"};
-        l.at = {x, y, ground_at(x, y) + f[2] * .6f};
+        l.at = {x, y, ground_at(x, y) + f.size * .6f};
         l.to = target;
-        l.size = f[2];
-        l.power = f[3];
-        l.colour = {f[4], f[5], f[6]};
+        l.size = f.size;
+        l.power = f.power;
+        l.colour = f.colour;
         l.spread = 95;
         if (l.power > 0) out.push_back(l);
     }

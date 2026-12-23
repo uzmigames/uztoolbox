@@ -1188,7 +1188,7 @@ void write_live(const fs::path& file) {
         {"textures", {{{"file", "grain.png"}, {"kind", "data"}}}}, {"model", {{"maps", {-1, -1, -1, -1}}, {"tools", nothing}, {"skin_from", 0}}},
         {"creatures", {{{"clip", "idle"}, {"frame", 0}, {"at", {-1.5, 1}}, {"turn", 0}, {"scale", .5}}}}, {"lift", 0}, {"pitch", 0}, {"floor", true}, {"line", {-4, 4}},
         {"lamps", {{{"name", "Lamp"}, {"kind", "lamps"}, {"piece", nullptr}, {"at", {1, 0, 3}}, {"to", {1, 0, 0}}, {"size", .1}, {"power", 100}, {"colour", {1, 1, 1}}, {"spread", 180}, {"haze", 0}}}},
-        {"lights", nothing}, {"footlights", none}, {"pieces", {{{"name", "plate"}, {"group", "Plates"}, {"own", false}, {"at", {1, 0}}, {"turn", 0}, {"scale", 1}, {"what", "Plate"}}}}, {"props", {"Plate"}},
+        {"lights", {{"key", {-48, 46, 6, 1.6, 0, {1, 1, 1}}}}}, {"footlights", {{-34, 3.4, .45, 0, {1, .6, .3}}}}, {"pieces", {{{"name", "plate"}, {"group", "Plates"}, {"own", false}, {"at", {1, 0}}, {"turn", 0}, {"scale", 1}, {"what", "Plate"}}}}, {"props", {"Plate"}},
         {"meshes", {mesh("v0", "i0"), mesh("v1", "i1")}}, {"blocks", blocks}}.dump();
     const auto size = static_cast<std::uint32_t>(head.size());
     write(file, "UZSET003" + std::string(reinterpret_cast<const char*>(&size), 4) + head + bytes);
@@ -1249,6 +1249,97 @@ void test_live(const fs::path& work) {
     CHECK(!stage.is_open() && !stage.refining());
 }
 
+// The same set in the tab, changed there: the mouse, what is written for the scene file, and what is there again later.
+void test_edit(const fs::path& work) {
+    const auto root = work / "edit";
+    const auto cache = root / "Pipeline/panel/cache";
+    const std::string sets = "Pipeline/panel/cache/sets/Demons/Beast/", folder = "Creatures/Demons/Beast/Screenshots/";
+    auto m = listed("00-Body", glb_of("one"), 12, 2);
+    m["process"] = json::array({step("concept", "done")});
+    m["screenshots"] = json::array();
+    for (const auto* name : {"01-lamp", "02-lamp"}) {
+        write_live(root / (sets + name + ".uzset"));
+        m["screenshots"].push_back({{"name", name}, {"path", folder + name + ".png"}, {"width", 16}, {"height", 9}, {"set", sets + name + ".uzset"}});
+    }
+    fs::create_directories(cache / "glb");
+    fs::copy_file(work / "red.glb", cache / "glb/one.glb");
+    write_png(root / "paint.png", {4, 4, std::vector<std::uint8_t>(64, 200)});
+    write_png(root / "grain.png", {4, 4, std::vector<std::uint8_t>(64, 128)});
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {m})}));
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Beast");
+    Hand hand(app);
+    hand.settle();
+    app.show_tab(Tab::Screenshots);
+    hand.frame();
+    hand.settle();
+    if (!app.in_set() || !app.stage()->live()) throw std::runtime_error("the set did not open: " + app.status());
+    const auto live = [&]() -> Live& { return *app.stage()->live(); };
+    const auto where = [&](float x, float y, float z) {   // of a point of the set, under the mouse
+        using namespace DirectX;
+        const Lens& l = app.lens();
+        const XMVECTOR eye = XMLoadFloat3(&l.at), ahead = XMVector3Normalize(XMLoadFloat3(&l.target) - eye), right = XMVector3Normalize(XMVector3Cross(ahead, XMVectorSet(0, 0, 1, 0))), p = XMVectorSet(x, y, z, 0) - eye;
+        const float k = l.mm / 36 / XMVectorGetX(XMVector3Dot(p, ahead)) * 956;
+        return ImVec2{788 + XMVectorGetX(XMVector3Dot(p, right)) * k, 434 - XMVectorGetX(XMVector3Dot(p, XMVector3Cross(right, ahead))) * k};
+    };
+    const auto click = [&](ImVec2 p) { hand.click(p.x, p.y); return app.chosen(); };
+    const Lens was = app.lens();
+    CHECK(click(where(1, 0, 1.5f)) == -1 && app.scene_change().empty());   // only looking
+    app.edit_scene(true);
+    CHECK(click(where(-1.5f, 1, .5f)) == -2 && click(where(1, 0, 1.5f)) == 0 && app.lens() == was);
+    CHECK(app.find_piece("plate") == 0 && app.find_piece("creature 1") == -2 && app.find_piece("creature 2") == -1 && app.find_piece("spoon") == -1);
+
+    // it goes where the mouse takes it, on the ground; the rest turns the camera
+    const auto from = where(1, 0, 1.5f), foot = where(1, 0, 0), to = where(.4f, -.5f, 0);
+    hand.drag(0, from.x, from.y, from.x + to.x - foot.x, from.y + to.y - foot.y);
+    CHECK(about(live().pieces[0].x, .4f, .03f) && about(live().pieces[0].y, -.5f, .03f) && app.lens() == was && app.chosen() == 0);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
+    hand.wheel(2);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
+    hand.frame();
+    CHECK(about(live().pieces[0].turn, 10) && app.lens() == was);
+    auto change = app.scene_change();
+    CHECK(change.size() == 1 && about(change["pieces"]["plate"]["at"][0], .4f, .03f) && about(change["pieces"]["plate"]["turn"], 10) && !change["pieces"]["plate"].contains("candles"));
+    hand.key(ImGuiKey_Delete);
+    CHECK(app.scene_change()["pieces"]["plate"].is_null());
+    hand.key(ImGuiKey_Escape);
+    CHECK(app.chosen() == -1);
+    const auto floor = where(0, -1, 0);
+    hand.drag(0, floor.x, floor.y, floor.x + 40, floor.y);
+    CHECK(!(app.lens() == was) && app.scene_change().size() == 1);
+
+    // the creature and the lamps; it is all there again after another set and another tab
+    live().actors[0].frame = 7;
+    live().rig[0].power = 500;
+    live().footlights[0].turn = 20;
+    live().footlights.push_back({10, 3, .4f, 9, {1, 0, 0}});
+    live().fixed[0].colour = {1, 0, 0};
+    app.scene_changed();
+    const auto all = app.scene_change();
+    CHECK(all.size() == 5 && all["creatures"][0]["frame"] == 7 && all["creatures"][0]["from"] == 0 && all["lights"]["key"][4] == 500 && all["lights"]["key"][5].is_null());
+    CHECK(all["footlights"].size() == 2 && all["footlights"][0][0] == 0 && all["footlights"][0][5].is_null() && all["footlights"][1][0] == -1 && all["footlights"][1][5][0] == 1);
+    CHECK(all["lamps"]["Lamp"].size() == 1 && all["lamps"]["Lamp"]["colour"][1] == 0);
+    app.go_to(1);
+    hand.settle();
+    CHECK(app.stage()->set().name == "02-lamp" && app.scene_change().empty());
+    app.go_to(0);
+    hand.settle();
+    CHECK(app.stage()->set().name == "01-lamp" && app.scene_change() == all);
+    app.show_tab(Tab::Model);
+    hand.settle();
+    CHECK(!app.stage());
+    app.show_tab(Tab::Screenshots);
+    hand.frame();
+    hand.settle();
+    CHECK(app.in_set() && app.scene_change() == all);
+
+    // what the program that lays the set out is given
+    app.keep_scene({{"back", {"spoon", "fork"}}});
+    const auto note = json::parse(std::ifstream(root / (sets + "01-lamp.change.json")));
+    CHECK(note["format"] == "uz.scene-change/1" && note["picture"] == "01-lamp" && note["back"].size() == 2 && note["pieces"]["plate"].is_null() && note["lights"] == all["lights"]);
+}
+
 }  // namespace
 
 int main(int count, char** list) {
@@ -1264,7 +1355,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"groups", test_groups}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

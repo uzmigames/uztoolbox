@@ -58,7 +58,7 @@ target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINA
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
 target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32)
 
-add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/background.cpp)
+add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/background.cpp)
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32)
 
 add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)

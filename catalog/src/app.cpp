@@ -432,7 +432,7 @@ bool App::animating() const { return playing && view_.clip >= 0 && view_.mode !=
 
 std::vector<HANDLE> App::handles() const {
     std::vector<HANDLE> all{wake_event_};
-    for (const auto* child : {&lister_, &builder_, &photographer_}) if (child->running()) all.push_back(child->handle());
+    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_}) if (child->running()) all.push_back(child->handle());
     for (const auto& w : watches_) all.push_back(w->handle());
     return all;
 }
@@ -506,13 +506,14 @@ void App::run_helpers() {
                 }
         }
     }
+    if (const auto code = composer_.finished()) scene_kept(*code);
     if (const auto code = photographer_.finished()) {
         if (*code) failed_.insert(photographing_);
         photographing_.clear();
         refresh_at_ = 1;
         wake();
     }
-    if (!photographer_.running() && !refresh_at_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
+    if (!photographer_.running() && composing_.empty() && !refresh_at_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
         for (const auto& e : library_.entries)
             for (const auto& m : e.models)
                 for (const auto& p : m.photographs) {
@@ -694,7 +695,7 @@ Pace pace_of(int hertz) {
     return {screens, static_cast<double>(screens) / hertz, true};
 }
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report) {
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab) {
     const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
     ImGui_ImplWin32_EnableDpiAwareness();
     const auto instance = GetModuleHandleW(nullptr);
@@ -758,6 +759,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     app.remember(root / "Pipeline/panel/cache/view.json");
     app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
     try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
+    if (tab) app.show_tab(*tab);
     app.start_helpers();
     shell.frame();
     if (!hidden) ShowWindow(shell.window, SW_SHOW);
