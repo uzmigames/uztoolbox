@@ -118,6 +118,7 @@ void App::open(const std::string& wanted) {
         Entry entry;
         entry.id = "file";
         entry.name = wide(wanted).stem().string();
+        entry.area = area_;
         Listed model;
         model.glb = wanted;
         model.painted = true;
@@ -125,19 +126,51 @@ void App::open(const std::string& wanted) {
         return;
     }
     const auto found = find(library_, wanted);
+    if (found.model) area_ = found.entry->area;
+    if (found.model && !wanted.empty()) fold(area_ + '/' + found.entry->group, false);   // what was asked for can be seen in the list
     // a variant is the same body in other colours: the camera, the clip and the moment stay, to compare them
     if (found.model) show(*found.entry, *found.model, found.entry->id == entry_id_ && same_mesh(found.model->piece, piece_));
     else if (!wanted.empty()) throw std::runtime_error("no model called " + wanted + " in the list");
 }
 
+void App::show_area(const std::string& area) {
+    if (area == area_) return;
+    area_ = area;
+    wake();
+    if (in_area() && !entry_id_.empty()) return;   // back from a tab that is empty
+    auto found = last_.contains(area) ? find(library_, last_[area]) : Found{};
+    for (const auto& words : {filter_, std::string()}) {
+        if (found.model) break;
+        if (const auto all = arrange(library_, words, order_, area); !all.empty()) found = {all.front(), &all.front()->models.front()};
+    }
+    if (found.model) show(*found.entry, *found.model, false);
+}
+
+void App::fold(const std::string& group, bool closed) {
+    if (closed ? !folded_.insert(group).second : !folded_.erase(group)) return;
+    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}}.dump(1);
+    wake();
+}
+
+void App::remember(const std::filesystem::path& file) {
+    kept_ = file;
+    std::ifstream in(file);
+    try { folded_ = nlohmann::json::parse(in).value("folded", folded_); } catch (const nlohmann::json::exception&) {}   // no file yet: all open
+    wake();
+}
+
 void App::follow(const Entry& entry, const Listed& model) {
-    const bool same = entry_id_ == entry.id && piece_ == model.piece, painted = shown_.painted, on_current = step_ == current_step(shown_);
+    const bool same = entry_id_ == entry.id && piece_ == model.piece, painted = shown_.painted && !being_painted(shown_), on_current = step_ == current_step(shown_);
     const std::string looking_at = same && step_ >= 0 ? shown_.steps[step_].id : "";
     entry_id_ = entry.id;
+    finished_ = finished(entry);
     piece_ = model.piece;
+    open_area_ = entry.area;
+    last_[entry.area] = open_id();
     shown_ = model;
-    if (!same) tab_ = model.painted || model.steps.empty() ? Tab::Model : Tab::Process;
-    else if (model.painted && !painted) tab_ = Tab::Model;   // from the paint on, the model says more than its steps
+    const bool finished_paint = model.painted && !being_painted(model);
+    if (!same) tab_ = finished_paint || model.steps.empty() ? Tab::Model : Tab::Process;
+    else if (finished_paint && !painted) tab_ = Tab::Model;   // once it is painted, the model says more than its steps
     int step = current_step(shown_);
     if (same && !on_current)   // an older step the owner went back to stays
         for (int i = 0; i < static_cast<int>(shown_.steps.size()); ++i) if (shown_.steps[i].id == looking_at) step = i;
@@ -218,13 +251,15 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
 
 void App::apply(Model&& model, bool painted, bool keep) {
     keep = keep && renderer_.model();
-    std::string clip;   // what the owner is looking at, carried over to a newer version of the same model
+    std::string clip, object;   // what the owner is looking at, carried over to a newer version of the same model
+    if (keep && view_.only >= 0) object = object_name(view_.only);
     if (keep && view_.clip >= 0) clip = renderer_.model()->clips[view_.clip].name;
     whole_ = {};
     renderer_.open(std::move(model), painted);
     const auto& m = *renderer_.model();
     model_changed_ = true;
     status_.clear();
+    view_.only = pointed_ = listed_ = object.empty() ? -1 : find_object(object);
     const auto same = std::find_if(m.clips.begin(), m.clips.end(), [&](const Clip& c) { return c.name == clip; });
     if (keep && !clip.empty() && same != m.clips.end()) {
         view_.clip = static_cast<int>(same - m.clips.begin());
@@ -239,6 +274,40 @@ void App::apply(Model&& model, bool painted, bool keep) {
         show_side(m.clips.empty() && wide_enough ? Side::Front : Side::Quarter);
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
+    }
+    if (in_scene()) {   // its layout is only that of the preview
+        if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
+        if (!keep) show_object(-1);
+    }
+    wake();
+}
+
+int App::find_object(const std::string& name) const {
+    if (in_scene())
+        for (int i = 0; i < static_cast<int>(renderer_.model()->draws.size()); ++i) if (object_name(i) == name) return i;
+    return -1;
+}
+
+Counted App::object_counts(int object) const {
+    for (const auto& o : shown_.scene) if (o.name == object_name(object)) return o;
+    const auto triangles = static_cast<std::int64_t>(renderer_.model()->draws[object].index_count / 3);
+    return {object_name(object), triangles, triangles * 3};
+}
+
+void App::show_object(int object) {
+    if (!in_scene() || object >= static_cast<int>(renderer_.model()->draws.size())) return;
+    auto& c = view_.camera;
+    const bool back = object < 0 && view_.only >= 0;
+    if (object >= 0 && view_.only < 0) scene_camera_ = c;
+    view_.only = object;
+    pointed_ = -1;
+    reveal_ = object >= 0;
+    if (back) c = scene_camera_;
+    else {
+        c.yaw = object < 0 ? 0 : DirectX::XM_PI / 6;
+        c.pitch = object < 0 ? .6f : .2f;   // a scene from above: no row hides the one behind it
+        c.fit(*renderer_.model(), -1, 0, object);
+        if (object < 0) c.zoom = .93f;   // room for the names
     }
     wake();
 }
@@ -286,7 +355,7 @@ void App::show_level(int level) {
 
 void App::show_side(Side side) {
     if (const auto* m = renderer_.model()) {   // what the clip shows, not the rest pose: folded wings fill the view too
-        Box box = m->box;
+        Box box = view_.only >= 0 ? m->draws[view_.only].box : m->box;
         if (view_.clip >= 0) {
             box = pose_box(*m, view_.clip, 0);
             for (int i = 1; i < 4; ++i) {
@@ -339,7 +408,7 @@ void App::open_source(const MapFile& map, const std::string& set, const std::str
 }
 
 bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
-bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process(); }
+bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && in_area(); }
 
 // ---- work beside the drawing
 
@@ -645,6 +714,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     shell.last = t.QuadPart;
     SetWindowLongPtrW(shell.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&shell));
 
+    app.remember(root / "Pipeline/panel/cache/view.json");
     app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
     try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
     app.start_helpers();

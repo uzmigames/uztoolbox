@@ -28,6 +28,7 @@ public:
     bool settled() const;                        // nothing loading (windowless runs wait for it)
     const std::string& status() const { return status_; }
     Renderer& renderer() { return renderer_; }
+    int object() const { return view_.only; }
     View& view() { return view_; }
     bool playing = true;
     float speed = 1;
@@ -36,11 +37,15 @@ public:
     void show_side(Side side);
     void show_tab(Tab tab) { tab_ = tab; wake(); }
     bool in_process() const { return !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
+    bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
     void show_step(int step);
     const Listed& shown() const { return shown_; }
     int step() const { return step_; }
     void show_level(int level);                  // 0: the open model; 1, 2...: its levels of detail
     int level() const { return level_; }
+    bool in_scene() const { return !shown_.scene.empty() && renderer_.model(); }   // many objects side by side, each a draw of the model
+    void show_object(int object);                // one object of the scene alone; -1: all of them
+    int find_object(const std::string& name) const;   // -1: none
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
     const Library& library() const { return library_; }
@@ -49,6 +54,12 @@ public:
     bool helping() const { return lister_.running() || builder_.running() || !refreshed_; }   // a helper program works, or the first one is due
     const std::string& filter() const { return filter_; }
     void list_as(const std::string& filter, Order order) { filter_ = filter; order_ = order; wake(); }
+    void show_area(const std::string& area);     // a tab: what was last open in it, else its first entry
+    const std::string& area() const { return area_; }
+    bool in_area() const { return entry_id_.empty() || open_area_ == area_; }   // false: this tab has nothing to open
+    void fold(const std::string& group, bool closed);   // "<tab>/<group>": its title alone, or with its rows
+    bool folded(const std::string& group) const { return folded_.contains(group); }
+    void remember(const std::filesystem::path& file);   // the closed groups are read from this file, and kept there
 
     // ---- drawing
     void draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds);   // interface and model
@@ -74,20 +85,28 @@ private:
     std::filesystem::path glb_file(const Listed& model) const { return root_ / wide(model.glb); }
 
     void ui();
+    void tab_bar(float width, float height);
+    void nothing_here(ImVec2 at, ImVec2 size);
     void list_column(ImVec2 at, ImVec2 size);
     void data_column(ImVec2 at, ImVec2 size);
     void toolbar(ImVec2 at, float width, float height);
     void clip_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
+    void pick_object(ImVec2 at, ImVec2 size);    // what the mouse points at in a scene, and what a click does
+    void object_names(ImVec2 at, ImVec2 size);
+    void object_list();
     void process_view(ImVec2 at, ImVec2 size);
     void process_column();
     void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
     void texture_window();
+    bool group_title(const std::string& group, const std::vector<const Entry*>& shown);
     bool row(const Entry& entry, const Listed& model, bool sub, bool selected);
     void picture(ImDrawList* draw, const Texture& texture, ImVec2 lo, ImVec2 hi, ImVec2 uv0, ImVec2 uv1, DirectX::XMFLOAT4 mask);
     void pan_picture(const char* id, ImVec2 at, ImVec2 size, const Texture& texture, PanView& pan, DirectX::XMFLOAT4 mask);
     const Tile* tile(const Listed& model);
     const Tile* thumbnail(const Shot& shot, int side);
+    const std::string& object_name(int object) const { return renderer_.model()->nodes[renderer_.model()->draws[object].node].name; }
+    Counted object_counts(int object) const;     // of its source
     float px(float x) const { return x * scale_; }
 
     std::filesystem::path root_, cache_;
@@ -103,7 +122,9 @@ private:
     double shown_time_ = 0;
     Listed shown_;                               // its data, for the right column
     std::string shown_name_, shown_family_;
-    bool several_ = false;
+    std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
+    std::map<std::string, std::string> last_;    // what was last open in each tab
+    bool several_ = false, finished_ = false;
     Tab tab_ = Tab::Model;
     int step_ = -1, level_ = 0;
     std::size_t level_points_ = 0;
@@ -115,6 +136,9 @@ private:
     ID3D11ShaderResourceView* drawn_ = nullptr;
     int drawn_width_ = 0, drawn_height_ = 0;
     bool model_changed_ = true;
+    int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
+    bool reveal_ = false;                        // the list goes to the object that was chosen in the picture
+    Camera scene_camera_;                        // where the whole scene was seen from, to go back to it
     int warm_ = 0;                               // pictures still to draw before the time of one is worth reading
     unsigned maps_off_ = 0;                      // kept while the owner moves between models
     int frames_ = 3;
@@ -124,6 +148,8 @@ private:
 
     std::string filter_;
     Order order_ = Order::Newest;
+    std::set<std::string> folded_;
+    std::filesystem::path kept_;                 // empty: nothing is kept
     std::map<std::string, Tile> tiles_;
     std::map<std::string, Tile> shots_;          // the pictures of the open step
     std::atomic<int> shots_load_{0};

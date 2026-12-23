@@ -7,10 +7,14 @@
 
 namespace catalog {
 
+inline constexpr const char* kAreas[] = {"Creatures", "Players", "Maps", "VFX"};   // the tabs, in their order
+
 struct MapFile { std::string kind, path, size; };   // paths are relative to the project folder
 struct TextureSet { std::string name; std::vector<MapFile> maps; };
 
 struct Shot { std::string name, path; int width = 0, height = 0; };   // a picture worth seeing of a step
+
+struct Coat { std::string name, state, fresh; };   // of the paint that is being made: done, now, waiting; fresh: painted, exporting (not on the model yet)
 
 struct Step {   // of a creature that is being made, from its concept to its delivery
     std::string id, name, why;
@@ -19,8 +23,11 @@ struct Step {   // of a creature that is being made, from its concept to its del
     double start = 0, end = 0;   // 0: not known
     bool live = false;       // the pictures are work the runner does not have yet
     std::vector<Shot> pictures;
+    std::vector<Coat> materials;   // only of the paint, while it is being made
     bool done() const { return state == "done"; }
 };
+
+struct Counted { std::string name; std::int64_t triangles = 0, vertices = 0; };   // an object of a scene, as its source has it
 
 struct Listed {   // one model
     std::string piece, name, label, glb, picture, key;
@@ -33,33 +40,38 @@ struct Listed {   // one model
     std::vector<TextureSet> textures;
     std::vector<Step> steps;             // empty: scenery, and lists written before the steps were in them
     std::vector<std::string> lods;       // GLB files of LOD1, LOD2...: this mesh with fewer triangles
+    std::vector<Counted> scene;          // not empty: many objects side by side, each a node of the GLB with this name
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model
-    std::string id, name, family;
+    std::string id, name, family, group;   // group: the biome it belongs to
     bool scenery = false;
     double time = 0;
     std::vector<Listed> models;
+    std::string area;        // the tab it is in, one of kAreas
 };
 
 struct Library {
     std::vector<Entry> entries;
+    std::vector<std::string> groups;     // in the order they are shown; empty: the list is not grouped
     std::vector<std::string> problems;
 };
 
 enum class Order { Newest, Name, Clips, Triangles };
 
 Library read_library(const std::filesystem::path& index);   // throws std::runtime_error
-// Entries whose name, family or model names contain every word; creatures before scenery.
-std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order);
+// Entries of a tab (empty: of all) whose name, family, group or model names contain every word; group by group, in each the creatures before scenery.
+std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area = "");
 // "<family>/<name>", "<id>" or "<id>/<piece>", with a variant's name in place of the piece too; empty: the newest creature. {nullptr, nullptr} when nothing matches.
 struct Found { const Entry* entry = nullptr; const Listed* model = nullptr; };
 Found find(const Library& library, const std::string& wanted);
 bool same_mesh(const std::string& piece, const std::string& other);   // a piece and its variants
 
 int current_step(const Listed& model);      // the first one that is not done, else the last; -1 without steps
+bool being_painted(const Listed& model);    // its paint has begun and is not done, and there is a model to see it on
 struct Progress { int done = 0, total = 0; const Step* now = nullptr; };   // of every piece together; now: null when all is done
 Progress progress(const Entry& entry);
+bool finished(const Entry& entry);          // every step of every piece is done: it is delivered
 const char* state_title(const std::string& state);
 std::string lasted(double seconds);         // 2 h 38 min
 

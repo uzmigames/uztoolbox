@@ -37,10 +37,13 @@ struct Material {
     int base = -1, normal = -1, orm = -1, ao = -1, glow = -1;   // into Model::images
 };
 
+struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };
+
 struct Draw {
     std::uint32_t first_index = 0, index_count = 0, base_vertex = 0;
     int material = 0, node = 0, skin = -1;   // skin -1: the node's own transform is its only bone
     std::uint32_t bone_base = 0;             // into the palette
+    Box box;                                 // at rest
 };
 
 struct Pose { DirectX::XMFLOAT3 t{0, 0, 0}; DirectX::XMFLOAT4 r{0, 0, 0, 1}; DirectX::XMFLOAT3 s{1, 1, 1}; };
@@ -56,8 +59,6 @@ struct Channel {
     std::uint32_t times = 0, values = 0, count = 0;   // into Model::keys; times may be shared between channels
 };
 struct Clip { std::string name; float duration = 0; std::vector<Channel> channels; };
-
-struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };
 
 struct Mesh {   // what differs between the levels of detail of one model
     std::vector<Vertex> vertices;
@@ -85,11 +86,13 @@ struct Model : Mesh {
 Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {}, bool pictures = true);
 // The mesh of a level of detail bound to the bones and materials of its model, by their names. Throws when a bone is missing.
 Mesh fit_level(Model&& level, const Model& model);
+// The draw a ray meets first at rest, or -1. only >= 0: no other draw counts.
+int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1);
 
 // World matrices of the nodes at a clip's time (clip -1: at rest), then the skinning palette as rows of 3x4 matrices.
 void pose_nodes(const Model& model, int clip, float time, std::vector<DirectX::XMFLOAT4X4>& world);
 void palette(const Model& model, const std::vector<DirectX::XMFLOAT4X4>& world, std::vector<DirectX::XMFLOAT3X4>& bones);
 // The bounds of the skinned mesh in a pose (clip -1: at rest), along the axes of the turned model.
-Box XM_CALLCONV pose_box(const Model& model, int clip, float time, DirectX::FXMMATRIX turn = DirectX::XMMatrixIdentity());
+Box XM_CALLCONV pose_box(const Model& model, int clip, float time, DirectX::FXMMATRIX turn = DirectX::XMMatrixIdentity(), int only = -1);   // only: of one draw
 
 }  // namespace catalog

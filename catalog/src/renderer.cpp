@@ -96,14 +96,27 @@ void Camera::frame(const Box& box, Side side) {
     half_height = std::max(1e-3f, (height * std::cos(pitch) + (x * width + z * depth) * std::sin(pitch)) / 2 / kFrameFill);
 }
 
-void Camera::fit(const Model& model, int clip, float time) {
+void Camera::fit(const Model& model, int clip, float time, int only) {
     const auto toward = camera_direction(*this);
     const XMMATRIX turn = XMMatrixLookToRH(XMVectorZero(), -XMLoadFloat3(&toward), to_world(*this, 0, 1, 0));
-    const Box seen = pose_box(model, clip, time, turn);
+    const Box seen = pose_box(model, clip, time, turn, only);
     half_width = std::max(1e-3f, (seen.hi.x - seen.lo.x) / 2 / kFrameFill);
     half_height = std::max(1e-3f, (seen.hi.y - seen.lo.y) / 2 / kFrameFill);
     zoom = 1;
     XMStoreFloat3(&target, XMVector3TransformNormal((XMLoadFloat3(&seen.lo) + XMLoadFloat3(&seen.hi)) / 2, XMMatrixTranspose(turn)));
+}
+
+XMFLOAT2 Camera::place(const XMFLOAT3& point, float aspect) const {
+    const XMVECTOR d = XMLoadFloat3(&point) - XMLoadFloat3(&target);
+    const float half = extent(aspect), x = XMVectorGetX(XMVector3Dot(d, to_world(*this, 1, 0, 0))), y = XMVectorGetX(XMVector3Dot(d, to_world(*this, 0, 1, 0)));
+    return {.5f + x / (2 * half * aspect), .5f - y / (2 * half)};
+}
+
+void XM_CALLCONV Camera::ray(float x, float y, float aspect, XMVECTOR& from, XMVECTOR& direction) const {
+    const float half = extent(aspect);
+    const auto back = camera_direction(*this);
+    direction = -XMLoadFloat3(&back);
+    from = XMLoadFloat3(&target) + to_world(*this, 1, 0, 0) * ((x - .5f) * 2 * half * aspect) + to_world(*this, 0, 1, 0) * ((.5f - y) * 2 * half) - direction * 1000;
 }
 
 Renderer::Renderer() {
@@ -345,6 +358,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
     context_->VSSetShader(pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
     context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
     for (const auto& d : model_.draws) {
+        if (view.only >= 0 && &d != &model_.draws[view.only]) continue;
         const auto& m = model_.materials[d.material];
         ObjectData o;
         o.bone_base = d.bone_base;
@@ -407,7 +421,7 @@ void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderRes
 }
 
 void Renderer::draw_shadows(const View& view) {   // both follow the camera's angle and the pose, never its zoom or target
-    const auto& box = model_.box;
+    const auto& box = shown_box(view);
     const XMFLOAT3 size{box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z};
     const float radius = std::max({size.x, size.y, size.z, 1e-3f}) / 2;
     const XMVECTOR centre = (XMLoadFloat3(&box.lo) + XMLoadFloat3(&box.hi)) / 2;
@@ -567,7 +581,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
             posed_time_ = view.time;
             shadow_key_.w = -1;
         }
-        const XMFLOAT4 key{view.camera.yaw, view.camera.pitch, 0, static_cast<float>(1 + (view.mode == Mode::Clay) * 64 + (view.maps & MapColor))};
+        const XMFLOAT4 key{view.camera.yaw, view.camera.pitch, static_cast<float>(view.only), static_cast<float>(1 + (view.mode == Mode::Clay) * 64 + (view.maps & MapColor))};
         if (lit && std::memcmp(&key, &shadow_key_, sizeof key)) {
             draw_shadows(view);
             shadow_key_ = key;
@@ -582,7 +596,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
     if (loaded_ && view.mode == Mode::Uv) {
         draw_uv(view, width, height);
     } else if (model) {
-        const auto& box = model_.box;
+        const auto& box = shown_box(view);
         const float radius = std::max({box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z, 1e-3f}) / 2;
         const XMVECTOR centre = (XMLoadFloat3(&box.lo) + XMLoadFloat3(&box.hi)) / 2, target = XMLoadFloat3(&view.camera.target);
         const float reach = radius * 6 + XMVectorGetX(XMVector3Length(target - centre)), aspect = static_cast<float>(width) / height, half = view.camera.extent(aspect);

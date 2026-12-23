@@ -22,7 +22,9 @@ struct Camera {   // orthographic, turning around a target
     float half_width = 1, half_height = 1;   // of the framed model, before zoom
     float extent(float aspect) const { return (half_height > half_width / aspect ? half_height : half_width / aspect) / zoom; }   // half height shown
     void frame(const Box& box, Side side);
-    void fit(const Model& model, int clip, float time);   // the pose as this camera sees it fills the picture
+    void fit(const Model& model, int clip, float time, int only = -1);   // the pose (or one draw of it) as this camera sees it fills the picture
+    DirectX::XMFLOAT2 place(const DirectX::XMFLOAT3& point, float aspect) const;    // where it is seen, 0 to 1 from the left and from the top
+    void XM_CALLCONV ray(float x, float y, float aspect, DirectX::XMVECTOR& from, DirectX::XMVECTOR& direction) const;   // through such a place
     bool operator==(const Camera& o) const {
         return target.x == o.target.x && target.y == o.target.y && target.z == o.target.z && yaw == o.yaw && pitch == o.pitch && zoom == o.zoom &&
                half_width == o.half_width && half_height == o.half_height;
@@ -36,10 +38,11 @@ struct View {
     bool skeleton = false, grid = false, backdrop = false;   // backdrop: the light studio backdrop, for the list's pictures
     int clip = -1;
     float time = 0;
+    int only = -1;                              // one draw of a scene without the others
     float uv_zoom = 1;                          // UV layout: 1 fits the picture, around uv_centre
     DirectX::XMFLOAT2 uv_centre{.5f, .5f};
     bool operator==(const View& o) const {
-        return camera == o.camera && mode == o.mode && maps == o.maps && skeleton == o.skeleton && grid == o.grid && backdrop == o.backdrop && clip == o.clip && time == o.time &&
+        return camera == o.camera && mode == o.mode && maps == o.maps && skeleton == o.skeleton && grid == o.grid && backdrop == o.backdrop && clip == o.clip && time == o.time && only == o.only &&
                uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y;
     }
 };
@@ -79,6 +82,7 @@ private:
     Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
     void resize(int width, int height);
     void upload_mesh();
+    const Box& shown_box(const View& view) const { return view.only >= 0 ? model_.draws[view.only].box : model_.box; }
     void draw_model(unsigned pass, const View& view);
     void draw_shadows(const View& view);
     void draw_uv(const View& view, int width, int height);

@@ -1,7 +1,9 @@
-// The interface: the layout of the former web viewer - creatures on the left, the model in the middle, its data on the right.
+// The interface: the tabs across the top; below them the layout of the former web viewer - the list on the left, the model in the
+// middle, its data on the right.
 #include "app.hpp"
 
 #include <imgui_impl_dx11.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +17,7 @@ namespace {
 
 constexpr ImU32 kLine = IM_COL32(0x43, 0x44, 0x48, 255), kAccent = IM_COL32(0xd6, 0xc9, 0xa6, 255), kDim = IM_COL32(0x99, 0x9a, 0x9d, 255),
                 kText = IM_COL32(0xe5, 0xe4, 0xe0, 255), kRaised = IM_COL32(0x36, 0x37, 0x3a, 255), kSelected = IM_COL32(0x4a, 0x44, 0x34, 255),
+                kDone = IM_COL32(0x34, 0x4a, 0x36, 255), kDoneText = IM_COL32(0xa6, 0xd8, 0xa0, 255),
                 kBack = IM_COL32(0x25, 0x26, 0x28, 255), kWarn = IM_COL32(0xdb, 0x92, 0x5f, 255), kEmpty = IM_COL32(0x54, 0x55, 0x5a, 255);
 constexpr const char* kDot = "  \xc2\xb7  ";
 
@@ -22,6 +25,11 @@ ImU32 step_color(const Step& s) {
     if (s.done()) return kAccent;
     if (s.state == "redo" || s.state == "late" || s.state == "stopped") return kWarn;
     return s.state == "working" || s.state == "review" ? kText : kEmpty;
+}
+
+std::string painted_of(const std::vector<Coat>& materials) {   // 2 of 7 materials
+    const auto done = std::count_if(materials.begin(), materials.end(), [](const Coat& m) { return m.state == "done"; });
+    return std::to_string(done) + " of " + std::to_string(materials.size()) + " materials";
 }
 
 std::string step_time(const Step& s) {   // how long it took, or for how long it has been open
@@ -78,6 +86,17 @@ std::string clipped(const std::string& text, float width) {   // with an ellipsi
     return s + "\xe2\x80\xa6";
 }
 
+// The small green sign of a delivered creature, its right end at `right`; returns how wide it is.
+float finished_badge(ImDrawList* draw, float right, float top, float line) {
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .74f);
+    const auto text = ImGui::CalcTextSize("finished");
+    const float edge = std::round(text.y * .42f), width = text.x + edge * 2, y = std::round(top + (line - text.y) / 2);
+    draw->AddRectFilled({right - width, y - 1}, {right, y + text.y + 1}, kDone, text.y);
+    draw->AddText({right - width + edge, y}, kDoneText, "finished");
+    ImGui::PopFont();
+    return width;
+}
+
 const char* const kKinds[] = {"colour", "normal", "rough/metal", "occlusion", "glow"};
 constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow};
 
@@ -91,14 +110,70 @@ void App::ui() {
     }
     const auto screen = ImGui::GetIO().DisplaySize;
     const float left = std::round(px(300)), right = std::round(px(340)), bar = std::round(ImGui::GetFrameHeight() + px(12));
-    const float width = std::max(px(120), screen.x - left - right);
-    list_column({0, 0}, {left, screen.y});
-    data_column({screen.x - right, 0}, {right, screen.y});
+    const float width = std::max(px(120), screen.x - left - right), top = bar;
+    tab_bar(screen.x, top);
+    list_column({0, top}, {left, screen.y - top});
+    if (!in_area()) {
+        nothing_here({left, top}, {screen.x - left, screen.y - top});
+        return;
+    }
+    data_column({screen.x - right, top}, {right, screen.y - top});
     const bool model = renderer_.model() != nullptr && !in_process(), clips = model && !renderer_.model()->clips.empty();
-    toolbar({left, 0}, width, bar);
-    middle({left, bar}, {width, screen.y - bar * (clips ? 2 : 1)});
+    toolbar({left, top}, width, bar);
+    middle({left, top + bar}, {width, screen.y - top - bar * (clips ? 2 : 1)});
     if (clips) clip_bar({left, screen.y - bar}, width, bar);
     if (window_open_) texture_window();
+}
+
+// ---- top
+
+// The areas of the catalogue; each number is what the list shows there, so a filter tells where its matches are.
+void App::tab_bar(float width, float height) {
+    column("tabs", {0, 0}, {width, height}, ImGuiWindowFlags_NoScrollWithMouse);
+    auto* draw = GetWindowDrawList();
+    draw->AddRectFilled({0, 0}, {width, height}, kBack);
+    draw->AddLine({0, height - 1}, {width, height - 1}, kLine);
+    const float little = ImGui::GetStyle().FontSizeBase * .82f, edge = px(16);
+    float x = px(8);
+    for (const char* area : kAreas) {
+        const auto count = std::to_string(arrange(library_, filter_, order_, area).size());
+        ImGui::PushFont(bold(), 0);
+        const auto name = ImGui::CalcTextSize(area);
+        ImGui::PopFont();
+        ImGui::PushFont(nullptr, little);
+        const auto tail = ImGui::CalcTextSize(count.c_str());
+        ImGui::PopFont();
+        const float across = std::round(edge * 2 + name.x + px(7) + tail.x), y = std::round((height - name.y) / 2);
+        ImGui::SetCursorScreenPos({x, 0});
+        if (ImGui::InvisibleButton(area, {across, height - 1})) show_area(area);
+        const bool on = area_ == area, over = ImGui::IsItemHovered();
+        if (on || over) draw->AddRectFilled({x, 0}, {x + across, height - 1}, on ? kSelected : kRaised);
+        if (on) draw->AddRectFilled({x, height - px(3)}, {x + across, height}, kAccent);
+        ImGui::PushFont(bold(), 0);
+        draw->AddText({x + edge, y}, on ? kAccent : over ? kText : kDim, area);
+        ImGui::PopFont();
+        ImGui::PushFont(nullptr, little);
+        draw->AddText({x + across - edge - tail.x, std::round(y + (name.y - tail.y) * .8f)}, kDim, count.c_str());
+        ImGui::PopFont();
+        x += across;
+    }
+    ImGui::End();
+}
+
+void App::nothing_here(ImVec2 at, ImVec2 size) {
+    static const std::map<std::string, const char*> about{
+        {"Creatures", "The creatures, by biome."}, {"Players", "What is made for the players."}, {"Maps", "Levels, props, items, rocks, terrain and vegetation, by biome."},
+        {"VFX", "The visual effects of biomes, spells, bosses and attacks."}};
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kBack);
+    column("nothing", at, size);
+    ImGui::PopStyleColor();
+    const std::string lines[] = {area_ + ": nothing here yet", about.at(area_)};
+    float y = std::round(at.y + size.y / 2 - ImGui::GetTextLineHeight());
+    for (const auto& line : lines) {
+        GetWindowDrawList()->AddText({std::round(at.x + (size.x - ImGui::CalcTextSize(line.c_str()).x) / 2), y}, &line == lines ? kText : kDim, line.c_str());
+        y += ImGui::GetTextLineHeight() + px(6);
+    }
+    ImGui::End();
 }
 
 // ---- left
@@ -125,6 +200,32 @@ const App::Tile* App::tile(const Listed& model) {
     return &at->second;
 }
 
+// The title of a group; a click closes or opens it. Returns whether its rows are hidden: a filter looks into every group.
+bool App::group_title(const std::string& group, const std::vector<const Entry*>& shown) {
+    const auto facts = std::to_string(std::count_if(shown.begin(), shown.end(), [&](const Entry* e) { return e->group == group; }));
+    const auto key = area_ + '/' + group;
+    const bool closed = folded(key) && filter_.empty();
+    ImGui::Dummy({1, px(3)});
+    const auto at = ImGui::GetCursorScreenPos();
+    const ImVec2 size{ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()};
+    ImGui::PushID(group.c_str());
+    if (ImGui::InvisibleButton("group", size) && filter_.empty()) fold(key, !closed);
+    ImGui::PopID();
+    auto* draw = GetWindowDrawList();
+    const float line = ImGui::GetTextLineHeight(), y = std::round(at.y + (size.y - line) / 2), pad = px(5);
+    draw->AddRectFilled(at, {at.x + size.x, at.y + size.y}, ImGui::IsItemHovered() ? kLine : kRaised, px(4));
+    ImGui::RenderArrow(draw, {at.x + pad, y + line * .14f}, kDim, closed ? ImGuiDir_Right : ImGuiDir_Down, .72f);
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .82f);
+    const auto tail = ImGui::CalcTextSize(facts.c_str());
+    draw->AddText({at.x + size.x - pad - tail.x, std::round(at.y + (size.y - tail.y) / 2)}, kDim, facts.c_str());
+    ImGui::PopFont();
+    ImGui::PushFont(bold(), 0);
+    const float x = at.x + pad + line;
+    draw->AddText({x, y}, kAccent, clipped(group, at.x + size.x - pad * 2 - tail.x - x).c_str());
+    ImGui::PopFont();
+    return closed;
+}
+
 bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) {
     const float side = px(sub ? 34.f : 52.f), pad = px(5), indent = sub ? px(16) : 0;
     const auto at = ImGui::GetCursorScreenPos();
@@ -138,7 +239,10 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
     const ImVec2 end{at.x + size.x, at.y + size.y};
     if (selected || ImGui::IsItemHovered()) draw->AddRectFilled(at, end, selected ? kSelected : kRaised, px(4));
     const ImVec2 lo{at.x + pad + indent, at.y + pad}, hi{lo.x + side, lo.y + side};
-    const auto* t = tile(model);
+    const auto* face = &model;   // a scene says little in a small square: the picture of its level does
+    if (!sub && entry.scenery)
+        for (const auto& m : entry.models) if (!m.picture.empty()) { face = &m; break; }
+    const auto* t = tile(*face);
     if (t && t->texture.picture) draw->AddImageRounded(reinterpret_cast<ImTextureID>(t->texture.picture.Get()), lo, hi, {0, 0}, {1, 1}, IM_COL32_WHITE, px(3));
     else draw->AddRectFilled(lo, hi, IM_COL32(0x3f, 0x40, 0x44, 255), px(3));
     const float x = hi.x + px(9), room = end.x - x - pad, line = ImGui::GetTextLineHeight();
@@ -152,14 +256,18 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
     std::int64_t clips = 0;
     std::size_t variants = 0;
     for (const auto& m : entry.models) { clips = std::max(clips, m.clips); variants += !m.variant.empty(); }
-    std::string facts = entry.scenery ? std::to_string(entry.models.size() - 1) + " props"
+    std::string facts = entry.scenery ? std::to_string(model.scene.empty() ? entry.models.size() - 1 : model.scene.size()) + " props"
                       : entry.models.size() - variants > 1 ? std::to_string(entry.models.size() - variants) + " models"
                       : model.triangles ? shortened(model.triangles) + " tris" : "being prepared";
     if (clips) facts += "  \xc2\xb7  " + std::to_string(clips) + " anims";
     if (variants) facts += "  \xc2\xb7  " + std::to_string(variants) + (variants > 1 ? " variants" : " variant");
-    if (work.now && !model.painted) facts = work.now->name + kDot + state_title(work.now->state);   // until it is painted: where it is
+    if (work.now && (!model.painted || being_painted(model))) {   // until it is painted: where it is
+        const auto& made = work.now->materials;
+        facts = work.now->name + kDot + (made.empty() ? std::string(state_title(work.now->state)) : painted_of(made));
+    }
     const float little = ImGui::GetStyle().FontSizeBase * .82f;
-    draw->AddText({x, lo.y - px(1)}, kText, clipped(entry.name, room).c_str());
+    const float badge = finished(entry) ? finished_badge(draw, end.x - pad, lo.y - px(1), line) + px(6) : 0;
+    draw->AddText({x, lo.y - px(1)}, kText, clipped(entry.name, room - badge).c_str());
     ImGui::PushFont(nullptr, little);
     draw->AddText({x, lo.y + line}, kDim, clipped(entry.family + "  \xc2\xb7  " + ago(entry.time, static_cast<double>(std::time(nullptr))), room).c_str());
     draw->AddText({x, lo.y + line + ImGui::GetTextLineHeight() * .98f}, kDim, clipped(facts, room).c_str());
@@ -186,7 +294,7 @@ void App::list_column(ImVec2 at, ImVec2 size) {
     const auto length = filter_.copy(text, sizeof text - 1);
     text[length] = 0;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - px(122));
-    if (ImGui::InputTextWithHint("##filter", "filter (name, family)", text, sizeof text)) filter_ = text;
+    if (ImGui::InputTextWithHint("##filter", "filter (name, biome)", text, sizeof text)) filter_ = text;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     static const char* const orders[] = {"newest", "name", "animations", "triangles"};
@@ -194,28 +302,23 @@ void App::list_column(ImVec2 at, ImVec2 size) {
     if (ImGui::Combo("##order", &order, orders, 4)) order_ = static_cast<Order>(order);
     ImGui::BeginChild("rows");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(1)});
-    const auto shown = arrange(library_, filter_, order_);
+    const auto shown = arrange(library_, filter_, order_, area_);
     std::string wanted;
-    bool scenery = false;
+    const Entry* before = nullptr;
+    const bool grouped = !library_.groups.empty();
+    bool closed = false;
     for (const auto* e : shown) {
-        if (e->scenery && !scenery) {
-            scenery = true;
-            ImGui::Dummy({1, px(8)});
-            ImGui::PushFont(bold(), 0);
-            ImGui::TextColored(ImColor(kAccent), "Environments");
-            ImGui::PopFont();
-        }
+        if (grouped && (!before || before->group != e->group)) closed = group_title(e->group, shown);
+        before = e;
+        if (closed) continue;
         ImGui::PushID(e->id.c_str());
         const bool open = e->id == entry_id_, many = e->models.size() > 1;
-        if (row(*e, e->models.front(), false, open && (!many || (e->scenery && piece_ == e->models.front().piece)))) wanted = e->id;
+        if (row(*e, e->models.front(), false, open && !many)) wanted = e->id;
         if (open && many)
-            for (const auto& m : e->models) {
-                if (e->scenery && &m == &e->models.front()) continue;   // the level itself is the row above
-                if (row(*e, m, true, m.piece == piece_)) wanted = e->id + '/' + m.piece;
-            }
+            for (const auto& m : e->models) if (row(*e, m, true, m.piece == piece_)) wanted = e->id + '/' + m.piece;
         ImGui::PopID();
     }
-    if (shown.empty()) ImGui::TextDisabled(library_.entries.empty() ? "The list is being made." : "Nothing matches the filter.");
+    if (shown.empty()) ImGui::TextDisabled(library_.entries.empty() ? "The list is being made." : filter_.empty() ? "Nothing here yet." : "Nothing matches the filter.");
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::End();
@@ -238,7 +341,12 @@ void App::toolbar(ImVec2 at, float width, float height) {
         std::string facts = state_title(s.state);
         if (s.attempt > 1) facts += kDot + ("attempt " + std::to_string(s.attempt));
         if (const auto time = step_time(s); !time.empty()) facts += kDot + time;
-        if (s.live && !s.pictures.empty()) facts += kDot + std::string("pictures of the work still going on");
+        if (!s.materials.empty()) facts += kDot + painted_of(s.materials);
+        const auto fresh = [&](const char* what) { return std::count_if(s.materials.begin(), s.materials.end(), [&](const Coat& m) { return m.fresh == what; }); };
+        for (const auto& m : s.materials) if (m.state == "now") facts += kDot + ("painting " + m.name);
+        if (const auto n = fresh("exporting")) facts += kDot + ("exporting " + std::to_string(n) + " new to the model");
+        else if (const auto k = fresh("painted")) facts += kDot + std::to_string(k) + " new, not on the model yet";
+        if (s.live && !s.pictures.empty() && !in_paint()) facts += kDot + std::string("pictures of the work still going on");
         ImGui::AlignTextToFramePadding();
         ImGui::PushFont(bold(), 0);
         ImGui::TextColored(ImColor(kAccent), "%s", s.name.c_str());
@@ -251,7 +359,7 @@ void App::toolbar(ImVec2 at, float width, float height) {
     ImGui::BeginDisabled(!renderer_.model());
     static const char* const modes[] = {"textured", "clay", "wire", "UV"};
     static const char* const sides[] = {"front", "\xc2\xbe", "side", "back"};
-    if (const int m = segments("mode", modes, 4, static_cast<int>(view_.mode)); m >= 0) view_.mode = static_cast<Mode>(m);
+    if (const int m = segments("mode", modes, in_scene() ? 3 : 4, static_cast<int>(view_.mode)); m >= 0) view_.mode = static_cast<Mode>(m);
     ImGui::SameLine(0, px(14));
     if (const int s = segments("side", sides, 4, -1); s >= 0) show_side(static_cast<Side>(s));
     if (renderer_.model() && !renderer_.model()->clips.empty()) {
@@ -316,7 +424,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
     column("view", at, size, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    if (in_process()) {
+    if (in_process() && !in_paint()) {
         process_view(at, size);
         ImGui::End();
         return;
@@ -349,6 +457,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
             }
             if (ImGui::IsItemHovered() && io.MouseWheel != 0) c.zoom = std::clamp(c.zoom * std::pow(1.1f, io.MouseWheel), .1f, 60.f);
         }
+        if (in_scene()) pick_object(at, size);
         view_.maps = MapAll & ~maps_off_;
         const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
         if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
@@ -361,6 +470,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
             if (warm_ > 0 && warm_--) wake();
         }
         GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(drawn_), at, {at.x + w, at.y + h});
+        if (in_scene()) object_names(at, size);
         counts(at, size.x);
     } else if (whole_.picture) {
         const float edge = px(14);
@@ -368,17 +478,95 @@ void App::middle(ImVec2 at, ImVec2 size) {
     }
     std::string note = status_;
     if (note.empty() && builder_.running() && building_key_ == shown_.key && !shown_.key.empty()) note = "a new version is being prepared\xe2\x80\xa6";
-    if (!note.empty()) GetWindowDrawList()->AddText({at.x + px(12), at.y + px(8)}, kAccent, note.c_str());
+    if (!note.empty()) GetWindowDrawList()->AddText({at.x + px(12), at.y + px(in_scene() ? 42.f : 8.f)}, kAccent, note.c_str());
     ImGui::End();
+}
+
+// The middle is the last thing used here: its hover and its clicks are those of the scene.
+void App::pick_object(ImVec2 at, ImVec2 size) {
+    const auto& io = ImGui::GetIO();
+    const bool still = io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold;
+    const bool clicked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(0) && still;
+    int under = -1;
+    if (clicked || (ImGui::IsItemHovered() && !ImGui::IsItemActive())) {
+        DirectX::XMVECTOR from, direction;
+        view_.camera.ray((io.MousePos.x - at.x) / size.x, (io.MousePos.y - at.y) / size.y, size.x / size.y, from, direction);
+        under = hit(*renderer_.model(), from, direction, view_.only);
+    }
+    if (clicked && (under < 0) != (view_.only < 0)) show_object(under);   // an object alone, or beside it: all of them again
+    else if (view_.only >= 0 && !window_open_ && !io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape)) show_object(-1);
+    else {
+        const int now = view_.only >= 0 ? -1 : under >= 0 ? under : listed_;
+        if (now != pointed_) wake();   // the list on the right shows it too
+        pointed_ = now;
+        if (now >= 0 && now == under) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+}
+
+void App::object_names(ImVec2 at, ImVec2 size) {
+    const auto& model = *renderer_.model();
+    const auto& c = view_.camera;
+    auto* draw = GetWindowDrawList();
+    if (view_.only >= 0) {
+        ImGui::SetCursorScreenPos({at.x + px(10), at.y + px(10)});
+        if (ImGui::Button("\xe2\x86\x90 all props")) { show_object(-1); return; }
+        ImGui::SameLine(0, px(12));
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushFont(bold(), 0);
+        ImGui::TextUnformatted(object_name(view_.only).c_str());
+        ImGui::PopFont();
+        return;
+    }
+    const auto told = std::to_string(model.draws.size()) + " props" + kDot + "click one to see it alone";
+    const auto told_size = ImGui::CalcTextSize(told.c_str());
+    draw->AddRectFilled({at.x + px(10), at.y + px(10)}, {at.x + px(26) + told_size.x, at.y + px(18) + told_size.y}, (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 190), px(4));
+    draw->AddText({at.x + px(18), at.y + px(14)}, kDim, told.c_str());
+    const float aspect = size.x / size.y;
+    const auto place = [&](float x, float y, float z) { const auto p = c.place({x, y, z}, aspect); return ImVec2{at.x + p.x * size.x, at.y + p.y * size.y}; };
+    const float toward_x = std::sin(c.yaw), toward_z = std::cos(c.yaw);
+    std::vector<std::pair<float, int>> order;   // the one pointed at, then the nearest: a name that would cover another one is left out
+    for (int i = 0; i < static_cast<int>(model.draws.size()); ++i) {
+        const auto& b = model.draws[i].box;
+        order.push_back({i == pointed_ ? 1e9f : (b.lo.x + b.hi.x) / 2 * toward_x + (b.lo.z + b.hi.z) / 2 * toward_z, i});
+    }
+    std::sort(order.rbegin(), order.rend());
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .76f);
+    std::vector<ImRect> taken;
+    for (const auto& [near_, i] : order) {
+        const auto& b = model.draws[i].box;
+        const float x = (b.lo.x + b.hi.x) / 2, z = (b.lo.z + b.hi.z) / 2;
+        const auto foot = place(x + toward_x * (b.hi.x - b.lo.x) / 2, b.lo.y, z + toward_z * (b.hi.z - b.lo.z) / 2);
+        const auto text = ImGui::CalcTextSize(object_name(i).c_str());
+        const ImVec2 lo{std::round(foot.x - text.x / 2 - px(4)), std::round(foot.y + px(1))}, hi{lo.x + text.x + px(8), lo.y + text.y + px(2)};
+        const ImRect mine(lo, hi);
+        if (std::any_of(taken.begin(), taken.end(), [&](const ImRect& r) { return r.Overlaps(mine); })) continue;
+        taken.push_back(mine);
+        const bool on = i == pointed_;
+        draw->AddRectFilled(lo, hi, on ? kAccent : (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 170), px(3));
+        draw->AddText({lo.x + px(4), lo.y + px(1)}, on ? IM_COL32(0x26, 0x24, 0x1e, 255) : kText, object_name(i).c_str());
+    }
+    ImGui::PopFont();
+    if (pointed_ < 0) return;
+    const auto& b = model.draws[pointed_].box;
+    ImVec2 lo{1e9f, 1e9f}, hi{-1e9f, -1e9f};
+    for (int k = 0; k < 8; ++k) {
+        const auto p = place(k & 1 ? b.hi.x : b.lo.x, k & 2 ? b.hi.y : b.lo.y, k & 4 ? b.hi.z : b.lo.z);
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+    }
+    draw->AddRect(lo, hi, (kAccent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 150), px(4), px(1.5f));
 }
 
 void App::counts(ImVec2 at, float width) {
     const auto& model = *renderer_.model();
     const bool drawing = animating() || frames_ > 1;   // the last picture before a rest says so: nothing is drawn after it
     std::vector<std::string> lines;
-    lines.push_back(thousands(level_ || !shown_.triangles ? static_cast<std::int64_t>(model.triangles()) : shown_.triangles) + " triangles");
-    if (!level_ && shown_.reduced) lines.back() += " (" + shortened(static_cast<std::int64_t>(model.triangles())) + " on screen)";
-    lines.push_back(thousands(level_ ? static_cast<std::int64_t>(level_points_) : shown_.vertices ? shown_.vertices : static_cast<std::int64_t>(model.vertices.size())) + " vertices");
+    const bool alone = view_.only >= 0;
+    const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices};
+    const auto here = static_cast<std::int64_t>(alone ? model.draws[view_.only].index_count / 3 : model.triangles());
+    lines.push_back(thousands(level_ || !of.triangles ? here : of.triangles) + " triangles");
+    if (!level_ && shown_.reduced) lines.back() += " (" + shortened(here) + " on screen)";
+    lines.push_back(thousands(level_ ? static_cast<std::int64_t>(level_points_) : of.vertices ? of.vertices : static_cast<std::int64_t>(model.vertices.size())) + " vertices");
     lines.push_back(!drawing ? "idle" : pace_ > 0 ? std::to_string(std::lround(pace_)) + " fps" : "\xe2\x80\xa6 fps");
     if (const double ms = renderer_.frame_ms(); ms > 0) {
         char text[24];
@@ -544,8 +732,11 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         ImGui::PopFont();
     };
     ImGui::PushFont(bold(), ImGui::GetStyle().FontSizeBase * 1.25f);
+    const auto name_at = ImGui::GetCursorScreenPos();
+    const float name_line = ImGui::GetTextLineHeight(), name_room = ImGui::GetContentRegionAvail().x;
     ImGui::TextUnformatted(shown_name_.c_str());
     ImGui::PopFont();
+    if (finished_) finished_badge(GetWindowDrawList(), name_at.x + name_room, name_at.y, name_line);
     if (!shown_.label.empty()) ImGui::SetItemTooltip("%s", shown_.label.c_str());
     ImGui::TextDisabled("%s", ((several_ ? shown_.name + kDot : std::string()) + shown_family_ + (shown_.time > 0 ? kDot + when(shown_.time) : std::string())).c_str());
     if (in_process()) {
@@ -556,7 +747,10 @@ void App::data_column(ImVec2 at, ImVec2 size) {
 
     const auto* model = renderer_.model();
     if (model) {
-        title("Model");
+        const bool scene = in_scene(), alone = view_.only >= 0;
+        const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices};
+        const std::size_t here = alone ? model->draws[view_.only].index_count / 3 : model->triangles();
+        title(alone ? of.name.c_str() : scene ? "Scene" : "Model");
         if (ImGui::BeginTable("numbers", 2, ImGuiTableFlags_BordersInnerH)) {
             const auto line = [&](const char* name, const std::string& value) {
                 ImGui::TableNextRow();
@@ -568,20 +762,20 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             };
             const auto count = [](std::int64_t source, std::size_t here) { return source ? source : static_cast<std::int64_t>(here); };
             const auto cm = [](float a, float b) { return std::to_string(std::lround((b - a) * 100)); };
-            const auto& b = model->box;
+            const auto& b = alone ? model->draws[view_.only].box : model->box;
             if (level_) line("level of detail", "LOD" + std::to_string(level_));
-            line("triangles", thousands(count(level_ ? 0 : shown_.triangles, model->triangles())));
-            line("vertices", thousands(level_ ? static_cast<std::int64_t>(level_points_) : count(shown_.vertices, model->vertices.size())));
-            line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
-            if (shown_.objects > 1) line("objects", thousands(shown_.objects));
-            line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
+            line("triangles", thousands(count(level_ ? 0 : of.triangles, here)));
+            line("vertices", thousands(level_ ? static_cast<std::int64_t>(level_points_) : count(of.vertices, model->vertices.size())));
+            if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
+            if (shown_.objects > 1 && !alone) line(scene ? "props" : "objects", thousands(shown_.objects));
+            if (!scene) line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
             if (model->bones()) line("bones", thousands(count(shown_.bones, model->bones())));
             if (!model->clips.empty()) line("animations", thousands(static_cast<std::int64_t>(model->clips.size())));
-            if (shown_.reduced && !level_) line("on screen", "reduced to " + shortened(static_cast<std::int64_t>(model->triangles())));
+            if (shown_.reduced && !level_) line("on screen", "reduced to " + shortened(static_cast<std::int64_t>(here)));
             ImGui::EndTable();
         }
-        title("Textures");
-        if (shown_.textures.empty()) ImGui::TextDisabled("Not painted yet.");
+        title(scene ? "Maps" : "Textures");
+        if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
         else {
             float x = 0;
             for (int i = 0; i < 5; ++i) {
@@ -617,6 +811,10 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             }
             ImGui::PopID();
         }
+        if (scene) {
+            title("Props");
+            object_list();
+        }
         if (!model->clips.empty()) {
             title("Animations");
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
@@ -648,6 +846,37 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         ImGui::PopTextWrapPos();
     }
     ImGui::End();
+}
+
+// The props by name: the one under the mouse is shown in the scene, a click leaves it alone there.
+void App::object_list() {
+    const auto& model = *renderer_.model();
+    std::vector<int> order(model.draws.size());
+    for (std::size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return object_name(a) < object_name(b); });
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
+    const float height = ImGui::GetTextLineHeight() + px(7);
+    auto* draw = GetWindowDrawList();
+    int chosen = view_.only, under = -1;
+    for (const int i : order) {
+        const auto lo = ImGui::GetCursorScreenPos();
+        const ImVec2 span{ImGui::GetContentRegionAvail().x, height};
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("object", span)) chosen = i;
+        ImGui::PopID();
+        if (ImGui::IsItemHovered()) under = i;
+        if (reveal_ && i == view_.only && !ImGui::IsItemVisible()) ImGui::SetScrollHereY(.5f);
+        if (i == view_.only || i == pointed_ || i == under) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, i == view_.only ? kSelected : kRaised);
+        draw->AddLine({lo.x, lo.y + span.y - 1}, {lo.x + span.x, lo.y + span.y - 1}, kLine);
+        const auto count = shortened(object_counts(i).triangles);
+        const float tail = ImGui::CalcTextSize(count.c_str()).x;
+        draw->AddText({lo.x + px(4), lo.y + px(3)}, kText, clipped(object_name(i), span.x - tail - px(16)).c_str());
+        draw->AddText({lo.x + span.x - tail - px(4), lo.y + px(3)}, kDim, count.c_str());
+    }
+    ImGui::PopStyleVar();
+    reveal_ = false;
+    listed_ = under;
+    if (chosen != view_.only) show_object(chosen);
 }
 
 void App::process_column() {
@@ -705,6 +934,25 @@ void App::process_column() {
         line("finished", s.done() ? when(s.end) : "");
         line(s.done() ? "took" : "open for", step_time(s));
         ImGui::EndTable();
+    }
+    if (!s.materials.empty()) {
+        title("Materials", painted_of(s.materials));
+        const float row = ImGui::GetTextLineHeight() + px(5);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
+        for (const auto& m : s.materials) {
+            const auto lo = ImGui::GetCursorScreenPos();
+            const float span = ImGui::GetContentRegionAvail().x, y = lo.y + (row - ImGui::GetTextLineHeight()) / 2;
+            const bool painted = m.state == "done", now = m.state == "now";
+            const std::string tail = now ? "painting now" : m.fresh == "exporting" ? "exporting" : !m.fresh.empty() ? "new, not shown yet" : painted ? "painted" : "";
+            const float room = ImGui::CalcTextSize(tail.c_str()).x;
+            ImGui::Dummy({span, row});
+            if (now) draw->AddRectFilled(lo, {lo.x + span, lo.y + row}, kSelected, px(4));
+            if (painted) draw->AddCircleFilled({lo.x + px(14), lo.y + row / 2}, dot, kAccent);
+            else draw->AddCircle({lo.x + px(14), lo.y + row / 2}, dot, now ? kText : kEmpty, 0, px(1.8f));
+            draw->AddText({lo.x + px(30), y}, painted || now ? kText : kDim, clipped(m.name, span - room - px(46)).c_str());
+            draw->AddText({lo.x + span - room - px(6), y}, now || !m.fresh.empty() ? kAccent : kDim, tail.c_str());
+        }
+        ImGui::PopStyleVar();
     }
     if (!s.why.empty()) {
         ImGui::Dummy({1, px(2)});

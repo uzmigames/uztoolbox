@@ -11,6 +11,7 @@
 #include <fstream>
 #include <future>
 #include <memory>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -309,13 +310,14 @@ void palette(const Model& model, const std::vector<XMFLOAT4X4>& world, std::vect
     }
 }
 
-Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX turn) {
+Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX turn, int only) {
     std::vector<XMFLOAT4X4> world;
     std::vector<XMFLOAT3X4> bones;
     pose_nodes(model, clip, time, world);
     palette(model, world, bones);
     XMVECTOR lo = XMVectorReplicate(1e30f), hi = XMVectorReplicate(-1e30f);
     for (const auto& d : model.draws) {
+        if (only >= 0 && &d != &model.draws[only]) continue;
         std::vector<XMFLOAT4X4> ready(d.skin >= 0 ? model.skins[d.skin].joints.size() : 1);
         for (std::size_t i = 0; i < ready.size(); ++i) XMStoreFloat4x4(&ready[i], XMLoadFloat3x4(&bones[d.bone_base + i]) * turn);
         std::vector<char> used(model.vertices.size() - d.base_vertex);
@@ -334,6 +336,35 @@ Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX tur
     Box box;
     XMStoreFloat3(&box.lo, lo); XMStoreFloat3(&box.hi, hi);
     return box;
+}
+
+int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int only) {
+    std::vector<XMFLOAT4X4> world;
+    pose_nodes(model, -1, 0, world);
+    int found = -1;
+    float nearest = std::numeric_limits<float>::max();
+    for (std::size_t i = 0; i < model.draws.size(); ++i) {
+        const auto& d = model.draws[i];
+        if (d.skin >= 0 || (only >= 0 && static_cast<int>(i) != only)) continue;
+        const XMVECTOR a = (XMLoadFloat3(&d.box.lo) - from) / direction, b = (XMLoadFloat3(&d.box.hi) - from) / direction;
+        const XMVECTOR in = XMVectorMin(a, b), out = XMVectorMax(a, b);
+        const float enters = std::max({XMVectorGetX(in), XMVectorGetY(in), XMVectorGetZ(in)}), leaves = std::min({XMVectorGetX(out), XMVectorGetY(out), XMVectorGetZ(out)});
+        if (!(enters <= leaves) || leaves < 0 || enters > nearest) continue;
+        const XMMATRIX back = XMMatrixInverse(nullptr, XMLoadFloat4x4(&world[d.node]));
+        const XMVECTOR o = XMVector3Transform(from, back), r = XMVector3TransformNormal(direction, back);
+        for (std::uint32_t k = 0; k < d.index_count; k += 3) {
+            const auto corner = [&](int c) { return XMLoadFloat3(&model.vertices[d.base_vertex + model.indices[d.first_index + k + c]].position); };
+            const XMVECTOR p = corner(0), e1 = corner(1) - p, e2 = corner(2) - p, q = XMVector3Cross(r, e2), s = o - p, t = XMVector3Cross(s, e1);
+            const float area = XMVectorGetX(XMVector3Dot(e1, q));
+            if (std::abs(area) < 1e-12f) continue;
+            const float u = XMVectorGetX(XMVector3Dot(s, q)) / area, v = XMVectorGetX(XMVector3Dot(r, t)) / area, far = XMVectorGetX(XMVector3Dot(e2, t)) / area;
+            if (u >= 0 && v >= 0 && u + v <= 1 && far > 0 && far < nearest) {
+                nearest = far;
+                found = static_cast<int>(i);
+            }
+        }
+    }
+    return found;
 }
 
 Mesh fit_level(Model&& level, const Model& model) {
@@ -418,6 +449,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     if (stopped()) return {};
     read_clips(*data, place, model);
     model.box = pose_box(model, -1, 0);
+    for (std::size_t i = 0; i < model.draws.size(); ++i) model.draws[i].box = model.draws.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
     for (std::size_t i = 0; i < pictures.size(); ++i)
         if (pictures[i].valid()) model.images[i].picture = pictures[i].get();
     return model;

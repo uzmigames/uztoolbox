@@ -55,11 +55,16 @@ Listed read_model(const json& j) {
         }
     if (const auto steps = j.find("process"); steps != j.end())
         for (const auto& s : *steps) {
-            Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}};
+            Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}, {}};
             for (const auto& p : s.at("pictures")) step.pictures.push_back({text(p, "name"), text(p, "path"), static_cast<int>(number(p, "width")), static_cast<int>(number(p, "height"))});
+            if (const auto made = s.find("materials"); made != s.end())
+                for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh")});
             m.steps.push_back(std::move(step));
         }
     m.lods = j.value("lods", std::vector<std::string>{});
+    if (const auto scene = j.find("scene"); scene != j.end())
+        for (const auto& o : *scene) m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices")});
+    m.painted |= !m.scene.empty();
     return m;
 }
 
@@ -73,10 +78,12 @@ Library read_library(const std::filesystem::path& index) {
         const json j = json::parse(in);
         if (j.at("format") != "uz.catalog/1") throw std::runtime_error("the list has an unknown format");
         for (const auto& e : j.at("entries")) {
-            Entry entry{text(e, "id"), text(e, "name"), text(e, "family"), text(e, "section") == "scenery", e.value("time", 0.0), {}};
+            Entry entry{text(e, "id"), text(e, "name"), text(e, "family"), text(e, "group"), text(e, "section") == "scenery", e.value("time", 0.0), {}, text(e, "area")};
+            if (entry.area.empty()) entry.area = kAreas[entry.scenery ? 2 : 0];
             for (const auto& m : e.at("models")) entry.models.push_back(read_model(m));
             if (!entry.models.empty()) out.entries.push_back(std::move(entry));
         }
+        out.groups = j.value("groups", std::vector<std::string>{});
         out.problems = j.value("problems", std::vector<std::string>{});
     } catch (const json::exception& e) {
         throw std::runtime_error(std::string("the list cannot be read: ") + e.what());
@@ -84,18 +91,21 @@ Library read_library(const std::filesystem::path& index) {
     return out;
 }
 
-std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order) {
+std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area) {
     std::vector<std::string> words;
     std::istringstream in(lower(filter));
     for (std::string w; in >> w;) words.push_back(w);
     std::vector<const Entry*> out;
     for (const auto& e : library.entries) {
-        std::string all = e.name + ' ' + e.family;
+        if (!area.empty() && e.area != area) continue;
+        std::string all = e.name + ' ' + e.family + ' ' + e.group;
         for (const auto& m : e.models) all += ' ' + m.name;
         all = lower(all);
         if (std::all_of(words.begin(), words.end(), [&](const std::string& w) { return all.find(w) != std::string::npos; })) out.push_back(&e);
     }
-    std::stable_sort(out.begin(), out.end(), [order](const Entry* a, const Entry* b) {
+    const auto place = [&](const Entry* e) { return std::find(library.groups.begin(), library.groups.end(), e->group); };
+    std::stable_sort(out.begin(), out.end(), [&](const Entry* a, const Entry* b) {
+        if (const auto x = place(a), y = place(b); x != y) return x < y;
         if (a->scenery != b->scenery) return b->scenery;
         if (order == Order::Name) return lower(a->name) < lower(b->name);
         if (order == Order::Newest) return a->time > b->time;
@@ -106,8 +116,11 @@ std::vector<const Entry*> arrange(const Library& library, const std::string& fil
 
 Found find(const Library& library, const std::string& wanted) {
     if (wanted.empty()) {
-        const auto all = arrange(library, "", Order::Newest);
-        return all.empty() ? Found{} : Found{all.front(), &all.front()->models.front()};
+        const auto newest = std::min_element(library.entries.begin(), library.entries.end(), [](const Entry& a, const Entry& b) {
+            const bool x = a.area == kAreas[0], y = b.area == kAreas[0];
+            return x != y ? x : a.time > b.time;
+        });
+        return newest == library.entries.end() ? Found{} : Found{&*newest, &newest->models.front()};
     }
     for (const auto& e : library.entries)
         for (const auto& id : {e.id, e.family + '/' + e.name, e.name}) {
@@ -127,6 +140,12 @@ int current_step(const Listed& model) {
     return static_cast<int>(at == model.steps.end() ? model.steps.size() : at - model.steps.begin() + 1) - 1;
 }
 
+bool being_painted(const Listed& model) {
+    if (model.steps.empty() || model.glb.empty()) return false;
+    const auto& now = model.steps[current_step(model)];
+    return now.id == "paint" && !now.done() && now.state != "next" && now.state != "waiting";
+}
+
 Progress progress(const Entry& entry) {
     Progress p;
     for (const auto& m : entry.models) {
@@ -138,6 +157,11 @@ Progress progress(const Entry& entry) {
         }
     }
     return p;
+}
+
+bool finished(const Entry& entry) {
+    const auto p = progress(entry);
+    return p.total > 0 && !p.now;
 }
 
 const char* state_title(const std::string& state) {
