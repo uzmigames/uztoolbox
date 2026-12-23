@@ -77,3 +77,29 @@ than 120 degrees from their bone's rigid turn; per-bone edge length ratio min/p0
 contacts are evidence, not gated. `rom_report_to_json` writes `uzasset.rom-report/1`. Wired to the CLI, jobs API and
 MCP by the rig operation family below; garment coverage in motion, hair cards and renders of the poses are not
 implemented.
+
+## Limb contacts (`uzasset_rig.dll`)
+
+A shared library beside the executable, for programs that ask once per frame of an animation: starting `UzAsset3D.exe` for
+each pose would cost more than the answer. It is not part of the release package. Build and test:
+
+```
+cmake --build Toolbox/out --config Release --target uzasset_rig limb_contacts_tests
+```
+
+`include/uzasset/limb_contacts.hpp` (tests `limb_contacts_tests`) says which vertices of the free limbs lie inside the
+rest of a closed skin in one pose, and the shortest way out of each. A vertex is inside when the signed crossings of at least
+two of three axis rays say so, both for the whole skin and for one part of it; the way out ends at the nearest point of the
+eight faces of that part whose centres are nearest. One thread per call; one object must not be used by two threads at once.
+
+The C functions are in `src/rig_library.cpp`:
+
+| Function | Does |
+|---|---|
+| `uzrig_version` | Version of these functions, 1; a caller refuses another |
+| `uzrig_contacts_create` | Takes the rest mesh, its parts and the limbs; null when they do not fit together |
+| `uzrig_contacts_depths` | Answers for one pose into arrays of the caller; -1 when a coordinate is no number |
+| `uzrig_contacts_free` | Releases the object |
+
+`Pipeline/rig/limb_contacts.py` of Assets3D is the caller and has no other version of this measure. Its test compares the
+library with 16 poses recorded from the Python version it replaced.

@@ -29,6 +29,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 - **Hair:** `hair.cards_glb`, `hair.cards_skinned_glb`, `hair.motion` and `hair.contracts`; the reports measure root
   support, tangents, alpha per card and whether the cards are ready to rig.
 - **Rig:** `rig.weights_transfer` and `rig.rom_evidence` (coverage, silhouettes and posed meshes per pose).
+- **Rig library:** `uzasset_rig.dll`, functions for a program that calls them once per frame in its own process. The first
+  measures how deep the limbs of a posed creature lie inside its body.
 - **Assembly:** `assembly.evidence` writes six views of an assembly with its source hashes.
 - **Production log:** `production.inspect` replays an Assets3D log without writing; a separate native runner writes only
   logs that were explicitly migrated to it.

@@ -99,6 +99,7 @@ src/
 ├── geometry.cpp        Validation, simplification, LOD; layers.cpp is the layer gate
 ├── bake.cpp            CPU baker
 ├── rig.cpp, rom.cpp    Skeleton, weights, range of motion
+├── rig_library.cpp     uzasset_rig.dll: limb_contacts.cpp for a caller's own process
 ├── hair*.cpp           Hair cards and strand atlas
 ├── delivery.cpp        Consolidated delivery
 ├── production_*.cpp    Assets3D production log
