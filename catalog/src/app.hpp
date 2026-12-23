@@ -6,11 +6,14 @@
 
 #include <imgui.h>
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <set>
 
 namespace catalog {
+
+enum class Tab { Model, Process };
 
 struct PanView { float zoom = 1; ImVec2 centre{.5f, .5f}; };   // 1 fits the picture
 
@@ -29,7 +32,15 @@ public:
     bool playing = true;
     float speed = 1;
     void open_texture(const std::string& kind, int channel);
+    void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
+    void show_tab(Tab tab) { tab_ = tab; wake(); }
+    bool in_process() const { return !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
+    void show_step(int step);
+    const Listed& shown() const { return shown_; }
+    int step() const { return step_; }
+    void show_level(int level);                  // 0: the open model; 1, 2...: its levels of detail
+    int level() const { return level_; }
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
     const Library& library() const { return library_; }
@@ -55,6 +66,8 @@ public:
 private:
     struct Tile { Texture texture; std::filesystem::file_time_type time{}; bool loading = false; };
     void show(const Entry& entry, const Listed& model, bool keep);
+    void follow(const Entry& entry, const Listed& model);   // the data shown; the tab and the step go along with the work
+    void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
     void apply(Model&& model, bool painted, bool keep);
     void run_helpers();
     std::filesystem::path tile_file(const Listed& model) const;
@@ -66,11 +79,15 @@ private:
     void toolbar(ImVec2 at, float width, float height);
     void clip_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
+    void process_view(ImVec2 at, ImVec2 size);
+    void process_column();
+    void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
     void texture_window();
     bool row(const Entry& entry, const Listed& model, bool sub, bool selected);
     void picture(ImDrawList* draw, const Texture& texture, ImVec2 lo, ImVec2 hi, ImVec2 uv0, ImVec2 uv1, DirectX::XMFLOAT4 mask);
     void pan_picture(const char* id, ImVec2 at, ImVec2 size, const Texture& texture, PanView& pan, DirectX::XMFLOAT4 mask);
     const Tile* tile(const Listed& model);
+    const Tile* thumbnail(const Shot& shot, int side);
     float px(float x) const { return x * scale_; }
 
     std::filesystem::path root_, cache_;
@@ -87,6 +104,10 @@ private:
     Listed shown_;                               // its data, for the right column
     std::string shown_name_, shown_family_;
     bool several_ = false;
+    Tab tab_ = Tab::Model;
+    int step_ = -1, level_ = 0;
+    std::size_t level_points_ = 0;
+    std::atomic<int> level_load_{0};
     std::atomic<int> load_{0};                   // the newest request; older ones stop
     std::string status_;
 
@@ -94,19 +115,25 @@ private:
     ID3D11ShaderResourceView* drawn_ = nullptr;
     int drawn_width_ = 0, drawn_height_ = 0;
     bool model_changed_ = true;
+    int warm_ = 0;                               // pictures still to draw before the time of one is worth reading
     unsigned maps_off_ = 0;                      // kept while the owner moves between models
     int frames_ = 3;
+    std::chrono::steady_clock::time_point frame_at_{}, pace_from_{};
+    int pace_frames_ = 0;
+    float pace_ = 0;                             // pictures a second in the last half second; 0: not known yet
 
     std::string filter_;
     Order order_ = Order::Newest;
     std::map<std::string, Tile> tiles_;
+    std::map<std::string, Tile> shots_;          // the pictures of the open step
+    std::atomic<int> shots_load_{0};
     Texture whole_;                              // the picture of an entry without a 3D model
     PanView whole_pan_;
 
     Texture source_;                             // the texture window
     bool window_open_ = false, source_ready_ = false;
     MapFile source_file_;
-    std::string source_set_;
+    std::string source_set_, source_title_;
     int channel_ = 0;
     PanView source_pan_;
     std::atomic<int> source_load_{0};

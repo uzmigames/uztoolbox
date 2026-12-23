@@ -4,7 +4,7 @@
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]]                   no window: one picture
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process] [--step ID]    no window: one picture
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
@@ -39,7 +39,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -89,6 +89,19 @@ int screenshot(App& app, const Arguments& a) {
         throw std::runtime_error("--size is WIDTHxHEIGHT");
     app.open(a.get("model"));
     settle(app);
+    if (a.has("tab")) app.show_tab(choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}}));
+    if (a.has("step")) {
+        const auto& steps = app.shown().steps;
+        const auto at = std::find_if(steps.begin(), steps.end(), [&](const Step& s) { return s.id == a.get("step"); });
+        if (at == steps.end()) throw std::runtime_error("no step called " + a.get("step"));
+        app.show_step(static_cast<int>(at - steps.begin()));
+    }
+    if (a.has("lod")) {
+        const int level = std::stoi(a.get("lod"));
+        app.show_level(level);
+        settle(app);
+        if (app.level() != level) throw std::runtime_error(app.status().empty() ? "this model has no LOD" + a.get("lod") : app.status());
+    }
     auto& view = app.view();
     const auto* model = app.renderer().model();
     if (!model && !a.has("ui")) throw std::runtime_error(app.status().empty() ? "this entry has no 3D model" : app.status());
@@ -152,8 +165,14 @@ int check_all(App& app) {
             const auto start = ticks();
             app.open(m.piece.empty() ? e.id : e.id + '/' + m.piece);
             settle(app);
-            const bool ok = app.status().empty();
+            bool ok = app.status().empty();
             if (ok && app.renderer().model()) app.renderer().draw(app.view(), 1280, 960);
+            for (int level = 1; ok && level <= static_cast<int>(m.lods.size()); ++level) {
+                app.show_level(level);
+                settle(app);
+                app.renderer().draw(app.view(), 1280, 960);
+                ok = app.level() == level && app.status().empty();
+            }
             bad += !ok;
             std::printf("%s %s%s%s %s %.0f ms%s%s\n", ok ? "ok  " : "FAIL", e.name.c_str(), m.piece.empty() ? "" : "/", m.piece.c_str(), m.glb.empty() ? "picture" : "model", milliseconds(start),
                         ok ? "" : " ", app.status().c_str());

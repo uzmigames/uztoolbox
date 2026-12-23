@@ -128,14 +128,16 @@ void FolderWatch::listen() {
 }
 
 bool FolderWatch::matters(const std::wstring& file) {
-    std::wstring name = file.substr(file.find_last_of(L"\\/") + 1);
-    std::transform(name.begin(), name.end(), name.begin(), std::towlower);
+    std::wstring path = file;
+    std::transform(path.begin(), path.end(), path.begin(), [](wchar_t c) { return c == L'/' ? L'\\' : static_cast<wchar_t>(std::towlower(c)); });
+    const std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
     const auto ends = [&](const wchar_t* tail) { return name.ends_with(tail); };
     if (ends(L".blend") || ends(L".glb")) return true;
+    if ((ends(L".png") || ends(L".jpg")) && (path.find(L"\\concept\\") != path.npos || path.find(L"\\review\\") != path.npos)) return true;   // what a step shows
     if (ends(L".png"))
         return name == L"preview.png" || ends(L"_basecolor.png") || ends(L"_normal.png") || ends(L"_orm.png") || ends(L"_ao.png") ||
                ends(L"_emissive.png") || ends(L"_opacity.png");
-    return name == L"production.json" || name == L"occurrences.jsonl" || name == L"report.json" || name == L"bake-report.json";
+    return name == L"production.json" || name == L"occurrences.jsonl" || name == L"final-manifest.json" || name == L"report.json" || name == L"bake-report.json";
 }
 
 bool FolderWatch::changed() {

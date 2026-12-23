@@ -55,6 +55,8 @@ App::App(std::filesystem::path root, HWND window, float scale)
 App::~App() {
     ++load_;
     ++source_load_;
+    ++level_load_;
+    ++shots_load_;
     loads_.reset();
     pictures_.reset();
     ImGui_ImplDX11_Shutdown();
@@ -98,15 +100,16 @@ void App::read_index() {
         wake();
         return;
     }
-    for (auto it = tiles_.begin(); it != tiles_.end();)   // a picture that was replaced is read again
-        it = !it->second.loading && stamp(it->first) != it->second.time ? tiles_.erase(it) : std::next(it);
+    for (auto* pictures : {&tiles_, &shots_})
+        for (auto it = pictures->begin(); it != pictures->end();)   // a picture that was replaced is read again
+            it = !it->second.loading && stamp(it->first) != it->second.time ? pictures->erase(it) : std::next(it);
     if (entry_id_.empty()) return;
     const auto now = find(library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
     if (!now.model) return;
     const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
     const bool picture = now.model->glb.empty();
     if (file != shown_file_ || (picture && now.model->time != shown_time_)) show(*now.entry, *now.model, true);
-    else shown_ = *now.model;
+    else follow(*now.entry, *now.model);
     wake();
 }
 
@@ -127,10 +130,32 @@ void App::open(const std::string& wanted) {
     else if (!wanted.empty()) throw std::runtime_error("no model called " + wanted + " in the list");
 }
 
-void App::show(const Entry& entry, const Listed& model, bool keep) {
+void App::follow(const Entry& entry, const Listed& model) {
+    const bool same = entry_id_ == entry.id && piece_ == model.piece, painted = shown_.painted, on_current = step_ == current_step(shown_);
+    const std::string looking_at = same && step_ >= 0 ? shown_.steps[step_].id : "";
     entry_id_ = entry.id;
     piece_ = model.piece;
     shown_ = model;
+    if (!same) tab_ = model.painted || model.steps.empty() ? Tab::Model : Tab::Process;
+    else if (model.painted && !painted) tab_ = Tab::Model;   // from the paint on, the model says more than its steps
+    int step = current_step(shown_);
+    if (same && !on_current)   // an older step the owner went back to stays
+        for (int i = 0; i < static_cast<int>(shown_.steps.size()); ++i) if (shown_.steps[i].id == looking_at) step = i;
+    if (!same || step < 0 || shown_.steps[step].id != looking_at) show_step(step);
+    step_ = step;
+}
+
+void App::show_step(int step) {
+    step_ = std::min(step, static_cast<int>(shown_.steps.size()) - 1);
+    ++shots_load_;
+    shots_.clear();
+    wake();
+}
+
+void App::show(const Entry& entry, const Listed& model, bool keep) {
+    follow(entry, model);
+    ++level_load_;
+    level_ = 0;
     shown_name_ = entry.name;
     shown_family_ = entry.family;
     several_ = entry.models.size() > 1;
@@ -140,7 +165,8 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     status_ = shown_file_.empty() ? "The first preview of this model is being prepared." : keep ? "" : "loading...";
     if (window_) SetWindowTextW(window_, (wide(entry.name).wstring() + L" - Catalogue").c_str());
     wake();
-    if (shown_file_.empty()) {
+    if (model.glb.empty() && !model.steps.empty()) status_.clear();   // its steps are shown, not one picture
+    if (shown_file_.empty() || (model.glb.empty() && !model.steps.empty())) {
         renderer_.close();
         whole_ = {};
         model_changed_ = true;
@@ -217,6 +243,47 @@ void App::apply(Model&& model, bool painted, bool keep) {
     wake();
 }
 
+void App::show_level(int level) {
+    if (!renderer_.model() || level == level_ || level < 0 || level > static_cast<int>(shown_.lods.size())) return;
+    level_ = level;
+    const int request = ++level_load_;
+    wake();
+    if (level == 0) {
+        renderer_.show_whole();
+        model_changed_ = true;
+        status_.clear();
+        return;
+    }
+    const auto failed = [this, request](const std::string& why) {
+        if (level_load_ != request) return;
+        renderer_.show_whole();
+        model_changed_ = true;
+        level_ = 0;
+        status_ = "This level of detail could not be opened. " + why;
+    };
+    loads_->post([this, request, failed, file = root_ / wide(shown_.lods[level - 1])]() -> Worker::Apply {
+        const auto stop = [this, request] { return level_load_ != request; };
+        if (stop()) return {};
+        try {
+            auto loaded = std::make_shared<Model>(load_glb(file, stop, false));
+            const auto points = loaded->points();
+            return [this, request, failed, loaded, points] {
+                if (level_load_ != request) return;
+                try {
+                    renderer_.show_level(std::move(*loaded));
+                    level_points_ = points;
+                    model_changed_ = true;
+                    status_.clear();
+                } catch (const std::exception& e) {
+                    failed(e.what());
+                }
+            };
+        } catch (const std::exception& e) {
+            return [failed, why = std::string(e.what())] { failed(why); };
+        }
+    });
+}
+
 void App::show_side(Side side) {
     if (const auto* m = renderer_.model()) {   // what the clip shows, not the rest pose: folded wings fill the view too
         Box box = m->box;
@@ -237,33 +304,42 @@ void App::open_texture(const std::string& kind, int channel) {
     for (const auto& set : shown_.textures)
         for (const auto& map : set.maps) {
             if (map.kind != kind) continue;
-            source_file_ = map;
-            source_set_ = set.name;
-            channel_ = channel;
-            source_pan_ = {};
-            source_ = {};
-            source_ready_ = false;
-            window_open_ = true;
-            const int request = ++source_load_;
-            loads_->post([this, request, file = root_ / wide(map.path), normal = kind == "normal"]() -> Worker::Apply {
-                if (source_load_ != request) return {};
-                std::shared_ptr<Picture> read;
-                try {
-                    read = std::make_shared<Picture>(read_picture(file));
-                } catch (const std::exception&) {}   // the preview copy stays in the window
-                return [this, request, read] {
-                    if (source_load_ != request || !window_open_ || !read) return;
-                    source_ = renderer_.upload(*read, Texel::Data, true);
-                    source_ready_ = true;
-                };
-            });
-            wake();
+            open_source(map, set.name, map_title(kind), channel);
             return;
         }
 }
 
+void App::open_shot(const Shot& shot) {
+    open_source({"", shot.path, std::to_string(shot.width) + " \xc3\x97 " + std::to_string(shot.height)}, "", shot.name, 0);
+}
+
+void App::open_source(const MapFile& map, const std::string& set, const std::string& title, int channel) {
+    source_file_ = map;
+    source_set_ = set;
+    source_title_ = title;
+    channel_ = channel;
+    source_pan_ = {};
+    source_ = {};
+    source_ready_ = false;
+    window_open_ = true;
+    const int request = ++source_load_;
+    loads_->post([this, request, file = root_ / wide(map.path)]() -> Worker::Apply {
+        if (source_load_ != request) return {};
+        std::shared_ptr<Picture> read;
+        try {
+            read = std::make_shared<Picture>(read_picture(file));
+        } catch (const std::exception&) {}   // the smaller copy stays in the window
+        return [this, request, read] {
+            if (source_load_ != request || !window_open_ || !read) return;
+            source_ = renderer_.upload(*read, Texel::Data, true);
+            source_ready_ = true;
+        };
+    });
+    wake();
+}
+
 bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
-bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_; }
+bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process(); }
 
 // ---- work beside the drawing
 
@@ -345,13 +421,14 @@ void App::run_helpers() {
     }
     if (!builder_.running() && now >= build_after_) {
         build_after_ = 0;
-        const Entry* entry = nullptr;   // the open model first, then whatever has no preview at all
+        const bool reading = (lister_.running() && listing_) || (refresh_at_ && now >= refresh_at_);   // the list still says what was just built
+        const Entry* entry = nullptr;   // the open model first, then whatever has no preview at all, then the outdated ones
         const Listed* model = nullptr;
         for (const auto& e : library_.entries)
             for (const auto& m : e.models) {
-                if (!m.stale || failed_.contains(m.key)) continue;
+                if (reading || !m.stale || failed_.contains(m.key)) continue;
                 const bool open = e.id == entry_id_ && m.piece == piece_;
-                if (open || (m.glb.empty() && !model)) { entry = &e; model = &m; }
+                if (open || !model || (m.glb.empty() && !model->glb.empty())) { entry = &e; model = &m; }
                 if (open) goto chosen;
             }
     chosen:
@@ -367,6 +444,18 @@ void App::run_helpers() {
 // ---- drawing
 
 void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds) {
+    const auto now = std::chrono::steady_clock::now();
+    const std::chrono::duration<float> counted = now - pace_from_;
+    if (now - frame_at_ > std::chrono::milliseconds(250)) {   // it stood still: a new count
+        pace_from_ = now;
+        pace_frames_ = 0;
+        pace_ = 0;
+    } else if (++pace_frames_; counted.count() >= .5f) {
+        pace_ = pace_frames_ / counted.count();
+        pace_from_ = now;
+        pace_frames_ = 0;
+    }
+    frame_at_ = now;
     if (animating()) {
         const float length = renderer_.model()->clips[view_.clip].duration;
         view_.time = length > 0 ? std::fmod(view_.time + seconds * speed, length) : 0;
@@ -594,7 +683,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             if (now >= hidden_seconds / 3 * (phase + 1)) {
                 static const char* names[] = {"playing", "idle", "minimised"};
                 phases.push_back({{"phase", names[phase]}, {"seconds", now - phase_start}, {"frames", shell.frames - phase_frames},
-                                  {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}});
+                                  {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}, {"card_ms_per_picture", app.renderer().frame_ms()}});
                 if (++phase == 1) app.playing = false;
                 if (phase == 2) { app.playing = true; unseen = true; }
                 if (phase == 3) break;

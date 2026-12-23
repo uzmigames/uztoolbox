@@ -10,6 +10,18 @@ namespace catalog {
 struct MapFile { std::string kind, path, size; };   // paths are relative to the project folder
 struct TextureSet { std::string name; std::vector<MapFile> maps; };
 
+struct Shot { std::string name, path; int width = 0, height = 0; };   // a picture worth seeing of a step
+
+struct Step {   // of a creature that is being made, from its concept to its delivery
+    std::string id, name, why;
+    std::string state;       // done, working, review, redo, late, stopped, next, waiting
+    int attempt = 0;
+    double start = 0, end = 0;   // 0: not known
+    bool live = false;       // the pictures are work the runner does not have yet
+    std::vector<Shot> pictures;
+    bool done() const { return state == "done"; }
+};
+
 struct Listed {   // one model
     std::string piece, name, label, glb, picture, key;
     std::string variant;     // another look of its piece, on the same mesh and clips ("<piece>@<variant>"); empty: the original
@@ -19,6 +31,8 @@ struct Listed {   // one model
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     bool reduced = false;    // the preview has fewer triangles than the model
     std::vector<TextureSet> textures;
+    std::vector<Step> steps;             // empty: scenery, and lists written before the steps were in them
+    std::vector<std::string> lods;       // GLB files of LOD1, LOD2...: this mesh with fewer triangles
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model
@@ -42,6 +56,12 @@ std::vector<const Entry*> arrange(const Library& library, const std::string& fil
 struct Found { const Entry* entry = nullptr; const Listed* model = nullptr; };
 Found find(const Library& library, const std::string& wanted);
 bool same_mesh(const std::string& piece, const std::string& other);   // a piece and its variants
+
+int current_step(const Listed& model);      // the first one that is not done, else the last; -1 without steps
+struct Progress { int done = 0, total = 0; const Step* now = nullptr; };   // of every piece together; now: null when all is done
+Progress progress(const Entry& entry);
+const char* state_title(const std::string& state);
+std::string lasted(double seconds);         // 2 h 38 min
 
 std::string thousands(std::int64_t n);      // 120,000
 std::string shortened(std::int64_t n);      // 120k

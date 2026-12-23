@@ -209,7 +209,8 @@ See [jobs and MCP](docs/jobs-and-mcp.md).
 
 ## UzCatalog
 
-UzCatalog is a native Direct3D 11 viewer for the finished models of an Assets3D checkout: a model list, studio light and
+UzCatalog is a native Direct3D 11 viewer for the models of an Assets3D checkout, finished or being made: a model list, the
+steps of a production with their pictures, studio light, levels of detail and
 animation playback. It reads the index written by `Pipeline/panel/portal.py` of that repository, so it is of no use alone.
 
 ```powershell

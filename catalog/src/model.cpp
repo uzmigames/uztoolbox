@@ -11,7 +11,9 @@
 #include <fstream>
 #include <future>
 #include <memory>
+#include <set>
 #include <stdexcept>
+#include <tuple>
 #include <unordered_map>
 
 using namespace DirectX;
@@ -44,6 +46,35 @@ std::vector<float> floats(const cgltf_accessor* a) {
     return out;
 }
 
+// Tangents for a mesh that brings none, the way the bake made them (MikkTSpace): the direction of U of every face, laid on
+// the plane of the vertex normal and weighted by the angle of the corner.
+void make_tangents(Vertex* v, std::size_t count, const std::uint32_t* index, std::size_t corners) {
+    std::vector<XMFLOAT3> sums[2]{std::vector<XMFLOAT3>(count, XMFLOAT3{0, 0, 0}), std::vector<XMFLOAT3>(count, XMFLOAT3{0, 0, 0})};   // of plain and of mirrored faces
+    for (std::size_t i = 0; i < corners; i += 3) {
+        const Vertex* c[3] = {&v[index[i]], &v[index[i + 1]], &v[index[i + 2]]};
+        const auto at = [&](int k) { return XMLoadFloat3(&c[k % 3]->position); };
+        const float u1 = c[1]->uv.x - c[0]->uv.x, u2 = c[2]->uv.x - c[0]->uv.x, w1 = c[0]->uv.y - c[1]->uv.y, w2 = c[0]->uv.y - c[2]->uv.y;   // V upwards
+        const float area = u1 * w2 - u2 * w1;
+        if (area == 0) continue;
+        const XMVECTOR along = ((at(1) - at(0)) * w2 - (at(2) - at(0)) * w1) * (area < 0 ? -1.f : 1.f);
+        for (int k = 0; k < 3; ++k) {
+            const XMVECTOR n = XMLoadFloat3(&c[k]->normal);
+            const auto flat = [&](XMVECTOR d) { return XMVector3Normalize(d - n * XMVector3Dot(n, d)); };
+            const float angle = XMVectorGetX(XMVector3AngleBetweenNormals(flat(at(k + 1) - at(k)), flat(at(k + 2) - at(k))));
+            auto& sum = sums[area < 0][index[i + k]];
+            XMStoreFloat3(&sum, XMLoadFloat3(&sum) + flat(along) * angle);
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto length = [&](int side) { return XMVectorGetX(XMVector3LengthSq(XMLoadFloat3(&sums[side][i]))); };
+        const int side = length(1) > length(0);
+        if (!(length(side) > 0)) continue;   // no UV here: the default stays
+        XMFLOAT3 t;
+        XMStoreFloat3(&t, XMVector3Normalize(XMLoadFloat3(&sums[side][i])));
+        v[i].tangent = {t.x, t.y, t.z, side ? -1.f : 1.f};
+    }
+}
+
 void read_primitive(const cgltf_primitive& p, Model& model) {
     const auto* position = attribute(p, cgltf_attribute_type_position);
     if (!position) fail("a mesh without positions");
@@ -61,8 +92,9 @@ void read_primitive(const cgltf_primitive& p, Model& model) {
     };
     each(cgltf_attribute_type_position, 3, [](Vertex& o, const float* f) { o.position = {f[0], f[1], f[2]}; });
     const bool normals = each(cgltf_attribute_type_normal, 3, [](Vertex& o, const float* f) { o.normal = {f[0], f[1], f[2]}; });
-    each(cgltf_attribute_type_texcoord, 2, [](Vertex& o, const float* f) { o.uv = {f[0], f[1]}; });
-    if (!each(cgltf_attribute_type_tangent, 4, [](Vertex& o, const float* f) { o.tangent = {f[0], f[1], f[2], f[3]}; }))
+    const bool layout = each(cgltf_attribute_type_texcoord, 2, [](Vertex& o, const float* f) { o.uv = {f[0], f[1]}; });
+    const bool tangents = each(cgltf_attribute_type_tangent, 4, [](Vertex& o, const float* f) { o.tangent = {f[0], f[1], f[2], f[3]}; });
+    if (!tangents)
         for (std::size_t i = 0; i < count; ++i) v[i].tangent = {1, 0, 0, 1};
     const bool skinned = each(cgltf_attribute_type_weights, 4, [](Vertex& o, const float* f) {
         const float sum = f[0] + f[1] + f[2] + f[3];
@@ -92,6 +124,7 @@ void read_primitive(const cgltf_primitive& p, Model& model) {
             XMStoreFloat3(&n, XMVector3Normalize(XMVector3Cross(XMLoadFloat3(&v[t[1]].position) - a, XMLoadFloat3(&v[t[2]].position) - a)));
             for (int k = 0; k < 3; ++k) v[t[k]].normal = n;
         }
+    if (layout && !tangents) make_tangents(v, count, &model.indices[draw.first_index], draw.index_count);
     model.draws.push_back(draw);
 }
 
@@ -223,6 +256,12 @@ void sample(const std::vector<float>& keys, const Channel& c, float time, float*
 
 }  // namespace
 
+std::size_t Mesh::points() const {
+    std::set<std::tuple<float, float, float>> places;
+    for (const auto& v : vertices) places.emplace(v.position.x, v.position.y, v.position.z);
+    return places.size();
+}
+
 int Model::bones() const {
     std::size_t n = 0;
     for (const auto& s : skins) n += s.joints.size();
@@ -297,7 +336,24 @@ Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX tur
     return box;
 }
 
-Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop) {
+Mesh fit_level(Model&& level, const Model& model) {
+    const auto bone = [&](int node) {
+        const auto& name = level.nodes[node].name;
+        const auto at = std::find_if(model.nodes.begin(), model.nodes.end(), [&](const Node& n) { return n.name == name; });
+        if (at == model.nodes.end()) fail("the bone " + name + " of this level is not in the model");
+        return static_cast<int>(at - model.nodes.begin());
+    };
+    for (auto& skin : level.skins) for (auto& joint : skin.joints) joint = bone(joint);
+    for (auto& d : level.draws) {
+        if (d.skin < 0) d.node = bone(d.node);
+        const auto& name = level.materials[d.material].name;   // the preview calls it preview_<set>
+        const auto at = std::find_if(model.materials.begin(), model.materials.end(), [&](const Material& m) { return !name.empty() && m.name.find(name) != std::string::npos; });
+        d.material = at == model.materials.end() ? 0 : static_cast<int>(at - model.materials.begin());
+    }
+    return std::move(level);
+}
+
+Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop, bool with_pictures) {
     const auto stopped = [&] { return stop && stop(); };
     const auto bytes = read_file(file);
     cgltf_options options{};
@@ -315,7 +371,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)
         for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow})
-            if (at >= 0) used[at] = 1;
+            if (at >= 0 && with_pictures) used[at] = 1;
     std::vector<std::future<Picture>> pictures(data->images_count);   // decoding is most of the time: one thread each
     for (cgltf_size i = 0; i < data->images_count; ++i) {
         const auto* view = data->images[i].buffer_view;

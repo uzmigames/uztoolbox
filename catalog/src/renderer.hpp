@@ -6,6 +6,8 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 
+#include <optional>
+
 namespace catalog {
 
 template <class T> using Com = Microsoft::WRL::ComPtr<T>;
@@ -58,6 +60,9 @@ public:
     void open(Model&& model, bool painted);   // releases the model on the card first
     void close();
     const Model* model() const { return loaded_ ? &model_ : nullptr; }
+    void show_level(Model&& level);   // a level of detail in place of the open model's mesh: its bones, clips, maps and framing stay
+    void show_whole();                // the model's own mesh again
+    double frame_ms();                // what the card needed for the last measured picture; 0: not known yet
     unsigned maps() const { return available_; }        // which maps the model has
     const Texture* map_picture(const std::string& kind, const std::string& set, DirectX::XMFLOAT4& mask) const;
 
@@ -73,6 +78,7 @@ private:
     struct Target { Com<ID3D11Texture2D> texture; Com<ID3D11RenderTargetView> rtv; Com<ID3D11ShaderResourceView> srv; };
     Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
     void resize(int width, int height);
+    void upload_mesh();
     void draw_model(unsigned pass, const View& view);
     void draw_shadows(const View& view);
     void draw_uv(const View& view, int width, int height);
@@ -103,6 +109,10 @@ private:
     UINT uv_edge_count_ = 0;
 
     Model model_;
+    std::optional<Mesh> whole_mesh_;   // the model's own mesh while a level of detail is on the card
+    Com<ID3D11Query> clock_, clock_start_, clock_end_;
+    bool timing_ = false, first_time_ = true;   // the first picture of a mesh also brings it to the card: not counted
+    double frame_ms_ = 0;
     bool loaded_ = false, painted_ = true;
     unsigned available_ = 0;
     std::vector<Texture> maps_;

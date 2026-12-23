@@ -59,25 +59,32 @@ struct Clip { std::string name; float duration = 0; std::vector<Channel> channel
 
 struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };
 
-struct Model {
+struct Mesh {   // what differs between the levels of detail of one model
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<Draw> draws;
+    std::vector<Skin> skins;
+    std::uint32_t palette_size = 0;
+    std::size_t triangles() const { return indices.size() / 3; }
+    std::size_t points() const;   // vertices as the artist counts them: the card needs more, split at seams and hard edges
+};
+
+struct Model : Mesh {
     std::vector<Material> materials;
     std::vector<MapImage> images;
     std::vector<Node> nodes;    // parents before children
-    std::vector<Skin> skins;
     std::vector<Clip> clips;    // ordered by name
     std::vector<float> keys;
-    std::uint32_t palette_size = 0;
     Box box;                    // at rest
-    std::size_t triangles() const { return indices.size() / 3; }
     int bones() const;          // joints of every skin
     int start_clip() const;     // the first idle, else the first clip; -1 without clips
 };
 
 // Throws std::runtime_error with a plain message. stop() is polled between steps; a stopped load returns an empty model.
-Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {});
+// pictures false: the maps are left out (a level of detail wears those of its model).
+Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {}, bool pictures = true);
+// The mesh of a level of detail bound to the bones and materials of its model, by their names. Throws when a bone is missing.
+Mesh fit_level(Model&& level, const Model& model);
 
 // World matrices of the nodes at a clip's time (clip -1: at rest), then the skinning palette as rows of 3x4 matrices.
 void pose_nodes(const Model& model, int clip, float time, std::vector<DirectX::XMFLOAT4X4>& world);

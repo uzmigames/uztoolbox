@@ -28,14 +28,24 @@ IWICImagingFactory* factory() {   // free-threaded; every calling thread joins t
     return shared.Get();
 }
 
-Picture decode(IWICBitmapDecoder* decoder, int side) {
+Picture decode(IWICBitmapDecoder* decoder, int side, Cut cut) {
     ComPtr<IWICBitmapFrameDecode> frame;
     check(decoder->GetFrame(0, &frame), "no image in the file");
     ComPtr<IWICBitmapSource> source = frame;
     UINT width = 0, height = 0;
     check(source->GetSize(&width, &height), "no size");
     if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Picture: size out of range");
-    if (side > 0) {
+    if (side > 0 && cut == Cut::Whole) {
+        const UINT longest = std::max(width, height);
+        if (longest > static_cast<UINT>(side)) {
+            width = std::max(1u, width * side / longest);
+            height = std::max(1u, height * side / longest);
+            ComPtr<IWICBitmapScaler> scale;
+            check(factory()->CreateBitmapScaler(&scale), "no scaler");
+            check(scale->Initialize(source.Get(), width, height, WICBitmapInterpolationModeFant), "cannot resize");
+            source = scale;
+        }
+    } else if (side > 0) {
         const UINT edge = std::min(width, height);
         const WICRect centre{static_cast<INT>((width - edge) / 2), static_cast<INT>((height - edge) / 2), static_cast<INT>(edge), static_cast<INT>(edge)};
         ComPtr<IWICBitmapClipper> crop;
@@ -57,10 +67,10 @@ Picture decode(IWICBitmapDecoder* decoder, int side) {
 
 }  // namespace
 
-Picture read_picture(const std::filesystem::path& file, int side) {
+Picture read_picture(const std::filesystem::path& file, int side, Cut cut) {
     ComPtr<IWICBitmapDecoder> decoder;
     check(factory()->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder), "cannot open the file");
-    return decode(decoder.Get(), side);
+    return decode(decoder.Get(), side, cut);
 }
 
 Picture read_picture(const std::uint8_t* bytes, std::size_t size) {
@@ -69,7 +79,7 @@ Picture read_picture(const std::uint8_t* bytes, std::size_t size) {
     check(stream->InitializeFromMemory(const_cast<BYTE*>(bytes), static_cast<DWORD>(size)), "no stream");
     ComPtr<IWICBitmapDecoder> decoder;
     check(factory()->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder), "not a PNG or JPEG");
-    return decode(decoder.Get(), 0);
+    return decode(decoder.Get(), 0, Cut::Whole);
 }
 
 void write_png(const std::filesystem::path& file, const Picture& picture) {

@@ -53,6 +53,13 @@ Listed read_model(const json& j) {
             }
             m.textures.push_back(std::move(set));
         }
+    if (const auto steps = j.find("process"); steps != j.end())
+        for (const auto& s : *steps) {
+            Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}};
+            for (const auto& p : s.at("pictures")) step.pictures.push_back({text(p, "name"), text(p, "path"), static_cast<int>(number(p, "width")), static_cast<int>(number(p, "height"))});
+            m.steps.push_back(std::move(step));
+        }
+    m.lods = j.value("lods", std::vector<std::string>{});
     return m;
 }
 
@@ -113,6 +120,36 @@ Found find(const Library& library, const std::string& wanted) {
 
 bool same_mesh(const std::string& piece, const std::string& other) {
     return piece.substr(0, piece.find('@')) == other.substr(0, other.find('@'));
+}
+
+int current_step(const Listed& model) {
+    const auto at = std::find_if(model.steps.begin(), model.steps.end(), [](const Step& s) { return !s.done(); });
+    return static_cast<int>(at == model.steps.end() ? model.steps.size() : at - model.steps.begin() + 1) - 1;
+}
+
+Progress progress(const Entry& entry) {
+    Progress p;
+    for (const auto& m : entry.models) {
+        if (!m.variant.empty()) continue;   // it shares the steps of its piece
+        for (const auto& s : m.steps) {
+            ++p.total;
+            p.done += s.done();
+            if (!s.done() && !p.now) p.now = &s;
+        }
+    }
+    return p;
+}
+
+const char* state_title(const std::string& state) {
+    return state == "done" ? "done" : state == "working" ? "in progress" : state == "review" ? "in review" : state == "redo" ? "being redone"
+         : state == "late" ? "over its time" : state == "stopped" ? "stopped" : state == "next" ? "next" : "waiting";
+}
+
+std::string lasted(double seconds) {
+    const auto minutes = static_cast<std::int64_t>(seconds / 60);
+    if (minutes < 1) return "under 1 min";
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    return std::to_string(minutes / 60) + " h" + (minutes % 60 ? " " + std::to_string(minutes % 60) + " min" : "");
 }
 
 std::string thousands(std::int64_t n) {

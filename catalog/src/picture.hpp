@@ -11,9 +11,11 @@ struct Picture {
     std::vector<std::uint8_t> rgba;   // top row first, tightly packed
 };
 
-// 8-bit RGBA of any PNG or JPEG; 16-bit greys are scaled, never clipped. side > 0: the centre square, reduced to that
-// size (list pictures). Throws std::runtime_error with a plain message.
-Picture read_picture(const std::filesystem::path& file, int side = 0);
+enum class Cut { Square, Whole };   // the centre square, or all of the picture
+
+// 8-bit RGBA of any PNG or JPEG; 16-bit greys are scaled, never clipped. side > 0: reduced to that size, the longer edge of
+// a whole picture (never enlarged). Throws std::runtime_error with a plain message.
+Picture read_picture(const std::filesystem::path& file, int side = 0, Cut cut = Cut::Square);
 Picture read_picture(const std::uint8_t* bytes, std::size_t size);
 void write_png(const std::filesystem::path& file, const Picture& picture);
 

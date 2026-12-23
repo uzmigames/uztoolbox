@@ -28,7 +28,9 @@ void write(const fs::path& file, const std::string& text) {
 
 // A block 1 x 2 x 1 m standing on the floor: its lower corners follow the bone "root", its upper ones "tip" (1 m up).
 // Clips: "Attack" turns tip by 90 degrees in 2 s, "idle" moves tip 1 m along X in 1 s (absent without clips).
-void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool clips = true) {
+// A level of detail has fewer sides, its bones in the other order and other names for its material; "lost" names a bone wrong.
+enum class Made { Whole, Level, Lost };
+void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool clips = true, Made made = Made::Whole) {
     std::string bytes;
     json views = json::array(), accessors = json::array();
     const auto add = [&](const void* data, std::size_t size) {
@@ -45,7 +47,8 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
     std::vector<float> position, normal, uv, weight;
     std::vector<std::uint8_t> joint;
     std::vector<std::uint16_t> index;
-    for (int axis = 0; axis < 3; ++axis)
+    const bool level = made != Made::Whole;
+    for (int axis = level; axis < 3; ++axis)   // a level: without the sides that face X
         for (const float side : {-1.f, 1.f}) {
             const auto first = static_cast<std::uint16_t>(position.size() / 3);
             for (int corner = 0; corner < 4; ++corner) {
@@ -55,15 +58,17 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
                 position.insert(position.end(), {p[0] / 2, p[1] + 1, p[2] / 2});
                 for (int k = 0; k < 3; ++k) normal.push_back(k == axis ? side : 0.f);
                 uv.insert(uv.end(), {(a + 1) / 2, (b + 1) / 2});
-                joint.insert(joint.end(), {static_cast<std::uint8_t>(p[1] > 0), 0, 0, 0});
+                joint.insert(joint.end(), {static_cast<std::uint8_t>((p[1] > 0) != level), 0, 0, 0});
                 weight.insert(weight.end(), {1, 0, 0, 0});
             }
             for (const int k : side > 0 ? std::array{0, 1, 2, 2, 1, 3} : std::array{0, 2, 1, 1, 2, 3}) index.push_back(static_cast<std::uint16_t>(first + k));
         }
-    json attributes{{"POSITION", accessor(position, 5126, "VEC3", 24, {{"min", {-.5, 0, -.5}}, {"max", {.5, 2, .5}}})}, {"NORMAL", accessor(normal, 5126, "VEC3", 24)},
-                    {"TEXCOORD_0", accessor(uv, 5126, "VEC2", 24)}, {"JOINTS_0", accessor(joint, 5121, "VEC4", 24)}, {"WEIGHTS_0", accessor(weight, 5126, "VEC4", 24)}};
+    const auto points = position.size() / 3;
+    json attributes{{"POSITION", accessor(position, 5126, "VEC3", points, {{"min", {-.5, 0, -.5}}, {"max", {.5, 2, .5}}})}, {"NORMAL", accessor(normal, 5126, "VEC3", points)},
+                    {"TEXCOORD_0", accessor(uv, 5126, "VEC2", points)}, {"JOINTS_0", accessor(joint, 5121, "VEC4", points)}, {"WEIGHTS_0", accessor(weight, 5126, "VEC4", points)}};
     const auto indices = accessor(index, 5123, "SCALAR", index.size());
-    const std::vector<float> bind{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1};
+    std::vector<float> bind{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1};
+    if (level) std::swap(bind[13], bind[29]);
     const auto inverse = accessor(bind, 5126, "MAT4", 2);
     Picture flat{8, 8, {}};
     for (int i = 0; i < 64; ++i) flat.rgba.insert(flat.rgba.end(), {paint[0], paint[1], paint[2], 255});
@@ -78,6 +83,11 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
              {"meshes", {{{"primitives", {{{"attributes", attributes}, {"indices", indices}, {"material", 0}}}}}}},
              {"materials", {{{"name", "preview_Body"}, {"pbrMetallicRoughness", {{"baseColorTexture", {{"index", 0}}}, {"metallicFactor", 0}, {"roughnessFactor", .8}}}}}},
              {"textures", {{{"source", 0}}}}, {"images", {{{"bufferView", image}, {"mimeType", "image/png"}}}}};
+    if (level) {
+        doc["skins"][0]["joints"] = {2, 1};
+        doc["materials"][0]["name"] = "Body";
+        if (made == Made::Lost) doc["nodes"][2]["name"] = "tail";
+    }
     if (clips) {
         const auto clip = [&](const char* name, const char* path, float end, const std::vector<float>& values) {
             const std::vector<float> times{0, end};
@@ -111,6 +121,7 @@ json listed(const std::string& piece, const std::string& glb, int triangles, int
 json entry(const std::string& id, const std::string& name, double time, const std::vector<json>& models, bool scenery = false) {
     return {{"id", id}, {"name", name}, {"family", scenery ? "Environments" : "Demons"}, {"section", scenery ? "scenery" : "creatures"}, {"time", time}, {"models", models}};
 }
+std::string glb_of(const char* name) { return std::string("Pipeline/panel/cache/glb/") + name + ".glb"; }
 std::string index_of(const std::vector<json>& entries) { return json{{"format", "uz.catalog/1"}, {"entries", entries}, {"problems", json::array()}}.dump(); }
 
 void test_list(const fs::path& work) {
@@ -152,6 +163,33 @@ void test_list(const fs::path& work) {
     CHECK(throws([&] { read_library(work / "list/none.json"); }));
 }
 
+json step(const char* id, const char* state, const std::vector<std::string>& pictures = {}, double start = 0, double end = 0) {
+    json shots = json::array();
+    for (const auto& p : pictures) shots.push_back({{"name", fs::path(p).stem().string()}, {"path", p}, {"width", 40}, {"height", 20}});
+    return {{"id", id}, {"name", std::string("The ") + id}, {"state", state}, {"attempt", 1}, {"start", start}, {"end", end}, {"why", state == std::string("redo") ? "a hole" : ""}, {"live", false}, {"pictures", shots}};
+}
+
+void test_steps(const fs::path& work) {
+    auto body = listed("00-Body", "a.glb", 900, 0), green = listed("00-Body@Abyss", "g.glb", 900, 0), sword = listed("01-Sword", "", 0, 0);
+    body["process"] = green["process"] = {step("concept", "done", {"front.png", "back.png"}, 100, 9100), step("source", "redo", {}, 9200), step("paint", "waiting")};
+    green["variant"] = "Abyss";
+    sword["process"] = {step("concept", "done"), step("source", "next")};
+    body["lods"] = {"one.glb", "two.glb"};
+    write(work / "list/steps.json", index_of({entry("Creatures/Demons/Beast", "Beast", 10, {body, green, sword}), entry("Creatures/Demons/Old", "Old", 5, {listed("00-Body", "o.glb", 9, 0)})}));
+    const auto list = read_library(work / "list/steps.json");
+    const auto& m = list.entries[0].models[0];
+    CHECK(m.steps.size() == 3 && m.lods.size() == 2 && m.lods[1] == "two.glb");
+    CHECK(m.steps[0].done() && m.steps[0].pictures.size() == 2 && m.steps[0].pictures[1].name == "back" && m.steps[0].pictures[1].width == 40 && about(static_cast<float>(m.steps[0].end), 9100));
+    CHECK(current_step(m) == 1 && m.steps[1].why == "a hole");
+    const auto all = progress(list.entries[0]);   // the variant shares the steps of its piece: they count once
+    CHECK(all.done == 2 && all.total == 5 && all.now && all.now->id == "source");
+    CHECK(progress(list.entries[1]).total == 0 && !progress(list.entries[1]).now && current_step(list.entries[1].models[0]) == -1);
+    auto finished = m;
+    for (auto& s : finished.steps) s.state = "done";
+    CHECK(current_step(finished) == 2);
+    CHECK(std::string(state_title("redo")) == "being redone" && lasted(20) == "under 1 min" && lasted(9000) == "2 h 30 min" && lasted(7200) == "2 h" && lasted(300) == "5 min");
+}
+
 // ---- pictures and models
 
 void test_picture(const fs::path& work) {
@@ -162,6 +200,9 @@ void test_picture(const fs::path& work) {
     CHECK(same.width == 40 && same.height == 20 && same.rgba == wide_one.rgba);
     const auto small_one = read_picture(work / "wide.png", 8);   // the centre square: the red sides are cut off
     CHECK(small_one.width == 8 && small_one.height == 8 && at(small_one, 1, 4).r < 40 && at(small_one, 4, 4).g == 100);
+    const auto whole = read_picture(work / "wide.png", 10, Cut::Whole);   // nothing cut off, and never enlarged
+    CHECK(whole.width == 10 && whole.height == 5 && at(whole, 0, 2).r > 200 && at(whole, 9, 2).r > 200 && at(whole, 5, 2).r < 40);
+    CHECK(read_picture(work / "wide.png", 100, Cut::Whole).width == 40);
     write(work / "not.png", "text");
     CHECK(throws([&] { read_picture(work / "not.png"); }));
 }
@@ -171,6 +212,18 @@ void test_model(const fs::path& work) {
     CHECK(m.triangles() == 12 && m.bones() == 2 && m.clips.size() == 2 && m.images.size() == 1);
     CHECK(m.clips[0].name == "Attack" && m.clips[m.start_clip()].name == "idle" && about(m.clips[0].duration, 2));
     CHECK(about(m.box.lo.y, 0) && about(m.box.hi.y, 2) && about(m.box.hi.x, .5f));
+    CHECK(m.points() == 8 && m.vertices.size() == 24);
+    for (const auto& v : m.vertices) {   // made here, the file has none: along U, and the sign says where V goes up
+        const float n[] = {v.normal.x, v.normal.y, v.normal.z}, t[] = {v.tangent.x, v.tangent.y, v.tangent.z};
+        const int axis = std::abs(n[0]) > .5f ? 0 : std::abs(n[1]) > .5f ? 1 : 2;
+        CHECK(about(t[(axis + 1) % 3], 1) && about(v.tangent.w, -n[axis]));
+    }
+    CHECK(load_glb(work / "red.glb", {}, false).images[0].picture.rgba.empty());   // the maps are not even decoded
+    auto level = load_glb(work / "level.glb", {}, false);
+    CHECK(level.triangles() == 8);
+    const auto mesh = fit_level(std::move(level), m);
+    CHECK(mesh.triangles() == 8 && mesh.skins[0].joints == (std::vector<int>{m.skins[0].joints[1], m.skins[0].joints[0]}) && m.materials[mesh.draws[0].material].name == "preview_Body");
+    CHECK(throws([&] { fit_level(load_glb(work / "lost.glb", {}, false), m); }));
     const auto moved = pose_box(m, m.start_clip(), .5f);   // the upper half leans to one side, the feet stay
     CHECK(about(moved.lo.x, -.5f) && about(moved.hi.x, 1) && about(moved.hi.y, 2));
     const auto turned = pose_box(m, 0, 2);   // tip turned by 90 degrees about Z: its corners reach from 1.5 to .5 m high
@@ -218,6 +271,21 @@ void test_studio(const fs::path& work) {
     CHECK(top > 0 && apart(at(close, 1, 1), kBack) == 0);
     v.backdrop = true;
     CHECK(apart(at(draw(), 1, 1), kBack) > 200);
+    v.backdrop = false;
+    v.camera.frame(r.model()->box, Side::Front);
+    const auto whole = draw();
+    r.show_level(load_glb(work / "level.glb", {}, false));   // the same front from fewer triangles: bones, clip and colour are those of the model
+    CHECK(r.model()->triangles() == 8 && r.model()->clips.size() == 2 && r.maps() == MapColor);
+    const auto fewer = draw();
+    for (const auto& [x, y] : {std::pair{140, 40}, {115, 75}, {90, 120}}) CHECK(apart(at(whole, x, y), at(fewer, x, y)) < 6 && at(fewer, x, y).r > 100);
+    v.mode = Mode::Uv;
+    CHECK(apart(at(draw(), 100, 60), kBack) > 20);
+    v.mode = Mode::Textured;
+    CHECK(throws([&] { r.show_level(load_glb(work / "lost.glb", {}, false)); }) && r.model()->triangles() == 8);
+    r.show_whole();
+    CHECK(r.model()->triangles() == 12 && draw().rgba == whole.rgba);
+    for (int i = 0; i < 200 && r.frame_ms() == 0; ++i) { draw(); Sleep(1); }   // the first picture of a mesh is not counted
+    CHECK(r.frame_ms() > 0 && r.frame_ms() < 1000);
     const auto before = r.video_memory();
     for (int i = 0; i < 25; ++i) {
         r.open(load_glb(work / (i % 2 ? "red.glb" : "blue.glb")), true);
@@ -226,7 +294,6 @@ void test_studio(const fs::path& work) {
     CHECK(r.video_memory() <= before + (8u << 20));
     r.close();
     CHECK(!r.model());
-    v.backdrop = false;
     CHECK(apart(at(draw(), 100, 75), kBack) == 0);
 }
 
@@ -234,6 +301,7 @@ void test_studio(const fs::path& work) {
 
 void test_background(const fs::path& work) {
     CHECK(FolderWatch::matters(L"Demons\\Lasher\\preview.png") && FolderWatch::matters(L"a/T_Body_BaseColor.png") && FolderWatch::matters(L"x\\Low.BLEND"));
+    CHECK(FolderWatch::matters(L"Beast\\Concept\\Beast-01-Front.PNG") && FolderWatch::matters(L"Beast/Stages/01-source/a2/review/front.png") && FolderWatch::matters(L"Beast\\Final\\final-manifest.json"));
     CHECK(!FolderWatch::matters(L"a\\render_0012.png") && !FolderWatch::matters(L"a\\notes.md") && !FolderWatch::matters(L"a\\low.blend1"));
     const auto folder = work / "watched/deep";
     fs::create_directories(folder);
@@ -436,23 +504,138 @@ void test_program(const fs::path& work) {
     CHECK(throws([&] { app.open("Demons/Nobody"); }));
 }
 
-// The first start on a project without a list: a stand-in for portal.py lists a model that has no preview, then builds it.
+// A model that is being made: its list row, its steps, their pictures, and the change to the model once it is painted.
+void test_process(const fs::path& work) {
+    const auto root = work / "making";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::create_directories(root / "Creatures/Demons/Beast/Concept");
+    fs::copy_file(work / "red.glb", cache / "glb/one.glb");
+    fs::copy_file(work / "level.glb", cache / "glb/level.glb");
+    fs::copy_file(work / "lost.glb", cache / "glb/lost.glb");
+    const auto flat = [&](const char* name, std::uint8_t r, std::uint8_t g) {
+        Picture p{40, 20, {}};
+        for (int i = 0; i < 800; ++i) p.rgba.insert(p.rgba.end(), {r, g, 0, 255});
+        write_png(root / name, p);
+        return std::string(name);
+    };
+    const auto front = flat("Creatures/Demons/Beast/Concept/front.png", 250, 0), back = flat("Creatures/Demons/Beast/Concept/back.png", 0, 250), high = flat("high.png", 250, 250), uv = flat("uv.png", 90, 90);
+    const auto list = [&](const json& glb, std::vector<json> steps, bool painted) {
+        auto m = listed("00-Body", "", 0, 0);
+        m["glb"] = glb;
+        m["picture"] = front;
+        m["process"] = steps;
+        if (!painted) m["textures"] = json::array();
+        else m["lods"] = {"Pipeline/panel/cache/glb/level.glb", "Pipeline/panel/cache/glb/lost.glb"};
+        write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {m})}));
+    };
+    list(nullptr, {step("concept", "done", {front, back}, 100, 4000), step("source", "working", {high}, 4100), step("paint", "waiting")}, false);
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("");
+    Hand hand(app);
+    hand.settle();
+    const auto seen = [&](float x, float y) { return at(app.renderer().read_back(hand.screen.Get()), static_cast<int>(x), static_cast<int>(y)); };
+    CHECK(app.in_process() && app.shown().steps[app.step()].id == "source" && app.status().empty());   // opened on the step it is in
+    CHECK(apart(seen(788, 434), {250, 250, 0}) < 6);
+    const auto bar = [&](int piece) { return seen(74.f + 212 * (piece + .5f) / 3, 101); };
+    CHECK(apart(bar(0), {0xd6, 0xc9, 0xa6}) < 12 && apart(bar(1), {0xe5, 0xe4, 0xe0}) < 12 && apart(bar(2), {0x54, 0x55, 0x5a}) < 12);
+
+    // another step: both pictures in view; a click opens one at its full size, Escape goes back
+    hand.click(1450, 105);
+    hand.settle();
+    CHECK(app.shown().steps[app.step()].id == "concept");
+    int red = 0, green = 0;
+    const auto screen = app.renderer().read_back(hand.screen.Get());
+    float red_x = 0, red_y = 0;
+    for (int y = 40; y < hand.height; y += 8) for (int x = 304; x < 1272; x += 8) {
+        const auto c = at(screen, x, y);
+        if (apart(c, {250, 0, 0}) < 6) { ++red; red_x = static_cast<float>(x); red_y = static_cast<float>(y); }
+        green += apart(c, {0, 250, 0}) < 6;
+    }
+    CHECK(red > 500 && std::abs(red - green) < red / 10);
+    hand.click(red_x, red_y);
+    hand.settle();
+    CHECK(app.texture_open() && apart(seen(800, 500), {250, 0, 0}) < 6);
+    hand.key(ImGuiKey_Escape);
+    hand.frame();
+    CHECK(!app.texture_open() && app.shown().steps[app.step()].id == "concept");
+
+    // the work goes on while an older step is looked at: it stays; looked at the current one, the view goes along
+    list(glb_of("one"), {step("concept", "done", {front, back}), step("source", "done", {high}), step("paint", "working", {uv})}, false);
+    app.read_index();
+    hand.settle();
+    CHECK(app.shown().steps[app.step()].id == "concept" && app.in_process() && app.renderer().model());
+    app.show_step(2);
+    list(glb_of("one"), {step("concept", "done", {front, back}), step("source", "redo", {high}), step("paint", "waiting")}, false);
+    app.read_index();
+    CHECK(app.shown().steps[app.step()].id == "source");
+    list(glb_of("one"), {step("concept", "done", {front, back}), step("source", "done", {high}), step("paint", "working", {uv})}, false);
+    app.read_index();
+    hand.settle();
+    CHECK(app.shown().steps[app.step()].id == "paint" && apart(seen(788, 434), {90, 90, 0}) < 6);
+
+    list(glb_of("one"), {step("concept", "done", {front}), step("source", "next"), step("paint", "waiting")}, false);
+    app.read_index();
+    hand.settle();
+    CHECK(app.shown().steps[app.step()].id == "source" && apart(seen(788, 434), {250, 0, 0}) < 6);   // nothing made yet: what came before it
+    app.show_step(2);
+    hand.settle();
+    CHECK(apart(seen(788, 300), kBack) == 0);   // a step that waits is empty
+
+    // both tabs, once there is something in 3D
+    CHECK(!app.animating());
+    hand.click(338, 19);
+    hand.settle();
+    CHECK(!app.in_process() && seen(788, 434).r > 80 && seen(788, 434).b < 60);
+    hand.click(396, 19);
+    CHECK(app.in_process());
+
+    // painted: the model comes to the front, and its levels of detail are there to choose
+    list(glb_of("one"), {step("concept", "done", {front, back}), step("source", "done", {high}), step("paint", "done", {uv})}, true);
+    app.read_index();
+    hand.settle();
+    CHECK(!app.in_process() && app.level() == 0 && app.renderer().model()->triangles() == 12);
+    app.view().camera.yaw = .7f;
+    const auto camera = app.view().camera;
+    app.playing = false;
+    hand.click(1190, 130);
+    hand.settle();
+    CHECK(app.level() == 1 && app.renderer().model()->triangles() == 8 && app.status().empty());
+    CHECK(app.view().camera == camera && app.renderer().model()->clips.size() == 2);   // the button took the click, not the model behind it
+    app.show_level(2);   // not a level of this model: said, and the whole model is back
+    hand.settle();
+    CHECK(app.level() == 0 && app.renderer().model()->triangles() == 12 && !app.status().empty());
+    app.show_level(3);
+    CHECK(app.level() == 0);
+    app.show_level(1);
+    app.open("Demons/Beast");   // opened again: always the whole one
+    hand.settle();
+    CHECK(app.level() == 0 && app.renderer().model()->triangles() == 12);
+}
+
+// The first start on a project without a list: a stand-in for portal.py lists a model that has no preview and one whose preview
+// is outdated, then builds them: the one without a preview first, the other although it is never opened.
 void test_helpers(const fs::path& work) {
     const auto root = work / "first start";
     write(root / "Pipeline/panel/portal.py", R"(import json, pathlib, shutil, sys
 root = pathlib.Path(__file__).parents[2]
 cache = root / 'Pipeline/panel/cache'
-glb = cache / 'glb/new.glb'
-if sys.argv[1] == '--build':
-    assert sys.argv[2] == 'Creatures/Demons/Fresh Beast/00-Body'
-    glb.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy(root.parent / 'red.glb', glb)
-else:
+def entry(name, time, before):
+    glb = cache / 'glb' / (name + '.glb')
+    if sys.argv[1:] == ['--build', f'Creatures/Demons/{name}/00-Body']:
+        glb.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(root.parent / 'red.glb', glb)
+        with open(cache / 'built.txt', 'a') as log:
+            log.write(name + ';')
     done = glb.is_file()
-    model = {'piece': '00-Body', 'name': 'Body', 'label': '', 'glb': 'Pipeline/panel/cache/glb/new.glb' if done else None, 'key': 'new', 'stale': not done, 'time': 5}
-    entry = {'id': 'Creatures/Demons/Fresh Beast', 'name': 'Fresh Beast', 'family': 'Demons', 'section': 'creatures', 'time': 5, 'models': [model]}
-    (cache / 'catalog.json').write_text(json.dumps({'format': 'uz.catalog/1', 'entries': [entry], 'problems': []}))
+    model = {'piece': '00-Body', 'name': 'Body', 'label': '', 'glb': f'Pipeline/panel/cache/glb/{name}.glb' if done else before, 'key': name, 'stale': not done, 'time': time}
+    return {'id': f'Creatures/Demons/{name}', 'name': name, 'family': 'Demons', 'section': 'creatures', 'time': time, 'models': [model]}
+entries = [entry('Changed Beast', 1, 'Pipeline/panel/cache/glb/old.glb'), entry('Fresh Beast', 5, None)]
+if sys.argv[1] == '--index':
+    (cache / 'catalog.json').write_text(json.dumps({'format': 'uz.catalog/1', 'entries': entries, 'problems': []}))
 )");
+    write(root / "Pipeline/panel/cache/glb/old.glb", "the version before the change");
     fs::create_directories(root / "Pipeline/panel/cache");
     fs::create_directories(root / "Creatures/Demons/Fresh Beast");
     fs::create_directories(root / "Environments");
@@ -474,6 +657,10 @@ else:
     CHECK(app.open_id() == "Creatures/Demons/Fresh Beast/00-Body" && app.status().empty());
     CHECK(until([&] { return !app.helping(); }));
     CHECK(app.next_deadline() == INFINITE);   // nothing left to do: the program sleeps
+    CHECK(app.open_id() == "Creatures/Demons/Fresh Beast/00-Body" && !find(app.library(), "Demons/Changed Beast").model->stale);
+    std::string built;
+    std::getline(std::ifstream(root / "Pipeline/panel/cache/built.txt"), built);
+    CHECK(built == "Fresh Beast;Changed Beast;");
     write(root / "Creatures/Demons/Fresh Beast/preview.png", "new");
     CHECK(until([&] { return app.next_deadline() != INFINITE; }) && app.next_deadline() <= 20000);   // the list will be read again
 }
@@ -488,8 +675,10 @@ int main(int count, char** list) {
     fs::create_directories(work);
     write_glb(work / "red.glb", {200, 20, 20});
     write_glb(work / "blue.glb", {20, 20, 200});
-    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"program", test_program}, {"helpers", test_helpers}};
+    write_glb(work / "level.glb", {9, 9, 9}, false, Made::Level);
+    write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
+    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
+                                                                      {"background", test_background}, {"program", test_program}, {"process", test_process}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

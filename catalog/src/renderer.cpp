@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 #include <unordered_set>
 
 using namespace DirectX;
@@ -184,6 +185,10 @@ Renderer::Renderer() {
     check(device_->CreateDepthStencilView(shadow_depth_.Get(), &dsv, &shadow_dsv_), "shadow map");
     const CD3D11_SHADER_RESOURCE_VIEW_DESC srv(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_R32_FLOAT, 0, 1);
     check(device_->CreateShaderResourceView(shadow_depth_.Get(), &srv, &shadow_srv_), "shadow map");
+    for (auto* query : {std::addressof(clock_), std::addressof(clock_start_), std::addressof(clock_end_)}) {
+        const D3D11_QUERY_DESC q{query == std::addressof(clock_) ? D3D11_QUERY_TIMESTAMP_DISJOINT : D3D11_QUERY_TIMESTAMP, 0};
+        check(device_->CreateQuery(&q, query->GetAddressOf()), "clock");
+    }
     moments_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
     moments_temp_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
     contact_ = target(kContactSize, kContactSize, DXGI_FORMAT_R8_UNORM);
@@ -246,8 +251,10 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
 }
 
 void Renderer::close() {
-    loaded_ = false;
+    loaded_ = timing_ = false;
+    frame_ms_ = 0;
     model_ = {};
+    whole_mesh_.reset();
     maps_.clear();
     vertices_.Reset(); indices_.Reset(); bones_.Reset(); bones_view_.Reset(); lines_.Reset(); uv_edges_.Reset();
     uv_edge_count_ = 0;
@@ -259,14 +266,50 @@ void Renderer::close() {
     if (SUCCEEDED(device_.As(&driver))) driver->Trim();   // and so does what the driver keeps of them for later
 }
 
-void Renderer::open(Model&& model, bool painted) {
-    close();
-    model_ = std::move(model);
-    painted_ = painted;
+void Renderer::upload_mesh() {
     vertices_ = buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
     indices_ = buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
     bones_ = buffer(device_.Get(), model_.palette_size * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
     check(device_->CreateShaderResourceView(bones_.Get(), nullptr, &bones_view_), "bones");
+    uv_edges_.Reset();
+    uv_edge_count_ = 0;
+    posed_clip_ = -2;
+    timing_ = false;
+    first_time_ = true;
+    frame_ms_ = 0;
+}
+
+void Renderer::show_level(Model&& level) {
+    Mesh mesh = fit_level(std::move(level), model_);
+    if (!whole_mesh_) whole_mesh_ = std::move(static_cast<Mesh&>(model_));
+    static_cast<Mesh&>(model_) = std::move(mesh);
+    upload_mesh();
+}
+
+void Renderer::show_whole() {
+    if (!whole_mesh_) return;
+    static_cast<Mesh&>(model_) = std::move(*whole_mesh_);
+    whole_mesh_.reset();
+    upload_mesh();
+}
+
+double Renderer::frame_ms() {
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT rate{};
+    UINT64 from = 0, to = 0;
+    const auto read = [this](ID3D11Query* q, void* out, UINT size) { return context_->GetData(q, out, size, 0) == S_OK; };
+    if (timing_ && read(clock_.Get(), &rate, sizeof rate) && read(clock_start_.Get(), &from, sizeof from) && read(clock_end_.Get(), &to, sizeof to)) {
+        timing_ = false;
+        if (std::exchange(first_time_, false)) return frame_ms_;
+        if (!rate.Disjoint && rate.Frequency) frame_ms_ = static_cast<double>(to - from) * 1000 / static_cast<double>(rate.Frequency);
+    }
+    return frame_ms_;
+}
+
+void Renderer::open(Model&& model, bool painted) {
+    close();
+    model_ = std::move(model);
+    painted_ = painted;
+    upload_mesh();
     for (auto& image : model_.images) {
         maps_.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true));
         image.picture = {};
@@ -500,6 +543,12 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
     width = std::clamp(width, 16, 8192);
     height = std::clamp(height, 16, 8192);
     resize(width, height);
+    frame_ms();
+    const bool measure = loaded_ && !timing_;   // one measurement at a time: the card is never waited for
+    if (measure) {
+        context_->Begin(clock_.Get());
+        context_->End(clock_start_.Get());
+    }
     ID3D11Buffer* constants[] = {frame_.Get(), object_.Get()};
     ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get()};
     context_->VSSetConstantBuffers(0, 2, constants);
@@ -600,6 +649,11 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height
     context_->PSSetShaderResources(0, 8, none);
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     context_->ResolveSubresource(shown_.Get(), 0, color_.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    if (measure) {
+        context_->End(clock_end_.Get());
+        context_->End(clock_.Get());
+        timing_ = true;
+    }
     return shown_srv_.Get();
 }
 
