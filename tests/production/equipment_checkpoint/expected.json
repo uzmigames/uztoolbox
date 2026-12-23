@@ -1,0 +1,1021 @@
+{
+ "case": "equipment_checkpoint",
+ "source_test": "scenario_equipment_checkpoint",
+ "creature": "Creatures/Undead/Ghoul",
+ "runner_sha256": "31cebbcaf928f9cf0085bf48a8b82c8c7c38c2f86f85feef432d4a0667b7794e",
+ "runs": [
+  {
+   "eval_utc": "2026-11-03T00:42:27+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "00-Body",
+     "stage": "high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "9b284aed764f978c",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+         "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 4,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "bd34ac30c9500ab5",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/01-source/a1/high/saddle.blend",
+         "sha256": "544755c4ef2683c7b17ef59f62442da9e6a35cf8b76b23877432717bfe1d0d57"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "fa8fd3cbdb4077b6",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/02-fit/a1/fit/saddle.blend",
+         "sha256": "2faf8350614872d77e963fb5b10996039d14cc86666cb69d791b239fd10a9632"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1.5,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "assembled_high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "47911d4e93314091",
+      "artifacts": {
+       "scene": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/assembly.blend",
+         "sha256": "d8b5a5962404ba58ffca3c449b4e96cd1509bd8210f2fe56ebe1a988897e1cad"
+        }
+       ],
+       "board": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/board.png",
+         "sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22"
+        }
+       ],
+       "report": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json",
+         "sha256": "117367705c6e7ef5d779dd71de15a95ee62339e1ef635f08246f8e1ec99167e2"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "00-Body",
+     "low_uv",
+     {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     }
+    ],
+    [
+     "Saddle",
+     "low_uv",
+     {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1.5,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": true,
+   "preflight_error": null,
+   "preflight_writes": []
+  },
+  {
+   "eval_utc": "2026-11-06T00:41:27+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "00-Body",
+     "stage": "high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "9b284aed764f978c",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+         "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 4,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "bd34ac30c9500ab5",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/01-source/a1/high/saddle.blend",
+         "sha256": "544755c4ef2683c7b17ef59f62442da9e6a35cf8b76b23877432717bfe1d0d57"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "fa8fd3cbdb4077b6",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/02-fit/a1/fit/saddle.blend",
+         "sha256": "2faf8350614872d77e963fb5b10996039d14cc86666cb69d791b239fd10a9632"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Saddle",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1.5,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "assembled_high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-03T00:41:26+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "47911d4e93314091",
+      "artifacts": {
+       "scene": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/assembly.blend",
+         "sha256": "d8b5a5962404ba58ffca3c449b4e96cd1509bd8210f2fe56ebe1a988897e1cad"
+        }
+       ],
+       "board": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/board.png",
+         "sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22"
+        }
+       ],
+       "report": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json",
+         "sha256": "117367705c6e7ef5d779dd71de15a95ee62339e1ef635f08246f8e1ec99167e2"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T02:41:26+00:00"
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "00-Body",
+     "low_uv",
+     {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     }
+    ],
+    [
+     "Saddle",
+     "low_uv",
+     {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1.5,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": true,
+   "preflight_error": null,
+   "preflight_writes": []
+  }
+ ],
+ "mutation": {
+  "edit": [
+   "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend"
+  ],
+  "delete": [
+   "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+  ],
+  "bytes": "edited outside the runner",
+  "runs": [
+   {
+    "eval_utc": "2026-11-03T00:42:27+00:00",
+    "error": null,
+    "states": [
+     {
+      "piece": "00-Body",
+      "stage": "high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "9b284aed764f978c",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+          "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "paint",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 4,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "rig",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "bd34ac30c9500ab5",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/01-source/a1/high/saddle.blend",
+          "sha256": "544755c4ef2683c7b17ef59f62442da9e6a35cf8b76b23877432717bfe1d0d57"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "fa8fd3cbdb4077b6",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/02-fit/a1/fit/saddle.blend",
+          "sha256": "2faf8350614872d77e963fb5b10996039d14cc86666cb69d791b239fd10a9632"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1.5,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "47911d4e93314091",
+       "artifacts": {
+        "scene": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/assembly.blend",
+          "sha256": "d8b5a5962404ba58ffca3c449b4e96cd1509bd8210f2fe56ebe1a988897e1cad"
+         }
+        ],
+        "board": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/board.png",
+          "sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22"
+         }
+        ],
+        "report": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json",
+          "sha256": "117367705c6e7ef5d779dd71de15a95ee62339e1ef635f08246f8e1ec99167e2"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     }
+    ],
+    "changed": [
+     [
+      "00-Body",
+      "high",
+      "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend"
+     ],
+     [
+      "Assembly",
+      "assembled_high",
+      "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+     ]
+    ],
+    "would_invalidate": [
+     [
+      "00-Body",
+      "high"
+     ],
+     [
+      "Saddle",
+      "source"
+     ],
+     [
+      "Saddle",
+      "fit"
+     ],
+     [
+      "Assembly",
+      "assembled_high"
+     ]
+    ],
+    "available": [
+     [
+      "00-Body",
+      "low_uv",
+      {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      }
+     ]
+    ],
+    "available_error": null,
+    "assembled_ready": false,
+    "preflight_error": "Blocked",
+    "preflight_writes": [
+     {
+      "action": "invalidated",
+      "piece": "00-Body",
+      "stage": "high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Saddle",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Saddle",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "eval_utc": "2026-11-06T00:41:27+00:00",
+    "error": null,
+    "states": [
+     {
+      "piece": "00-Body",
+      "stage": "high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "9b284aed764f978c",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+          "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "paint",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 4,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "00-Body",
+      "stage": "rig",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "bd34ac30c9500ab5",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/01-source/a1/high/saddle.blend",
+          "sha256": "544755c4ef2683c7b17ef59f62442da9e6a35cf8b76b23877432717bfe1d0d57"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "fa8fd3cbdb4077b6",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Saddle/Stages/02-fit/a1/fit/saddle.blend",
+          "sha256": "2faf8350614872d77e963fb5b10996039d14cc86666cb69d791b239fd10a9632"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Saddle",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1.5,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-03T00:41:26+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "47911d4e93314091",
+       "artifacts": {
+        "scene": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/assembly.blend",
+          "sha256": "d8b5a5962404ba58ffca3c449b4e96cd1509bd8210f2fe56ebe1a988897e1cad"
+         }
+        ],
+        "board": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/board.png",
+          "sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22"
+         }
+        ],
+        "report": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json",
+          "sha256": "117367705c6e7ef5d779dd71de15a95ee62339e1ef635f08246f8e1ec99167e2"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T02:41:26+00:00"
+      },
+      "accepted": false
+     }
+    ],
+    "changed": [
+     [
+      "00-Body",
+      "high",
+      "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend"
+     ],
+     [
+      "Assembly",
+      "assembled_high",
+      "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+     ]
+    ],
+    "would_invalidate": [
+     [
+      "00-Body",
+      "high"
+     ],
+     [
+      "Saddle",
+      "source"
+     ],
+     [
+      "Saddle",
+      "fit"
+     ],
+     [
+      "Assembly",
+      "assembled_high"
+     ]
+    ],
+    "available": [
+     [
+      "00-Body",
+      "low_uv",
+      {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      }
+     ]
+    ],
+    "available_error": null,
+    "assembled_ready": false,
+    "preflight_error": "Blocked",
+    "preflight_writes": [
+     {
+      "action": "invalidated",
+      "piece": "00-Body",
+      "stage": "high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Saddle",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Saddle",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/00-Body/Stages/01-high/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1/report.json"
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

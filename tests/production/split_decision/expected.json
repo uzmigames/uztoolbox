@@ -1,0 +1,248 @@
+{
+ "case": "split_decision",
+ "source_test": "test_split_decision_goes_to_one_cross_reading_round_then_majority",
+ "creature": "Creatures/Undead/Ghoul",
+ "runner_sha256": "31cebbcaf928f9cf0085bf48a8b82c8c7c38c2f86f85feef432d4a0667b7794e",
+ "runs": [
+  {
+   "eval_utc": "2026-11-02T21:14:59+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "00-Body",
+     "stage": "high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-02T23:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 2,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "2/2 attempts spent"
+      ],
+      "deadline": "2026-11-02T23:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 4,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-03T01:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "source",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "00-Body",
+     "high",
+     {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-02T23:13:58+00:00"
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": null,
+   "preflight_error": null,
+   "preflight_writes": []
+  },
+  {
+   "eval_utc": "2026-11-05T21:13:59+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "00-Body",
+     "stage": "high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "time box of 2 h ran out at 2026-11-02T23:13:58+00:00"
+      ],
+      "deadline": "2026-11-02T23:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 2,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "2/2 attempts spent"
+      ],
+      "deadline": "2026-11-02T23:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 4,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "time box of 4 h ran out at 2026-11-03T01:13:58+00:00"
+      ],
+      "deadline": "2026-11-03T01:13:58+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "00-Body",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "source",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "00-Body",
+     "high",
+     {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:13:58+00:00",
+      "time_box_h": 2,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "time box of 2 h ran out at 2026-11-02T23:13:58+00:00"
+      ],
+      "deadline": "2026-11-02T23:13:58+00:00"
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": null,
+   "preflight_error": null,
+   "preflight_writes": []
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+UzToolbox
+Copyright 2026 UzmiGames
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It includes the third-party sources below. Versions, upstream addresses and
+SHA-256 of every file: third_party/README.md and catalog/third_party/README.md.
+"UzAsset3D.exe --licenses" prints the full notices of the components in that
+executable.
+
+------------------------------------------------------------------------------
+UzAsset3D.exe (third_party/)
+------------------------------------------------------------------------------
+
+cgltf 1.14             MIT. Copyright (c) 2018-2021 Johannes Kuhlmann.
+                       Contains jsmn: MIT. Copyright (c) 2010 Serge A. Zaitsev.
+nlohmann/json 3.12.0   MIT. Copyright (c) 2013-2025 Niels Lohmann.
+cpp-httplib 0.28.0     MIT. Copyright (c) 2017 yhirose.
+meshoptimizer 0.21     MIT. Copyright (c) 2016-2024 Arseny Kapoulkine.
+MikkTSpace             zlib. Copyright (C) 2011 by Morten S. Mikkelsen.
+spng 0.7.4             BSD-2-Clause. Copyright (c) 2018-2023, Randy.
+                       Filter code derived from libpng: PNG Reference Library
+                       License version 2.
+miniz 11.0.2           MIT. Copyright 2013-2014 RAD Game Tools and Valve
+                       Software; 2010-2014 Rich Geldreich and Tenacious
+                       Software LLC.
+xatlas                 MIT. Copyright (c) 2018-2020 Jonathan Young.
+                       Derived from thekla_atlas: MIT. Copyright (c) 2013
+                       Thekla, Inc; NVIDIA Corporation.
+
+------------------------------------------------------------------------------
+UzCatalog.exe (catalog/third_party/, plus cgltf and nlohmann/json above)
+------------------------------------------------------------------------------
+
+Dear ImGui 1.93.1      MIT. Copyright (c) 2014-2026 Omar Cornut.

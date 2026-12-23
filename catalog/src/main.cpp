@@ -1,0 +1,210 @@
+// UzCatalog: every creature and prop of the project as a 3D model, in a native window.
+//   UzCatalog                                            the window, on the newest creature
+//   UzCatalog --model "Demons/Abyssal Lasher"            the window, on that model
+//   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
+//             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
+//             [--grid] [--backdrop] [--filter WORDS] [--order newest|name|animations|triangles]
+//             [--texture KIND[:r|g|b]]                   no window: one picture
+//   UzCatalog --check                                    no window: opens every model of the list
+//   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
+//                                                        seconds on the first model and again on it at the end
+//   UzCatalog --hidden-run S --report out.json           the window loop without showing it: frames and CPU, playing/idle/minimised
+#include "app.hpp"
+
+#include <nlohmann/json.hpp>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+using namespace catalog;
+
+namespace {
+
+struct Arguments {
+    std::map<std::string, std::string> values;
+    bool has(const std::string& name) const { return values.contains(name); }
+    std::string get(const std::string& name, const std::string& otherwise = "") const {
+        const auto at = values.find(name);
+        return at == values.end() ? otherwise : at->second;
+    }
+};
+
+std::string narrow(const wchar_t* text) {
+    const auto s = std::filesystem::path(text).u8string();
+    return {s.begin(), s.end()};
+}
+
+Arguments parse() {
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run"},
+        plain{"ui", "skeleton", "grid", "backdrop", "check"};
+    int count = 0;
+    LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
+    Arguments out;
+    for (int i = 1; i < count; ++i) {
+        std::string name = narrow(list[i]);
+        if (!name.starts_with("--")) throw std::runtime_error("unexpected argument " + name);
+        name.erase(0, 2);
+        if (plain.contains(name)) out.values[name] = "1";
+        else if (valued.contains(name) && i + 1 < count) out.values[name] = narrow(list[++i]);
+        else throw std::runtime_error("unknown or incomplete option --" + name);
+    }
+    LocalFree(list);
+    return out;
+}
+
+std::filesystem::path find_root(const Arguments& a) {
+    const auto good = [](const std::filesystem::path& p) { std::error_code none; return std::filesystem::exists(p / "Pipeline/panel/portal.py", none); };
+    if (a.has("root")) {
+        const auto root = std::filesystem::absolute(wide(a.get("root")));
+        if (!good(root)) throw std::runtime_error("--root is not the project folder");
+        return root;
+    }
+    std::wstring self(32768, L'\0');
+    self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    for (auto p = std::filesystem::path(self).parent_path();; p = p.parent_path()) {
+        if (good(p)) return p;
+        if (p == p.parent_path()) break;
+    }
+    if (good(std::filesystem::current_path())) return std::filesystem::current_path();
+    throw std::runtime_error("The project folder was not found. Keep UzCatalog.exe inside the Assets3D folder.");
+}
+
+template <class T> T choose(const std::string& value, const std::vector<std::pair<const char*, T>>& all) {
+    for (const auto& [name, v] : all) if (value == name) return v;
+    throw std::runtime_error("unknown value " + value);
+}
+
+void settle(App& app) {   // windowless: until every load is on the card
+    while (!app.settled()) { Sleep(1); app.poll(); }
+    app.poll();
+}
+
+int screenshot(App& app, const Arguments& a) {
+    int width = 1200, height = 900;
+    if (std::sscanf(a.get("size", "1200x900").c_str(), "%dx%d", &width, &height) != 2 || width < 16 || height < 16 || width > 8192 || height > 8192)
+        throw std::runtime_error("--size is WIDTHxHEIGHT");
+    app.open(a.get("model"));
+    settle(app);
+    auto& view = app.view();
+    const auto* model = app.renderer().model();
+    if (!model && !a.has("ui")) throw std::runtime_error(app.status().empty() ? "this entry has no 3D model" : app.status());
+    view.mode = choose<Mode>(a.get("mode", "textured"), {{"textured", Mode::Textured}, {"clay", Mode::Clay}, {"wire", Mode::Wire}, {"uv", Mode::Uv}});
+    view.skeleton = a.has("skeleton");
+    view.grid = a.has("grid");
+    view.backdrop = a.has("backdrop");
+    if (a.has("side")) app.show_side(choose<Side>(a.get("side"), {{"front", Side::Front}, {"quarter", Side::Quarter}, {"side", Side::Profile}, {"back", Side::Back}}));
+    if (model && a.has("clip")) {
+        const auto at = std::find_if(model->clips.begin(), model->clips.end(), [&](const Clip& c) { return c.name == a.get("clip"); });
+        if (at == model->clips.end()) throw std::runtime_error("no clip called " + a.get("clip"));
+        view.clip = static_cast<int>(at - model->clips.begin());
+    }
+    view.time = std::stof(a.get("time", "0"));
+    if (model && view.backdrop) view.camera.fit(*model, view.clip, view.time);   // a picture for the list
+    std::string off = a.get("off");
+    for (std::size_t at; !off.empty(); off.erase(0, at == std::string::npos ? at : at + 1)) {
+        at = off.find(',');
+        app.switch_map(choose<unsigned>(off.substr(0, at), {{"colour", MapColor}, {"normal", MapNormal}, {"orm", MapOrm}, {"ao", MapAo}, {"glow", MapGlow}}));
+    }
+    auto& r = app.renderer();
+    const auto file = wide(a.get("screenshot"));
+    if (!a.has("ui")) {
+        View shot = view;
+        shot.maps = MapAll & ~app.maps_off();
+        r.draw(shot, width, height);
+        write_png(file, r.read_back(r.drawn()));
+        return 0;
+    }
+    app.list_as(a.get("filter"), choose<Order>(a.get("order", "newest"), {{"newest", Order::Newest}, {"name", Order::Name}, {"animations", Order::Clips}, {"triangles", Order::Triangles}}));
+    if (a.has("texture")) {
+        const auto t = a.get("texture");
+        const auto colon = t.find(':');
+        app.open_texture(t.substr(0, colon), colon == std::string::npos ? 0 : choose<int>(t.substr(colon + 1), {{"r", 1}, {"g", 2}, {"b", 3}}));
+    }
+    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
+    Com<ID3D11Texture2D> screen;
+    Com<ID3D11RenderTargetView> target;
+    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
+        throw std::runtime_error("no memory for the picture");
+    for (int i = 0; i < 6; ++i) {   // the first frames find out what the list needs
+        app.draw_frame(target.Get(), width, height, 0);
+        settle(app);
+    }
+    write_png(file, r.read_back(screen.Get()));
+    return 0;
+}
+
+double milliseconds(LONGLONG from) {
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    return static_cast<double>(now.QuadPart - from) * 1000 / frequency.QuadPart;
+}
+LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
+
+int check_all(App& app) {
+    int bad = 0;
+    for (const auto& e : app.library().entries)
+        for (const auto& m : e.models) {
+            const auto start = ticks();
+            app.open(m.piece.empty() ? e.id : e.id + '/' + m.piece);
+            settle(app);
+            const bool ok = app.status().empty();
+            if (ok && app.renderer().model()) app.renderer().draw(app.view(), 1280, 960);
+            bad += !ok;
+            std::printf("%s %s%s%s %s %.0f ms%s%s\n", ok ? "ok  " : "FAIL", e.name.c_str(), m.piece.empty() ? "" : "/", m.piece.c_str(), m.glb.empty() ? "picture" : "model", milliseconds(start),
+                        ok ? "" : " ", app.status().c_str());
+        }
+    std::printf("%d not opened\n", bad);
+    return bad ? 1 : 0;
+}
+
+int switches(App& app, const Arguments& a) {
+    std::vector<std::string> files;
+    for (const auto& e : app.library().entries)
+        for (const auto& m : e.models) if (!m.glb.empty()) files.push_back(e.id + '/' + m.piece);
+    if (a.has("older"))
+        for (const auto& f : std::filesystem::directory_iterator(wide(a.get("older"))))
+            if (f.path().extension() == ".glb") files.push_back(std::filesystem::absolute(f.path()).generic_string());
+    if (files.empty()) throw std::runtime_error("no model to switch between");
+    nlohmann::json rows = nlohmann::json::array();
+    const int count = std::stoi(a.get("switches"));
+    for (int i = 0; i <= count; ++i) {   // one opening, then the switches; it ends on the model it began with
+        const auto& file = files[i == count ? 0 : i % files.size()];
+        const auto start = ticks();
+        app.open(file);
+        settle(app);
+        const auto* m = app.renderer().model();
+        if (!m) throw std::runtime_error(file + ": " + app.status());
+        app.renderer().draw(app.view(), 1920, 1200);
+        app.renderer().read_back(app.renderer().drawn());   // waits for the card
+        rows.push_back({{"model", file}, {"triangles", m->triangles()}, {"open_ms", milliseconds(start)}, {"video_memory_bytes", app.renderer().video_memory()}});
+        if (i == 0 || i == count) Sleep(static_cast<DWORD>(std::stod(a.get("hold", "0")) * 1000));   // time to measure it from outside
+    }
+    std::ofstream(wide(a.get("report"))) << nlohmann::json{{"process", GetCurrentProcessId()}, {"rows", rows}}.dump(1);
+    return 0;
+}
+
+}  // namespace
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    bool quiet = true;
+    try {
+        const auto a = parse();
+        const bool windowless = a.has("screenshot") || a.has("check") || a.has("switches");
+        quiet = windowless || a.has("hidden-run");
+        const auto root = find_root(a);
+        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")));
+        App app(root, nullptr, 1);
+        if (!wide(a.get("model")).has_extension()) app.read_index();
+        if (a.has("check")) return check_all(app);
+        return a.has("switches") ? switches(app, a) : screenshot(app, a);
+    } catch (const std::exception& e) {
+        if (quiet) std::fprintf(stderr, "UzCatalog: %s\n", e.what());
+        else MessageBoxW(nullptr, wide(e.what()).c_str(), L"Catalogue", MB_ICONERROR);
+        return 1;
+    }
+}

@@ -1,0 +1,1267 @@
+{
+ "case": "panel_resume_block",
+ "source_test": "scenario_panel_resume_block",
+ "creature": "Creatures/Undead/Ghoul",
+ "runner_sha256": "31cebbcaf928f9cf0085bf48a8b82c8c7c38c2f86f85feef432d4a0667b7794e",
+ "runs": [
+  {
+   "eval_utc": "2026-11-03T21:16:00+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "03-Head",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "214ce787905e56cd",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+         "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T23:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "5d6cbd64bc847c46",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 3,
+      "started": null,
+      "time_box_h": 4,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-03T23:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "3f35a39ea4717353",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+         "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "29e62c130e7f56fb",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Other",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "62e2e88818d2115e",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+         "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Other",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "ff2ea6d3f313a781",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "assembled_high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "open",
+      "attempt": 1,
+      "token": "4547af2e65294a60",
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "engine_check",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "Assembly",
+     "assembled_high",
+     {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "open",
+      "attempt": 1,
+      "token": "4547af2e65294a60",
+      "artifacts": {},
+      "why": null,
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": false,
+   "preflight_error": null,
+   "preflight_writes": []
+  },
+  {
+   "eval_utc": "2026-11-06T21:15:00+00:00",
+   "error": null,
+   "states": [
+    {
+     "piece": "03-Head",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 2,
+      "status": "done",
+      "attempt": 1,
+      "token": "214ce787905e56cd",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+         "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T23:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "5d6cbd64bc847c46",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "low_uv",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 2,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "paint",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 3,
+      "started": null,
+      "time_box_h": 4,
+      "status": "blocked",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": [
+       "time box of 4 h ran out at 2026-11-03T23:14:00.992840+00:00"
+      ],
+      "deadline": "2026-11-03T23:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "03-Head",
+     "stage": "rig",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "3f35a39ea4717353",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+         "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Eyes",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "29e62c130e7f56fb",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Other",
+     "stage": "source",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "62e2e88818d2115e",
+      "artifacts": {
+       "high": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+         "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Other",
+     "stage": "fit",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "done",
+      "attempt": 1,
+      "token": "ff2ea6d3f313a781",
+      "artifacts": {
+       "placed": [
+        {
+         "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+         "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+        }
+       ]
+      },
+      "why": null,
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "assembled_high",
+     "state": {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "blocked",
+      "attempt": 1,
+      "token": "4547af2e65294a60",
+      "artifacts": {},
+      "why": [
+       "time box of 1 h ran out at 2026-11-03T22:14:00.992840+00:00"
+      ],
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     },
+     "accepted": false
+    },
+    {
+     "piece": "Assembly",
+     "stage": "engine_check",
+     "state": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "time_box_h": 1,
+      "status": "pending",
+      "attempt": null,
+      "token": null,
+      "artifacts": {},
+      "why": null,
+      "deadline": null
+     },
+     "accepted": false
+    }
+   ],
+   "changed": [],
+   "would_invalidate": [],
+   "available": [
+    [
+     "Assembly",
+     "assembled_high",
+     {
+      "attempts_used": 1,
+      "attempts_max": 3,
+      "started": "2026-11-02T21:14:00+00:00",
+      "time_box_h": 1,
+      "status": "blocked",
+      "attempt": 1,
+      "token": "4547af2e65294a60",
+      "artifacts": {},
+      "why": [
+       "time box of 1 h ran out at 2026-11-03T22:14:00.992840+00:00"
+      ],
+      "deadline": "2026-11-03T22:14:00.992840+00:00"
+     }
+    ]
+   ],
+   "available_error": null,
+   "assembled_ready": false,
+   "preflight_error": null,
+   "preflight_writes": []
+  }
+ ],
+ "mutation": {
+  "edit": [
+   "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend"
+  ],
+  "delete": [
+   "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+  ],
+  "bytes": "edited outside the runner",
+  "runs": [
+   {
+    "eval_utc": "2026-11-03T21:16:00+00:00",
+    "error": null,
+    "states": [
+     {
+      "piece": "03-Head",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "214ce787905e56cd",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+          "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T23:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "5d6cbd64bc847c46",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T22:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "paint",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 3,
+       "started": null,
+       "time_box_h": 4,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": "2026-11-03T23:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "rig",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Eyes",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "3f35a39ea4717353",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+          "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Eyes",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "29e62c130e7f56fb",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Other",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "62e2e88818d2115e",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+          "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Other",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "ff2ea6d3f313a781",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "open",
+       "attempt": 1,
+       "token": "4547af2e65294a60",
+       "artifacts": {},
+       "why": null,
+       "deadline": "2026-11-03T22:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "engine_check",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     }
+    ],
+    "changed": [
+     [
+      "03-Head",
+      "source",
+      "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend"
+     ],
+     [
+      "Other",
+      "fit",
+      "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+     ]
+    ],
+    "would_invalidate": [
+     [
+      "03-Head",
+      "source"
+     ],
+     [
+      "03-Head",
+      "fit"
+     ],
+     [
+      "Eyes",
+      "source"
+     ],
+     [
+      "Eyes",
+      "fit"
+     ],
+     [
+      "Other",
+      "source"
+     ],
+     [
+      "Other",
+      "fit"
+     ],
+     [
+      "Assembly",
+      "assembled_high"
+     ]
+    ],
+    "available": [],
+    "available_error": null,
+    "assembled_ready": false,
+    "preflight_error": "Blocked",
+    "preflight_writes": [
+     {
+      "action": "invalidated",
+      "piece": "03-Head",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "03-Head",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Eyes",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Eyes",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Other",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Other",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "eval_utc": "2026-11-06T21:15:00+00:00",
+    "error": null,
+    "states": [
+     {
+      "piece": "03-Head",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 2,
+       "status": "done",
+       "attempt": 1,
+       "token": "214ce787905e56cd",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+          "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T23:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "5d6cbd64bc847c46",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-03T22:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "low_uv",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 2,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "paint",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 3,
+       "started": null,
+       "time_box_h": 4,
+       "status": "blocked",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": [
+        "time box of 4 h ran out at 2026-11-03T23:14:00.992840+00:00"
+       ],
+       "deadline": "2026-11-03T23:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "03-Head",
+      "stage": "rig",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Eyes",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "3f35a39ea4717353",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+          "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Eyes",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "29e62c130e7f56fb",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Other",
+      "stage": "source",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "62e2e88818d2115e",
+       "artifacts": {
+        "high": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+          "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Other",
+      "stage": "fit",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 2,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "done",
+       "attempt": 1,
+       "token": "ff2ea6d3f313a781",
+       "artifacts": {
+        "placed": [
+         {
+          "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+          "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+         }
+        ]
+       },
+       "why": null,
+       "deadline": "2026-11-02T22:14:00+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "state": {
+       "attempts_used": 1,
+       "attempts_max": 3,
+       "started": "2026-11-02T21:14:00+00:00",
+       "time_box_h": 1,
+       "status": "blocked",
+       "attempt": 1,
+       "token": "4547af2e65294a60",
+       "artifacts": {},
+       "why": [
+        "time box of 1 h ran out at 2026-11-03T22:14:00.992840+00:00"
+       ],
+       "deadline": "2026-11-03T22:14:00.992840+00:00"
+      },
+      "accepted": false
+     },
+     {
+      "piece": "Assembly",
+      "stage": "engine_check",
+      "state": {
+       "attempts_used": 0,
+       "attempts_max": 2,
+       "started": null,
+       "time_box_h": 1,
+       "status": "pending",
+       "attempt": null,
+       "token": null,
+       "artifacts": {},
+       "why": null,
+       "deadline": null
+      },
+      "accepted": false
+     }
+    ],
+    "changed": [
+     [
+      "03-Head",
+      "source",
+      "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend"
+     ],
+     [
+      "Other",
+      "fit",
+      "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+     ]
+    ],
+    "would_invalidate": [
+     [
+      "03-Head",
+      "source"
+     ],
+     [
+      "03-Head",
+      "fit"
+     ],
+     [
+      "Eyes",
+      "source"
+     ],
+     [
+      "Eyes",
+      "fit"
+     ],
+     [
+      "Other",
+      "source"
+     ],
+     [
+      "Other",
+      "fit"
+     ],
+     [
+      "Assembly",
+      "assembled_high"
+     ]
+    ],
+    "available": [],
+    "available_error": null,
+    "assembled_ready": false,
+    "preflight_error": "Blocked",
+    "preflight_writes": [
+     {
+      "action": "invalidated",
+      "piece": "03-Head",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "03-Head",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Eyes",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Eyes",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Other",
+      "stage": "source",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Other",
+      "stage": "fit",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     },
+     {
+      "action": "invalidated",
+      "piece": "Assembly",
+      "stage": "assembled_high",
+      "data": {
+       "reason": [
+        "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+        "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend"
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

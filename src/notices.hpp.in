@@ -1,0 +1,40 @@
+#pragma once
+
+namespace uzasset {
+inline constexpr const char* third_party_notices = R"UZASSET_NOTICE(
+UzAsset3D Toolbox third-party notices
+
+cgltf 1.14
+@CGLTF_NOTICE@
+
+jsmn (embedded in cgltf)
+@JSMN_NOTICE@
+
+nlohmann/json 3.12.0
+@JSON_NOTICE@
+
+cpp-httplib 0.28.0
+@HTTPLIB_NOTICE@
+
+xatlas (git master, 2024)
+@XATLAS_NOTICE@
+
+thekla_atlas (preserved in xatlas)
+@THEKLA_NOTICE@
+
+meshoptimizer 0.21
+@MESHOPTIMIZER_NOTICE@
+
+MikkTSpace
+@MIKKTSPACE_NOTICE@
+
+spng 0.7.4
+@SPNG_NOTICE@
+
+libpng-derived SIMD filters in spng
+@LIBPNG_NOTICE@
+
+miniz 11.0.2
+@MINIZ_NOTICE@
+)UZASSET_NOTICE";
+}

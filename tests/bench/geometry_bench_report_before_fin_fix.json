@@ -1,0 +1,2760 @@
+{
+  "schema_version": 1,
+  "benchmark": "phase20 1.1 representative decimation",
+  "created_utc": "2026-10-21T17:29:52Z",
+  "machine": {
+    "cpu": "AMD Ryzen 9 7950X3D 16-Core Processor",
+    "logical_processors": 32
+  },
+  "library": "meshoptimizer 0.21 (pinned sources: Toolbox/third_party/meshoptimizer)",
+  "samples_per_side": 20000,
+  "timeout_s": 300,
+  "originals_unchanged": true,
+  "assets": [
+    {
+      "class": "anatomy_generated_high",
+      "path": "Creatures/Undead/Skeletal Mage/Models3D/Meshy-High-v1/00-Corpo/model.glb",
+      "sha256": "b683d7228041b0811d127aaa63b61840a4ab5e799a4c0203cbb3c99c47c74b3c",
+      "bytes": 19620756,
+      "runs": [
+        {
+          "peak_working_set_bytes_after_load": 217100288,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 9.1410672,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0009113372686207738,
+            "max_relative_difference": 0.0027891010512765503
+          },
+          "ratio": 0.5,
+          "distance": {
+            "p95_m": 0.00016496826806800717,
+            "result_to_source_mean_m": 4.40156735892851E-06,
+            "max_m": 0.0009296447415422685,
+            "source_to_result_mean_m": 4.769835097619961E-05,
+            "samples": 652833
+          },
+          "process_wall_s": 11.262,
+          "peak_working_set_bytes": 217100288,
+          "source_materials": 1,
+          "load_s": 0.5765993,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 74,
+            "bounds_m": {
+              "min": [
+                -0.516911506652832,
+                -0.9486499428749084,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.1769886016845703
+              ]
+            },
+            "surface_area_m2": 1.7079362023408946,
+            "repeated_index_triangles": 0,
+            "triangles": 408856,
+            "boundary_edges": 0,
+            "referenced_vertices": 204201,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 408856,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00014194214600138366,
+            "locked_components": 0,
+            "run_s": 0.886468,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 217100288,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 8.5578889,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0012969030361141781,
+            "max_relative_difference": 0.0039691053422012445
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.000274782985401176,
+            "result_to_source_mean_m": 1.605080926926073E-05,
+            "max_m": 0.0010905805070518595,
+            "source_to_result_mean_m": 9.885068007841022E-05,
+            "samples": 550621
+          },
+          "process_wall_s": 10.466,
+          "peak_working_set_bytes": 217100288,
+          "source_materials": 1,
+          "load_s": 0.5261522,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 123,
+            "bounds_m": {
+              "min": [
+                -0.5168602466583252,
+                -0.9486499428749084,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17676933109760284
+              ]
+            },
+            "surface_area_m2": 1.7079001168257142,
+            "repeated_index_triangles": 0,
+            "triangles": 204422,
+            "boundary_edges": 0,
+            "referenced_vertices": 101989,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 204422,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00024945003679022193,
+            "locked_components": 0,
+            "run_s": 0.8899244,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 217100288,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 6.9118409,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0028391661060877954,
+            "max_relative_difference": 0.008689122505900022
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0004701184573022194,
+            "result_to_source_mean_m": 6.150972035316926E-05,
+            "max_m": 0.0019753965344745626,
+            "source_to_result_mean_m": 0.00018823053713143393,
+            "samples": 489300
+          },
+          "process_wall_s": 9.045,
+          "peak_working_set_bytes": 217100288,
+          "source_materials": 1,
+          "load_s": 0.5451087,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 70,
+            "bounds_m": {
+              "min": [
+                -0.5168602466583252,
+                -0.9486499428749084,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5162993669509888,
+                0.9500839710235596,
+                0.17676933109760284
+              ]
+            },
+            "surface_area_m2": 1.70540942907628,
+            "repeated_index_triangles": 0,
+            "triangles": 81768,
+            "boundary_edges": 0,
+            "referenced_vertices": 40668,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 81768,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0004916841280646622,
+            "locked_components": 0,
+            "run_s": 1.042433,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 217096192,
+          "candidate": "simplify_lock",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 7.8904328,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0012969030361141781,
+            "max_relative_difference": 0.0039691053422012445
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.000274782985401176,
+            "result_to_source_mean_m": 1.605080926926073E-05,
+            "max_m": 0.0010905805070518595,
+            "source_to_result_mean_m": 9.885068007841022E-05,
+            "samples": 550621
+          },
+          "process_wall_s": 9.883,
+          "peak_working_set_bytes": 217096192,
+          "source_materials": 1,
+          "load_s": 0.5420723,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 123,
+            "bounds_m": {
+              "min": [
+                -0.5168602466583252,
+                -0.9486499428749084,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17676933109760284
+              ]
+            },
+            "surface_area_m2": 1.7079001168257142,
+            "repeated_index_triangles": 0,
+            "triangles": 204422,
+            "boundary_edges": 0,
+            "referenced_vertices": 101989,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 204422,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00024945003679022193,
+            "locked_components": 0,
+            "run_s": 0.9183214,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 217100288,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 7.5634058,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0018577259706500388,
+            "max_relative_difference": 0.00568547521990989
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0005377220087542541,
+            "result_to_source_mean_m": 1.9684992952170783E-05,
+            "max_m": 0.005521809400413517,
+            "source_to_result_mean_m": 0.00018285358585577052,
+            "samples": 546380
+          },
+          "process_wall_s": 8.585,
+          "peak_working_set_bytes": 217100288,
+          "source_materials": 1,
+          "load_s": 0.4700384,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 7741,
+            "bounds_m": {
+              "min": [
+                -0.5165614485740662,
+                -0.94814532995224,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5163821578025818,
+                0.9500980377197266,
+                0.1769886016845703
+              ]
+            },
+            "surface_area_m2": 1.7527861006437475,
+            "repeated_index_triangles": 0,
+            "triangles": 203209,
+            "boundary_edges": 0,
+            "referenced_vertices": 97748,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 203209,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0034333382878020124,
+            "locked_components": 0,
+            "run_s": 0.0498534,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 217100288,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5169540643692017,
+                -0.9487476944923401,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5165410041809082,
+                0.9500980377197266,
+                0.17706292867660522
+              ]
+            },
+            "surface_area_m2": 1.7064290215264075,
+            "repeated_index_triangles": 0,
+            "triangles": 817720,
+            "boundary_edges": 0,
+            "referenced_vertices": 408632,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 6.7405339,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.005226645445256013,
+            "max_relative_difference": 0.017630088684688534
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0012439901739643496,
+            "result_to_source_mean_m": 0.00011927355396318985,
+            "max_m": 0.004973361275843804,
+            "source_to_result_mean_m": 0.0004336597717723936,
+            "samples": 485956
+          },
+          "process_wall_s": 7.875,
+          "peak_working_set_bytes": 217100288,
+          "source_materials": 1,
+          "load_s": 0.5473967,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 6641,
+            "bounds_m": {
+              "min": [
+                -0.5168602466583252,
+                -0.94814532995224,
+                -0.17446959018707275
+              ],
+              "max": [
+                0.5162365436553955,
+                0.9500839710235596,
+                0.1769886016845703
+              ]
+            },
+            "surface_area_m2": 1.7946421973611286,
+            "repeated_index_triangles": 0,
+            "triangles": 80972,
+            "boundary_edges": 0,
+            "referenced_vertices": 37324,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 80972,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.006520196275901391,
+            "locked_components": 0,
+            "run_s": 0.0433721,
+            "target_met": true,
+            "passes": 1
+          }
+        }
+      ],
+      "original_unchanged": true
+    },
+    {
+      "class": "garment_generated_high",
+      "path": "Creatures/Undead/Skeletal Mage/Models3D/Meshy-High-v1/18-Tunica/model.glb",
+      "sha256": "d4d8d12d616eb31dfb23a8ba20b1ef911aa99bc330072ec59983e0af5c016bac",
+      "bytes": 34875972,
+      "runs": [
+        {
+          "peak_working_set_bytes_after_load": 349224960,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 18.9490899,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00037113342733717525,
+            "max_relative_difference": 0.00041164968611711434
+          },
+          "ratio": 0.5,
+          "distance": {
+            "p95_m": 0.00014998532959481037,
+            "result_to_source_mean_m": 2.0264574724969753E-06,
+            "max_m": 0.000794465505771841,
+            "source_to_result_mean_m": 4.298993852926153E-05,
+            "samples": 1129708
+          },
+          "process_wall_s": 22.656,
+          "peak_working_set_bytes": 349224960,
+          "source_materials": 1,
+          "load_s": 1.1403921,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 37,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.36956650018692017
+              ]
+            },
+            "surface_area_m2": 7.7599515266228725,
+            "repeated_index_triangles": 0,
+            "triangles": 726614,
+            "boundary_edges": 0,
+            "referenced_vertices": 363199,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 726614,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00013340782606974244,
+            "locked_components": 0,
+            "run_s": 1.5331655,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 349212672,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 16.1984739,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00048806615332620644,
+            "max_relative_difference": 0.0007546910912147097
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0002412923760348486,
+            "result_to_source_mean_m": 7.570523165100411E-06,
+            "max_m": 0.0008687727920271718,
+            "source_to_result_mean_m": 8.60898148360091E-05,
+            "samples": 948055
+          },
+          "process_wall_s": 20.038,
+          "peak_working_set_bytes": 349212672,
+          "source_materials": 1,
+          "load_s": 1.1022399,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 65,
+            "bounds_m": {
+              "min": [
+                -0.513971745967865,
+                -0.9139575958251953,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517740786075592,
+                0.9500012993812561,
+                0.36956650018692017
+              ]
+            },
+            "surface_area_m2": 7.758163722240032,
+            "repeated_index_triangles": 0,
+            "triangles": 363300,
+            "boundary_edges": 0,
+            "referenced_vertices": 181546,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 363300,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00025439271121285856,
+            "locked_components": 0,
+            "run_s": 1.7780315,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 349179904,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 14.3910166,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0011134002820115257,
+            "max_relative_difference": 0.0011995201919232307
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.00040878873399133266,
+            "result_to_source_mean_m": 3.1757882787808655E-05,
+            "max_m": 0.0013531602879777167,
+            "source_to_result_mean_m": 0.00016042012572407732,
+            "samples": 839069
+          },
+          "process_wall_s": 18.683,
+          "peak_working_set_bytes": 349179904,
+          "source_materials": 1,
+          "load_s": 1.1389464,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 49,
+            "bounds_m": {
+              "min": [
+                -0.5137449502944946,
+                -0.9139575958251953,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.5176674127578735,
+                0.9499214291572571,
+                0.36956650018692017
+              ]
+            },
+            "surface_area_m2": 7.753106481231662,
+            "repeated_index_triangles": 0,
+            "triangles": 145308,
+            "boundary_edges": 0,
+            "referenced_vertices": 72560,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 145308,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0004826852527912706,
+            "locked_components": 0,
+            "run_s": 1.9979663,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 349204480,
+          "candidate": "simplify_lock",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 15.8256998,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00048806615332620644,
+            "max_relative_difference": 0.0007546910912147097
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0002412923760348486,
+            "result_to_source_mean_m": 7.570523165100411E-06,
+            "max_m": 0.0008687727920271718,
+            "source_to_result_mean_m": 8.60898148360091E-05,
+            "samples": 948055
+          },
+          "process_wall_s": 20.122,
+          "peak_working_set_bytes": 349204480,
+          "source_materials": 1,
+          "load_s": 1.3910338,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 65,
+            "bounds_m": {
+              "min": [
+                -0.513971745967865,
+                -0.9139575958251953,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517740786075592,
+                0.9500012993812561,
+                0.36956650018692017
+              ]
+            },
+            "surface_area_m2": 7.758163722240032,
+            "repeated_index_triangles": 0,
+            "triangles": 363300,
+            "boundary_edges": 0,
+            "referenced_vertices": 181546,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 363300,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00025439271121285856,
+            "locked_components": 0,
+            "run_s": 1.8568408,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 349200384,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 15.7997454,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.002196297689967929,
+            "max_relative_difference": 0.0023990403838464614
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0007529596648738796,
+            "result_to_source_mean_m": 1.1918749127196158E-05,
+            "max_m": 0.005852571674541939,
+            "source_to_result_mean_m": 0.0002404764163053998,
+            "samples": 939756
+          },
+          "process_wall_s": 17.833,
+          "peak_working_set_bytes": 349200384,
+          "source_materials": 1,
+          "load_s": 0.9502731,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 15302,
+            "bounds_m": {
+              "min": [
+                -0.5137341618537903,
+                -0.9137922525405884,
+                -0.3659279942512512
+              ],
+              "max": [
+                0.5175778865814209,
+                0.9500012993812561,
+                0.36953744292259216
+              ]
+            },
+            "surface_area_m2": 7.938012025007747,
+            "repeated_index_triangles": 0,
+            "triangles": 361399,
+            "boundary_edges": 0,
+            "referenced_vertices": 173247,
+            "zero_area_triangles": 0,
+            "components": 3
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 361399,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.005356808889208864,
+            "locked_components": 0,
+            "run_s": 0.1033423,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 349216768,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.5140059590339661,
+                -0.9140419363975525,
+                -0.36636239290237427
+              ],
+              "max": [
+                0.517814040184021,
+                0.9500012993812561,
+                0.369681715965271
+              ]
+            },
+            "surface_area_m2": 7.757247537129931,
+            "repeated_index_triangles": 0,
+            "triangles": 1453234,
+            "boundary_edges": 0,
+            "referenced_vertices": 726509,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 16.1219495,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.004799317174374364,
+            "max_relative_difference": 0.006140441151246956
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0024586851873511653,
+            "result_to_source_mean_m": 0.00021623247168596924,
+            "max_m": 0.01952813642474757,
+            "source_to_result_mean_m": 0.0007300844059034923,
+            "samples": 826913
+          },
+          "process_wall_s": 18.552,
+          "peak_working_set_bytes": 349216768,
+          "source_materials": 1,
+          "load_s": 1.1042136,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 14097,
+            "bounds_m": {
+              "min": [
+                -0.5135934948921204,
+                -0.9140419363975525,
+                -0.3659279942512512
+              ],
+              "max": [
+                0.5155236721038818,
+                0.9495977759361267,
+                0.36953744292259216
+              ]
+            },
+            "surface_area_m2": 9.200546871849788,
+            "repeated_index_triangles": 0,
+            "triangles": 142999,
+            "boundary_edges": 0,
+            "referenced_vertices": 60404,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 142999,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.01081184991589934,
+            "locked_components": 0,
+            "run_s": 0.1092386,
+            "target_met": true,
+            "passes": 1
+          }
+        }
+      ],
+      "original_unchanged": true
+    },
+    {
+      "class": "hard_surface_generated_high",
+      "path": "Creatures/Undead/Skeletal Mage/Models3D/Meshy-High-v1/13-Grimorio/model.glb",
+      "sha256": "f97789b9201cb2ce79429523540d09ba78601ba3744a59be650d6ac8c0461ea2",
+      "bytes": 15647076,
+      "runs": [
+        {
+          "peak_working_set_bytes_after_load": 160022528,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 8.5665044,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.000210864895277346,
+            "max_relative_difference": 0.00025066426028976787
+          },
+          "ratio": 0.5,
+          "distance": {
+            "p95_m": 0.00016456961881626417,
+            "result_to_source_mean_m": 4.203193175076778E-06,
+            "max_m": 0.0010370293003287246,
+            "source_to_result_mean_m": 4.680150488605544E-05,
+            "samples": 528939
+          },
+          "process_wall_s": 10.343,
+          "peak_working_set_bytes": 160022528,
+          "source_materials": 1,
+          "load_s": 0.4868596,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 4,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6829859614372253
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24697214365005493,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.827433890784749,
+            "repeated_index_triangles": 0,
+            "triangles": 325962,
+            "boundary_edges": 0,
+            "referenced_vertices": 162979,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 325962,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00014806273975409567,
+            "locked_components": 0,
+            "run_s": 0.8470058,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 160002048,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 6.8678941,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00042441340215382175,
+            "max_relative_difference": 0.0006517270767533964
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.00028258413137616803,
+            "result_to_source_mean_m": 1.721020412426073E-05,
+            "max_m": 0.0011329365453965092,
+            "source_to_result_mean_m": 0.00010001306635378575,
+            "samples": 447448
+          },
+          "process_wall_s": 8.735,
+          "peak_working_set_bytes": 160002048,
+          "source_materials": 1,
+          "load_s": 0.4976341,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 12,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6829859614372253
+              ],
+              "max": [
+                0.9511493444442749,
+                0.24697214365005493,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.827306815463759,
+            "repeated_index_triangles": 0,
+            "triangles": 162980,
+            "boundary_edges": 0,
+            "referenced_vertices": 81488,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 162980,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00031812404631637037,
+            "locked_components": 0,
+            "run_s": 0.8614483,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 160014336,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 6.1742732,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00105432447638673,
+            "max_relative_difference": 0.0011029227452749788
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0004845453807351328,
+            "result_to_source_mean_m": 6.572279381190906E-05,
+            "max_m": 0.0015559910019053754,
+            "source_to_result_mean_m": 0.0001888599654693304,
+            "samples": 398551
+          },
+          "process_wall_s": 7.64,
+          "peak_working_set_bytes": 160014336,
+          "source_materials": 1,
+          "load_s": 0.3701267,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 18,
+            "bounds_m": {
+              "min": [
+                -0.9518424868583679,
+                -0.24554701149463654,
+                -0.6829859614372253
+              ],
+              "max": [
+                0.9511493444442749,
+                0.24697214365005493,
+                0.6655564904212952
+              ]
+            },
+            "surface_area_m2": 7.825610366499252,
+            "repeated_index_triangles": 0,
+            "triangles": 65186,
+            "boundary_edges": 0,
+            "referenced_vertices": 32591,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 65186,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0005448448355309665,
+            "locked_components": 0,
+            "run_s": 0.7053372,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 160047104,
+          "candidate": "simplify_lock",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 8.2217333,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00042441340215382175,
+            "max_relative_difference": 0.0006517270767533964
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.00028258413137616803,
+            "result_to_source_mean_m": 1.721020412426073E-05,
+            "max_m": 0.0011329365453965092,
+            "source_to_result_mean_m": 0.00010001306635378575,
+            "samples": 447448
+          },
+          "process_wall_s": 10.347,
+          "peak_working_set_bytes": 160047104,
+          "source_materials": 1,
+          "load_s": 0.5365009,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 12,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6829859614372253
+              ],
+              "max": [
+                0.9511493444442749,
+                0.24697214365005493,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.827306815463759,
+            "repeated_index_triangles": 0,
+            "triangles": 162980,
+            "boundary_edges": 0,
+            "referenced_vertices": 81488,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 162980,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00031812404631637037,
+            "locked_components": 0,
+            "run_s": 0.9061707,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 160055296,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 6.6175915,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0007780912372820065,
+            "max_relative_difference": 0.0007018599288113501
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0006474925458854961,
+            "result_to_source_mean_m": 1.571392501074964E-05,
+            "max_m": 0.0036835558535982527,
+            "source_to_result_mean_m": 0.0002127035778684249,
+            "samples": 443321
+          },
+          "process_wall_s": 7.677,
+          "peak_working_set_bytes": 160055296,
+          "source_materials": 1,
+          "load_s": 0.5145964,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 7488,
+            "bounds_m": {
+              "min": [
+                -0.9518424868583679,
+                -0.24554701149463654,
+                -0.6826009154319763
+              ],
+              "max": [
+                0.9511493444442749,
+                0.24702252447605133,
+                0.665576696395874
+              ]
+            },
+            "surface_area_m2": 7.919966997595623,
+            "repeated_index_triangles": 0,
+            "triangles": 161704,
+            "boundary_edges": 0,
+            "referenced_vertices": 77361,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 161704,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.00471649364551166,
+            "locked_components": 0,
+            "run_s": 0.0537949,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 160067584,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.9520206451416016,
+                -0.24554701149463654,
+                -0.6830477714538574
+              ],
+              "max": [
+                0.9511882066726685,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.826180520242098,
+            "repeated_index_triangles": 0,
+            "triangles": 651924,
+            "boundary_edges": 0,
+            "referenced_vertices": 325960,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 5.6261091,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.001897784057496114,
+            "max_relative_difference": 0.0028074397152454003
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0019392330523534652,
+            "result_to_source_mean_m": 9.144886265380048E-05,
+            "max_m": 0.009210360985628375,
+            "source_to_result_mean_m": 0.0005853549770817577,
+            "samples": 396230
+          },
+          "process_wall_s": 6.749,
+          "peak_working_set_bytes": 160067584,
+          "source_materials": 1,
+          "load_s": 0.5551192,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 3756,
+            "bounds_m": {
+              "min": [
+                -0.9517677426338196,
+                -0.24554701149463654,
+                -0.6824358105659485
+              ],
+              "max": [
+                0.9511493444442749,
+                0.24702252447605133,
+                0.6657203435897827
+              ]
+            },
+            "surface_area_m2": 7.913724550549377,
+            "repeated_index_triangles": 0,
+            "triangles": 63847,
+            "boundary_edges": 0,
+            "referenced_vertices": 30270,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 63847,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.007602619957213452,
+            "locked_components": 0,
+            "run_s": 0.0499214,
+            "target_met": true,
+            "passes": 1
+          }
+        }
+      ],
+      "original_unchanged": true
+    },
+    {
+      "class": "armour_generated_high",
+      "path": "Creatures/Undead/Skeletal Mage/Models3D/Meshy-High-v1/21-Bracal-Esquerdo/model.glb",
+      "sha256": "5360975efe03ffd0b5bc411c57cdbe7659183286423c77950b4303a6d4096744",
+      "bytes": 28068616,
+      "runs": [
+        {
+          "peak_working_set_bytes_after_load": 320729088,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 15.3695118,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00015963736879501405,
+            "max_relative_difference": 0.0002137482900136799
+          },
+          "ratio": 0.5,
+          "distance": {
+            "p95_m": 0.0001427038080823415,
+            "result_to_source_mean_m": 2.2165362030780935E-06,
+            "max_m": 0.0009098066914556891,
+            "source_to_result_mean_m": 4.106344402862823E-05,
+            "samples": 917039
+          },
+          "process_wall_s": 18.588,
+          "peak_working_set_bytes": 320729088,
+          "source_materials": 1,
+          "load_s": 1.0667901,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 15,
+            "bounds_m": {
+              "min": [
+                -0.4549429714679718,
+                -0.9517868757247925,
+                -0.34830033779144287
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.380559135286378,
+            "repeated_index_triangles": 0,
+            "triangles": 584772,
+            "boundary_edges": 0,
+            "referenced_vertices": 292326,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 584772,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0001297498820349574,
+            "locked_components": 0,
+            "run_s": 1.330761,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 320724992,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 12.3279721,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00033099932426216205,
+            "max_relative_difference": 0.0004967129291453616
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.00023176635253079463,
+            "result_to_source_mean_m": 8.546534823795228E-06,
+            "max_m": 0.0011827093325531557,
+            "source_to_result_mean_m": 8.278915035649929E-05,
+            "samples": 770846
+          },
+          "process_wall_s": 15.671,
+          "peak_working_set_bytes": 320724992,
+          "source_materials": 1,
+          "load_s": 0.9898561,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 24,
+            "bounds_m": {
+              "min": [
+                -0.4548259675502777,
+                -0.9517868757247925,
+                -0.34830033779144287
+              ],
+              "max": [
+                0.4463738799095154,
+                0.9495944380760193,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.379610332121449,
+            "repeated_index_triangles": 0,
+            "triangles": 292386,
+            "boundary_edges": 0,
+            "referenced_vertices": 146133,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 292386,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0002461849362589419,
+            "locked_components": 0,
+            "run_s": 1.5832678,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 320720896,
+          "candidate": "simplify",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 13.9649911,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0009134829005170154,
+            "max_relative_difference": 0.0010889973713856553
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0004196749463762306,
+            "result_to_source_mean_m": 3.717568996923456E-05,
+            "max_m": 0.0014244305319188202,
+            "source_to_result_mean_m": 0.00016225916112018533,
+            "samples": 683128
+          },
+          "process_wall_s": 18.218,
+          "peak_working_set_bytes": 320720896,
+          "source_materials": 1,
+          "load_s": 1.15051,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 25,
+            "bounds_m": {
+              "min": [
+                -0.4544421434402466,
+                -0.9517868757247925,
+                -0.34830033779144287
+              ],
+              "max": [
+                0.4463738799095154,
+                0.9495944380760193,
+                0.3478037416934967
+              ]
+            },
+            "surface_area_m2": 5.378958146346736,
+            "repeated_index_triangles": 0,
+            "triangles": 116948,
+            "boundary_edges": 0,
+            "referenced_vertices": 58415,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 116948,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0005189990042708814,
+            "locked_components": 0,
+            "run_s": 2.157643,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 320729088,
+          "candidate": "simplify_lock",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 12.6059871,
+          "source_has_uv": false,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.00033099932426216205,
+            "max_relative_difference": 0.0004967129291453616
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.00023176635253079463,
+            "result_to_source_mean_m": 8.546534823795228E-06,
+            "max_m": 0.0011827093325531557,
+            "source_to_result_mean_m": 8.278915035649929E-05,
+            "samples": 770846
+          },
+          "process_wall_s": 15.937,
+          "peak_working_set_bytes": 320729088,
+          "source_materials": 1,
+          "load_s": 0.9014834,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 24,
+            "bounds_m": {
+              "min": [
+                -0.4548259675502777,
+                -0.9517868757247925,
+                -0.34830033779144287
+              ],
+              "max": [
+                0.4463738799095154,
+                0.9495944380760193,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.379610332121449,
+            "repeated_index_triangles": 0,
+            "triangles": 292386,
+            "boundary_edges": 0,
+            "referenced_vertices": 146133,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 292386,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.0002461849362589419,
+            "locked_components": 0,
+            "run_s": 1.5944805,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 320724992,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 11.281311,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.0006068320944806304,
+            "max_relative_difference": 0.000710777978805893
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.0004946707337959337,
+            "result_to_source_mean_m": 1.0197178192164304E-05,
+            "max_m": 0.0041538535865351806,
+            "source_to_result_mean_m": 0.000158843694153662,
+            "samples": 766959
+          },
+          "process_wall_s": 12.96,
+          "peak_working_set_bytes": 320724992,
+          "source_materials": 1,
+          "load_s": 0.8048621,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 7666,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9517582058906555,
+                -0.34829768538475037
+              ],
+              "max": [
+                0.4463738799095154,
+                0.9493637681007385,
+                0.34767237305641174
+              ]
+            },
+            "surface_area_m2": 5.4559750539945195,
+            "repeated_index_triangles": 0,
+            "triangles": 291054,
+            "boundary_edges": 0,
+            "referenced_vertices": 142246,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 291054,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.005068062508241378,
+            "locked_components": 0,
+            "run_s": 0.0786632,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 320729088,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.45494863390922546,
+                -0.9518117308616638,
+                -0.3483343720436096
+              ],
+              "max": [
+                0.4464164972305298,
+                0.9496075510978699,
+                0.34784021973609924
+              ]
+            },
+            "surface_area_m2": 5.378249551251619,
+            "repeated_index_triangles": 0,
+            "triangles": 1169546,
+            "boundary_edges": 0,
+            "referenced_vertices": 584713,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "measure_s": 9.5953127,
+          "source_has_uv": false,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.001710163175354504,
+            "max_relative_difference": 0.0020160701241782324
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.0011354239262064958,
+            "result_to_source_mean_m": 5.789425188683581E-05,
+            "max_m": 0.007291933380082747,
+            "source_to_result_mean_m": 0.00036326739448485913,
+            "samples": 680493
+          },
+          "process_wall_s": 11.073,
+          "peak_working_set_bytes": 320729088,
+          "source_materials": 1,
+          "load_s": 0.7617592,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 5797,
+            "bounds_m": {
+              "min": [
+                -0.4542863070964813,
+                -0.9517090916633606,
+                -0.34829768538475037
+              ],
+              "max": [
+                0.4461378753185272,
+                0.9485419392585754,
+                0.3478037416934967
+              ]
+            },
+            "surface_area_m2": 5.4960876765430395,
+            "repeated_index_triangles": 0,
+            "triangles": 116044,
+            "boundary_edges": 0,
+            "referenced_vertices": 55780,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 1,
+            "source_incomplete": false,
+            "carried_by_vertices": 116044,
+            "source_layers": 1,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.006919052271249948,
+            "locked_components": 0,
+            "run_s": 0.0633259,
+            "target_met": true,
+            "passes": 1
+          }
+        }
+      ],
+      "original_unchanged": true
+    },
+    {
+      "class": "garment_authored_low_uv",
+      "path": "Creatures/Undead/Skeletal Mage/Models3D/18-Tunica/Export/18-Tunica-v10.glb",
+      "sha256": "4b5e0d652275646bb3e670c4f1cf7803d31f02b41c3f5012b8a7d178cd68fdd1",
+      "bytes": 57910868,
+      "runs": [
+        {
+          "peak_working_set_bytes_after_load": 67223552,
+          "candidate": "simplify",
+          "result_has_uv": true,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.4926912,
+          "source_has_uv": true,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.008546022540261992,
+            "max_relative_difference": 0.02254428341384863
+          },
+          "ratio": 0.5,
+          "distance": {
+            "p95_m": 0.00651003361787113,
+            "result_to_source_mean_m": 0.0016125193002524912,
+            "max_m": 0.024930315071322137,
+            "source_to_result_mean_m": 0.002010141821649102,
+            "samples": 48034
+          },
+          "process_wall_s": 0.614,
+          "peak_working_set_bytes": 67223552,
+          "source_materials": 1,
+          "load_s": 0.0735647,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 11,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18507631123065948
+              ]
+            },
+            "surface_area_m2": 3.9049726990900395,
+            "repeated_index_triangles": 0,
+            "triangles": 5500,
+            "boundary_edges": 0,
+            "referenced_vertices": 2642,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 5500,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.16299405694007874,
+            "locked_components": 0,
+            "run_s": 0.0098204,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 67223552,
+          "candidate": "simplify",
+          "result_has_uv": true,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.4842451,
+          "source_has_uv": true,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.009574115477436368,
+            "max_relative_difference": 0.025256377659123655
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.007261902650939704,
+            "result_to_source_mean_m": 0.0018546286564743836,
+            "max_m": 0.025334429185995582,
+            "source_to_result_mean_m": 0.0022897491910379673,
+            "samples": 47730
+          },
+          "process_wall_s": 0.616,
+          "peak_working_set_bytes": 67223552,
+          "source_materials": 1,
+          "load_s": 0.0864425,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 13,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1265827715396881,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18507631123065948
+              ]
+            },
+            "surface_area_m2": 3.907375774118433,
+            "repeated_index_triangles": 0,
+            "triangles": 4892,
+            "boundary_edges": 0,
+            "referenced_vertices": 2338,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 4892,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.6933019161224365,
+            "locked_components": 0,
+            "run_s": 0.0077852,
+            "target_met": false,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 67211264,
+          "candidate": "simplify",
+          "result_has_uv": true,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.4454081,
+          "source_has_uv": true,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.009574115477436368,
+            "max_relative_difference": 0.025256377659123655
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.007098572799629263,
+            "result_to_source_mean_m": 0.0018372319158982144,
+            "max_m": 0.025334429185995582,
+            "source_to_result_mean_m": 0.0022839390363093336,
+            "samples": 47728
+          },
+          "process_wall_s": 0.584,
+          "peak_working_set_bytes": 67211264,
+          "source_materials": 1,
+          "load_s": 0.0919522,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 12,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1265827715396881,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18507631123065948
+              ]
+            },
+            "surface_area_m2": 3.898069951043981,
+            "repeated_index_triangles": 0,
+            "triangles": 4888,
+            "boundary_edges": 0,
+            "referenced_vertices": 2336,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 4888,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.8661947250366211,
+            "locked_components": 0,
+            "run_s": 0.0093736,
+            "target_met": false,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 67010560,
+          "candidate": "simplify_lock",
+          "result_has_uv": true,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.4616146,
+          "source_has_uv": true,
+          "result_materials": 1,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.005140464685871875,
+            "max_relative_difference": 0.013560471226375116
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.005314112421417411,
+            "result_to_source_mean_m": 0.0011210591097105338,
+            "max_m": 0.01871662853586528,
+            "source_to_result_mean_m": 0.0014128936431712798,
+            "samples": 49137
+          },
+          "process_wall_s": 0.621,
+          "peak_working_set_bytes": 67010560,
+          "source_materials": 1,
+          "load_s": 0.0928867,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 25,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 3.9387706512248295,
+            "repeated_index_triangles": 0,
+            "triangles": 7706,
+            "boundary_edges": 0,
+            "referenced_vertices": 3745,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 0,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 7706,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.029839955270290375,
+            "locked_components": 0,
+            "run_s": 0.0068988,
+            "target_met": false,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 67219456,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.3782918,
+          "source_has_uv": true,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.031034744562247713,
+            "max_relative_difference": 0.06617324828358573
+          },
+          "ratio": 0.25,
+          "distance": {
+            "p95_m": 0.012395285387689326,
+            "result_to_source_mean_m": 0.0027657157573922385,
+            "max_m": 0.04743442497736104,
+            "source_to_result_mean_m": 0.004931325782093704,
+            "samples": 45959
+          },
+          "process_wall_s": 0.512,
+          "peak_working_set_bytes": 67219456,
+          "source_materials": 1,
+          "load_s": 0.0991082,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 960,
+            "bounds_m": {
+              "min": [
+                -0.35533976554870605,
+                0.13072098791599274,
+                -0.26413506269454956
+              ],
+              "max": [
+                0.3531770706176758,
+                1.5739613771438599,
+                0.17884443700313568
+              ]
+            },
+            "surface_area_m2": 4.20894213985561,
+            "repeated_index_triangles": 0,
+            "triangles": 2285,
+            "boundary_edges": 0,
+            "referenced_vertices": 567,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 104,
+            "result_cross_layer_pairs": 10,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 2181,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.03608259853864837,
+            "locked_components": 0,
+            "run_s": 0.0009535,
+            "target_met": true,
+            "passes": 1
+          }
+        },
+        {
+          "peak_working_set_bytes_after_load": 67223552,
+          "candidate": "sloppy",
+          "result_has_uv": false,
+          "source": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 0,
+            "bounds_m": {
+              "min": [
+                -0.3612895905971527,
+                0.1256832331418991,
+                -0.2790626287460327
+              ],
+              "max": [
+                0.3611212968826294,
+                1.57672917842865,
+                0.18625888228416443
+              ]
+            },
+            "surface_area_m2": 4.026724725326452,
+            "repeated_index_triangles": 0,
+            "triangles": 11000,
+            "boundary_edges": 0,
+            "referenced_vertices": 5392,
+            "zero_area_triangles": 0,
+            "components": 2
+          },
+          "measure_s": 0.3862249,
+          "source_has_uv": true,
+          "result_materials": null,
+          "silhouette": {
+            "views": 7,
+            "resolution": 256,
+            "max_difference_area_m2": 0.051179751528711855,
+            "max_relative_difference": 0.11441647597254005
+          },
+          "ratio": 0.1,
+          "distance": {
+            "p95_m": 0.023990496961249913,
+            "result_to_source_mean_m": 0.005615044388612269,
+            "max_m": 0.06836960198853997,
+            "source_to_result_mean_m": 0.009347231309244284,
+            "samples": 45588
+          },
+          "process_wall_s": 0.517,
+          "peak_working_set_bytes": 67223552,
+          "source_materials": 1,
+          "load_s": 0.0906154,
+          "result": {
+            "inconsistent_winding_edges": 0,
+            "non_manifold_edges": 392,
+            "bounds_m": {
+              "min": [
+                -0.3450475037097931,
+                0.13474634289741516,
+                -0.2638213336467743
+              ],
+              "max": [
+                0.3349050283432007,
+                1.5706409215927124,
+                0.17833825945854187
+              ]
+            },
+            "surface_area_m2": 3.730253785930332,
+            "repeated_index_triangles": 0,
+            "triangles": 827,
+            "boundary_edges": 0,
+            "referenced_vertices": 196,
+            "zero_area_triangles": 0,
+            "components": 1
+          },
+          "exit_code": 0,
+          "layers": {
+            "source_cross_layer_pairs": 0,
+            "carried_by_nearest": 64,
+            "result_cross_layer_pairs": 0,
+            "result_layers": 2,
+            "source_incomplete": false,
+            "carried_by_vertices": 763,
+            "source_layers": 2,
+            "result_incomplete": false
+          },
+          "run": {
+            "simplifier_error_m": 0.04021995777672771,
+            "locked_components": 0,
+            "run_s": 0.0010018,
+            "target_met": true,
+            "passes": 1
+          }
+        }
+      ],
+      "original_unchanged": true
+    }
+  ]
+}

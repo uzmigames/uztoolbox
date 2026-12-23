@@ -1,0 +1,99 @@
+#include "picture.hpp"
+
+#include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+
+using Microsoft::WRL::ComPtr;
+
+namespace catalog {
+namespace {
+
+void check(HRESULT hr, const char* what) {
+    if (FAILED(hr)) throw std::runtime_error(std::string("Picture: ") + what);
+}
+
+IWICImagingFactory* factory() {   // free-threaded; every calling thread joins the multithreaded apartment first
+    thread_local const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    (void)apartment;
+    static const ComPtr<IWICImagingFactory> shared = [] {
+        ComPtr<IWICImagingFactory> made;
+        check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&made)), "no imaging component");
+        return made;
+    }();
+    return shared.Get();
+}
+
+Picture decode(IWICBitmapDecoder* decoder, int side) {
+    ComPtr<IWICBitmapFrameDecode> frame;
+    check(decoder->GetFrame(0, &frame), "no image in the file");
+    ComPtr<IWICBitmapSource> source = frame;
+    UINT width = 0, height = 0;
+    check(source->GetSize(&width, &height), "no size");
+    if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Picture: size out of range");
+    if (side > 0) {
+        const UINT edge = std::min(width, height);
+        const WICRect centre{static_cast<INT>((width - edge) / 2), static_cast<INT>((height - edge) / 2), static_cast<INT>(edge), static_cast<INT>(edge)};
+        ComPtr<IWICBitmapClipper> crop;
+        check(factory()->CreateBitmapClipper(&crop), "no clipper");
+        check(crop->Initialize(source.Get(), &centre), "cannot crop");
+        ComPtr<IWICBitmapScaler> scale;
+        check(factory()->CreateBitmapScaler(&scale), "no scaler");
+        check(scale->Initialize(crop.Get(), side, side, WICBitmapInterpolationModeFant), "cannot resize");
+        source = scale;
+        width = height = static_cast<UINT>(side);
+    }
+    ComPtr<IWICFormatConverter> rgba;
+    check(factory()->CreateFormatConverter(&rgba), "no converter");
+    check(rgba->Initialize(source.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom), "unsupported pixels");
+    Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
+    check(rgba->CopyPixels(nullptr, width * 4, static_cast<UINT>(out.rgba.size()), out.rgba.data()), "cannot decode");
+    return out;
+}
+
+}  // namespace
+
+Picture read_picture(const std::filesystem::path& file, int side) {
+    ComPtr<IWICBitmapDecoder> decoder;
+    check(factory()->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder), "cannot open the file");
+    return decode(decoder.Get(), side);
+}
+
+Picture read_picture(const std::uint8_t* bytes, std::size_t size) {
+    ComPtr<IWICStream> stream;
+    check(factory()->CreateStream(&stream), "no stream");
+    check(stream->InitializeFromMemory(const_cast<BYTE*>(bytes), static_cast<DWORD>(size)), "no stream");
+    ComPtr<IWICBitmapDecoder> decoder;
+    check(factory()->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder), "not a PNG or JPEG");
+    return decode(decoder.Get(), 0);
+}
+
+void write_png(const std::filesystem::path& file, const Picture& picture) {
+    ComPtr<IWICStream> stream;
+    check(factory()->CreateStream(&stream), "no stream");
+    check(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE), "cannot write the file");
+    ComPtr<IWICBitmapEncoder> encoder;
+    check(factory()->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder), "no PNG encoder");
+    check(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "no PNG encoder");
+    ComPtr<IWICBitmapFrameEncode> frame;
+    check(encoder->CreateNewFrame(&frame, nullptr), "no frame");
+    check(frame->Initialize(nullptr), "no frame");
+    check(frame->SetSize(picture.width, picture.height), "no size");
+    ComPtr<IWICBitmap> bitmap;
+    check(factory()->CreateBitmapFromMemory(picture.width, picture.height, GUID_WICPixelFormat32bppRGBA, picture.width * 4,
+                                            static_cast<UINT>(picture.rgba.size()), const_cast<BYTE*>(picture.rgba.data()), &bitmap), "no pixels");
+    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    check(frame->SetPixelFormat(&format), "no pixel format");
+    ComPtr<IWICFormatConverter> bgr;
+    check(factory()->CreateFormatConverter(&bgr), "no converter");
+    check(bgr->Initialize(bitmap.Get(), format, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom), "no conversion");
+    check(frame->WriteSource(bgr.Get(), nullptr), "cannot write");
+    check(frame->Commit(), "cannot write");
+    check(encoder->Commit(), "cannot write");
+}
+
+}  // namespace catalog

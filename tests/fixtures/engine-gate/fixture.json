@@ -1,0 +1,56 @@
+{
+  "schema": "uzasset.engine-gate-fixture/1",
+  "name": "ToolboxFixture",
+  "exe": "E:\\UzmiGames\\Assets3D\\_tmp\\toolbox-completion-20261102\\build-painter-export\\Release\\UzAsset3D.exe",
+  "exe_sha256": "3f66d94334b269444e64d79f48e7ce21ec44e08445afc278ae7108c62ee835bf",
+  "blender": "5.2.3 LTS",
+  "sets": [
+    "Body",
+    "Hair"
+  ],
+  "masked_sets": [
+    "Hair"
+  ],
+  "maps": "src/maps",
+  "fbx": "export/SKM_ToolboxFixture.fbx",
+  "rest": "export/skm_rest.json",
+  "glb": "deliver/SKM_ToolboxFixture.glb",
+  "bridge_measures": {
+    "max_bone_head_error_m": 6.434605204219679E-08,
+    "mesh_objects": 1,
+    "vertices": 588,
+    "polygons": 960,
+    "max_position_error_m": 1.7136335372924805E-07,
+    "max_weight_error": 0.0,
+    "vertices_without_weights": 0,
+    "max_uv_error": 0.0,
+    "max_loop_normal_angle_deg": 0.02866989149282303
+  },
+  "files": {
+    "blender-bridge.log": "ff03de3754a016a7deb9e0f4a42fec764ad00a70f0c000ea72776edd465a0336",
+    "deliver/report.json": "85db961017ccdc60318956355ea1dc0991aa95c4dccc2d02d6e361dad548f7da",
+    "deliver/SKM_ToolboxFixture.glb": "561a108c6cbd640fd82a707759b08ee8ae22328f8f8f83c606b5922f3de59955",
+    "deliver/SKM_ToolboxFixture.lineage.json": "8b7732f9e2f82d1daaacb48c703ba40c8b4fbd1666218a7699235b6052ff8139",
+    "export/fbx-bridge-report.json": "9fbe715439f58a4baeca67d9e7ea41eb52a2c2810f00cb935aca8df83d21c456",
+    "export/skm_rest.json": "4ed6eb9b53d8e7cc0cbef61e84cba7afcb53c322ac8de7530b882d611d027eb9",
+    "export/SKM_ToolboxFixture.fbx": "c30aa72f3d05d9aca8016996a6b0f1a135203fd7b7bef6ce066c47cad8d470f3",
+    "src/body.glb": "0ba8aeafcd66b90553878d905276f97f31fae9af945833d5bd80289e7251dbdd",
+    "src/delivery.json": "ef2056a0e32aa307c6f13b7240b493948c2a2ac2d799376c7b5e5939a7b5ab96",
+    "src/Hair_BaseColorAlpha.png": "dbe33e789f6371d3f6574c9d4756fda0fbc75ea7881de5d11b1b58f3aaef54d1",
+    "src/hair.glb": "effc52129477b9d669746c6b943036b377f4e4f093c507a70a4f1b29956da2ac",
+    "src/skeleton.json": "f4a4e071cb7f329e6c490e4525c6aa5bbfcc0dc355c5f403526a317fea0b6b34",
+    "src/w-body.json": "11c1c7f6c489246613713ff3bcda83132fba896b14be51e2a091e13723f97255",
+    "src/w-hair.json": "b310f6a204b47ec499763423b578dad68de4c5b86c30eeae8684a27dafe99f58",
+    "src/maps/Body_BaseColor.png": "6f5debc47b3ef6eccee5bfd367f496709904333532ed6a61354e653a32d3f2eb",
+    "src/maps/Body_Normal.png": "aba951f5b58ab56cd11a27fec50687f55217d38c806c906ce4b048e9713bd1fc",
+    "src/maps/Body_ORM.png": "a0151ba7d8e31304e9b736bde2e7880e7e8b907a46fb54c2ba5bdf3dda412ab3",
+    "src/maps/Hair_BaseColor.png": "8394b7d38958316bf8b5a7ca3c407ef0dd01d95adeb4e5d9976dd8a06126c7c5",
+    "src/maps/Hair_Normal.png": "aba951f5b58ab56cd11a27fec50687f55217d38c806c906ce4b048e9713bd1fc",
+    "src/maps/Hair_Opacity.png": "ef4b795952baa1fe6381bba3b7efb302364851fa2617c52a8bfe06bdc5e8fd2b",
+    "src/maps/Hair_ORM.png": "e5a12025edb38abce056824dc630c96c9406a4db99a7da20f0ef058c83d3f7fb",
+    "weights-body/report.json": "b836f2a52b31faeb60fc1db13cc4101d596f81e12e4ce65fabe94adab5fce71d",
+    "weights-body/weights.json": "11c1c7f6c489246613713ff3bcda83132fba896b14be51e2a091e13723f97255",
+    "weights-hair/report.json": "c7523269e5772a0ff9bbc4ed14c77d3249752bfc841f3f8c1649c13185c09056",
+    "weights-hair/weights.json": "b310f6a204b47ec499763423b578dad68de4c5b86c30eeae8684a27dafe99f58"
+  }
+}

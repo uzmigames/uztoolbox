@@ -1,0 +1,10 @@
+# Pinned third-party sources are stored byte-for-byte (no line-ending conversion) so the SHA-256 in README.md holds in every checkout.
+mikktspace/** -text
+spng/** -text
+miniz/** -text
+nlohmann/** -text
+httplib.h -text
+httplib.LICENSE -text
+cgltf.h -text
+meshoptimizer/** -text
+xatlas/** -text

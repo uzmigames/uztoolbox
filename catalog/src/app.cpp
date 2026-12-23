@@ -1,0 +1,638 @@
+#include "app.hpp"
+
+#include <imgui_impl_dx11.h>
+#include <imgui_impl_win32.h>
+#include <imgui_internal.h>
+
+#include <dwmapi.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+
+namespace catalog {
+namespace {
+
+std::wstring own_path() {
+    std::wstring path(32768, L'\0');
+    path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+    return path;
+}
+
+std::filesystem::file_time_type stamp(const std::filesystem::path& file) {
+    std::error_code none;
+    const auto time = std::filesystem::last_write_time(file, none);
+    return none ? std::filesystem::file_time_type{} : time;
+}
+
+}  // namespace
+
+App::App(std::filesystem::path root, HWND window, float scale)
+    : root_(std::move(root)), cache_(root_ / "Pipeline/panel/cache"), window_(window), scale_(scale),
+      wake_event_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.ConfigInputTextCursorBlink = false;   // a blinking caret would keep the program drawing
+    std::error_code none;
+    if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf", none)) {
+        io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/segoeui.ttf");
+        if (std::filesystem::exists("C:/Windows/Fonts/seguisb.ttf", none)) io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/seguisb.ttf");
+    }
+    set_scale(scale);
+    if (window_) ImGui_ImplWin32_Init(window_);
+    ImGui_ImplDX11_Init(renderer_.device(), renderer_.context());
+    loads_ = std::make_unique<Worker>(wake_event_);
+    pictures_ = std::make_unique<Worker>(wake_event_);
+}
+
+App::~App() {
+    ++load_;
+    ++source_load_;
+    loads_.reset();
+    pictures_.reset();
+    ImGui_ImplDX11_Shutdown();
+    if (window_) ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+    CloseHandle(wake_event_);
+}
+
+void App::set_scale(float scale) {
+    scale_ = scale;
+    auto& style = ImGui::GetStyle();
+    style = ImGuiStyle();
+    const auto color = [&](ImGuiCol at, unsigned rgb, float alpha = 1) {
+        style.Colors[at] = ImVec4((rgb >> 16 & 255) / 255.f, (rgb >> 8 & 255) / 255.f, (rgb & 255) / 255.f, alpha);
+    };
+    // palette of the former web viewer: list left, model in the middle, its data on the right
+    color(ImGuiCol_Text, 0xe5e4e0); color(ImGuiCol_TextDisabled, 0x999a9d);
+    color(ImGuiCol_WindowBg, 0x2d2e31); color(ImGuiCol_ChildBg, 0x2d2e31, 0); color(ImGuiCol_PopupBg, 0x2d2e31);
+    color(ImGuiCol_Border, 0x434448); color(ImGuiCol_Separator, 0x434448);
+    for (const auto at : {ImGuiCol_FrameBg, ImGuiCol_Button, ImGuiCol_Header}) color(at, 0x36373a);
+    for (const auto at : {ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive, ImGuiCol_HeaderHovered, ImGuiCol_HeaderActive}) color(at, 0x47484c);
+    color(ImGuiCol_CheckMark, 0xd6c9a6); color(ImGuiCol_SliderGrab, 0xd6c9a6); color(ImGuiCol_SliderGrabActive, 0xe8ddbd);
+    color(ImGuiCol_TextSelectedBg, 0xd6c9a6, .35f); color(ImGuiCol_NavCursor, 0xd6c9a6);
+    color(ImGuiCol_ScrollbarBg, 0, 0); color(ImGuiCol_ScrollbarGrab, 0x54555a); color(ImGuiCol_ScrollbarGrabHovered, 0x77787d); color(ImGuiCol_ScrollbarGrabActive, 0x77787d);
+    style.WindowPadding = {8, 8}; style.FramePadding = {7, 4}; style.ItemSpacing = {6, 5};
+    style.FrameRounding = 4; style.PopupRounding = 4; style.ScrollbarSize = 8; style.ScrollbarRounding = 8; style.GrabRounding = 4; style.GrabMinSize = 10;
+    style.WindowBorderSize = 0; style.FrameBorderSize = 1; style.ChildBorderSize = 0;
+    style.FontSizeBase = 17;
+    style.ScaleAllSizes(scale);
+    style.FontScaleDpi = scale;
+    wake();
+}
+
+// ---- what is open
+
+void App::read_index() {
+    try {
+        library_ = read_library(cache_ / "catalog.json");
+    } catch (const std::exception& e) {
+        if (library_.entries.empty()) status_ = e.what();
+        wake();
+        return;
+    }
+    for (auto it = tiles_.begin(); it != tiles_.end();)   // a picture that was replaced is read again
+        it = !it->second.loading && stamp(it->first) != it->second.time ? tiles_.erase(it) : std::next(it);
+    if (entry_id_.empty()) return;
+    const auto now = find(library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
+    if (!now.model) return;
+    const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
+    const bool picture = now.model->glb.empty();
+    if (file != shown_file_ || (picture && now.model->time != shown_time_)) show(*now.entry, *now.model, true);
+    else shown_ = *now.model;
+    wake();
+}
+
+void App::open(const std::string& wanted) {
+    if (wanted.ends_with(".glb")) {   // any GLB, for the checks: older previews are not in the list
+        Entry entry;
+        entry.id = "file";
+        entry.name = wide(wanted).stem().string();
+        Listed model;
+        model.glb = wanted;
+        model.painted = true;
+        show(entry, model, false);
+        return;
+    }
+    const auto found = find(library_, wanted);
+    // a variant is the same body in other colours: the camera, the clip and the moment stay, to compare them
+    if (found.model) show(*found.entry, *found.model, found.entry->id == entry_id_ && same_mesh(found.model->piece, piece_));
+    else if (!wanted.empty()) throw std::runtime_error("no model called " + wanted + " in the list");
+}
+
+void App::show(const Entry& entry, const Listed& model, bool keep) {
+    entry_id_ = entry.id;
+    piece_ = model.piece;
+    shown_ = model;
+    shown_name_ = entry.name;
+    shown_family_ = entry.family;
+    several_ = entry.models.size() > 1;
+    shown_file_ = model.glb.empty() ? model.picture : model.glb;
+    shown_time_ = model.time;
+    const int request = ++load_;
+    status_ = shown_file_.empty() ? "The first preview of this model is being prepared." : keep ? "" : "loading...";
+    if (window_) SetWindowTextW(window_, (wide(entry.name).wstring() + L" - Catalogue").c_str());
+    wake();
+    if (shown_file_.empty()) {
+        renderer_.close();
+        whole_ = {};
+        model_changed_ = true;
+        return;
+    }
+    const auto file = root_ / wide(shown_file_);
+    const auto failed = [this, request](const std::string& why) -> Worker::Apply {
+        return [this, request, why] {
+            if (load_ != request) return;
+            renderer_.close();
+            whole_ = {};
+            model_changed_ = true;
+            status_ = "This model could not be opened. " + why;
+        };
+    };
+    if (model.glb.empty()) {
+        loads_->post([this, request, file, keep, failed]() -> Worker::Apply {
+            if (load_ != request) return {};
+            try {
+                auto read = std::make_shared<Picture>(read_picture(file));
+                return [this, request, read, keep] {
+                    if (load_ != request) return;
+                    renderer_.close();
+                    whole_ = {};
+                    whole_ = renderer_.upload(*read, Texel::Color, true);
+                    if (!keep) whole_pan_ = {};
+                    model_changed_ = true;
+                    status_.clear();
+                };
+            } catch (const std::exception& e) {
+                return failed(e.what());
+            }
+        });
+        return;
+    }
+    loads_->post([this, request, file, keep, painted = model.painted, failed]() -> Worker::Apply {
+        const auto stop = [this, request] { return load_ != request; };
+        if (stop()) return {};
+        try {
+            auto loaded = std::make_shared<Model>(load_glb(file, stop));
+            return [this, request, loaded, keep, painted] {
+                if (load_ == request) apply(std::move(*loaded), painted, keep);
+            };
+        } catch (const std::exception& e) {
+            return failed(e.what());
+        }
+    });
+}
+
+void App::apply(Model&& model, bool painted, bool keep) {
+    keep = keep && renderer_.model();
+    std::string clip;   // what the owner is looking at, carried over to a newer version of the same model
+    if (keep && view_.clip >= 0) clip = renderer_.model()->clips[view_.clip].name;
+    whole_ = {};
+    renderer_.open(std::move(model), painted);
+    const auto& m = *renderer_.model();
+    model_changed_ = true;
+    status_.clear();
+    const auto same = std::find_if(m.clips.begin(), m.clips.end(), [&](const Clip& c) { return c.name == clip; });
+    if (keep && !clip.empty() && same != m.clips.end()) {
+        view_.clip = static_cast<int>(same - m.clips.begin());
+        view_.time = std::min(view_.time, same->duration);
+    } else {
+        view_.clip = m.start_clip();
+        view_.time = 0;
+        playing = window_ != nullptr;
+    }
+    if (!keep) {   // a long body says little from the front
+        const bool wide_enough = m.box.hi.z - m.box.lo.z <= (m.box.hi.x - m.box.lo.x) * 1.3f;
+        show_side(m.clips.empty() && wide_enough ? Side::Front : Side::Quarter);
+        view_.uv_zoom = 1;
+        view_.uv_centre = {.5f, .5f};
+    }
+    wake();
+}
+
+void App::show_side(Side side) {
+    if (const auto* m = renderer_.model()) {   // what the clip shows, not the rest pose: folded wings fill the view too
+        Box box = m->box;
+        if (view_.clip >= 0) {
+            box = pose_box(*m, view_.clip, 0);
+            for (int i = 1; i < 4; ++i) {
+                const Box b = pose_box(*m, view_.clip, m->clips[view_.clip].duration * i / 4);
+                box.lo = {std::min(box.lo.x, b.lo.x), std::min(box.lo.y, b.lo.y), std::min(box.lo.z, b.lo.z)};
+                box.hi = {std::max(box.hi.x, b.hi.x), std::max(box.hi.y, b.hi.y), std::max(box.hi.z, b.hi.z)};
+            }
+        }
+        view_.camera.frame(box, side);
+    }
+    wake();
+}
+
+void App::open_texture(const std::string& kind, int channel) {
+    for (const auto& set : shown_.textures)
+        for (const auto& map : set.maps) {
+            if (map.kind != kind) continue;
+            source_file_ = map;
+            source_set_ = set.name;
+            channel_ = channel;
+            source_pan_ = {};
+            source_ = {};
+            source_ready_ = false;
+            window_open_ = true;
+            const int request = ++source_load_;
+            loads_->post([this, request, file = root_ / wide(map.path), normal = kind == "normal"]() -> Worker::Apply {
+                if (source_load_ != request) return {};
+                std::shared_ptr<Picture> read;
+                try {
+                    read = std::make_shared<Picture>(read_picture(file));
+                } catch (const std::exception&) {}   // the preview copy stays in the window
+                return [this, request, read] {
+                    if (source_load_ != request || !window_open_ || !read) return;
+                    source_ = renderer_.upload(*read, Texel::Data, true);
+                    source_ready_ = true;
+                };
+            });
+            wake();
+            return;
+        }
+}
+
+bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
+bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_; }
+
+// ---- work beside the drawing
+
+std::vector<HANDLE> App::handles() const {
+    std::vector<HANDLE> all{wake_event_};
+    for (const auto* child : {&lister_, &builder_}) if (child->running()) all.push_back(child->handle());
+    for (const auto& w : watches_) all.push_back(w->handle());
+    return all;
+}
+
+DWORD App::next_deadline() const {
+    ULONGLONG at = 0;
+    if (refresh_at_ && !lister_.running()) at = refresh_at_;
+    if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
+    if (!at) return INFINITE;
+    const auto now = GetTickCount64();
+    return at > now ? static_cast<DWORD>(at - now) : 0;
+}
+
+void App::poll() {
+    if (loads_->run_finished() | pictures_->run_finished()) wake();
+    if (!helpers_) return;
+    if (watches_.empty())
+        for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
+    for (auto& w : watches_)
+        if (WaitForSingleObject(w->handle(), 0) == WAIT_OBJECT_0 && w->changed() && !refresh_at_)
+            refresh_at_ = std::max(GetTickCount64() + 2000, refreshed_ + 20000);   // let the writer finish; at most three times a minute
+    run_helpers();
+}
+
+std::filesystem::path App::tile_file(const Listed& model) const {
+    if (!model.picture.empty()) return root_ / wide(model.picture);
+    return model.glb.empty() ? std::filesystem::path() : cache_ / "tiles" / wide(model.glb).stem().concat(".png");
+}
+
+void App::run_helpers() {
+    const auto now = GetTickCount64();
+    if (const auto code = lister_.finished()) {
+        if (listing_) {
+            refreshed_ = now;
+            if (*code) status_ = "The list could not be refreshed (Pipeline/panel/cache/catalog.log).";
+            else read_index();
+            if (entry_id_.empty()) open("");
+        } else {
+            if (*code) failed_.insert(tile_glb_);
+            tiles_.erase(tile_path_);
+        }
+        wake();
+    }
+    if (const auto code = builder_.finished()) {
+        if (*code == 1 || *code > 2) {
+            failed_.insert(building_key_);
+            status_ = "A preview could not be built (Pipeline/panel/cache/glb/" + building_key_ + ".log).";
+        }
+        build_after_ = *code == 2 ? now + 10000 : 0;   // another program is building
+        if (*code != 2) refresh_at_ = 1;
+        wake();
+    }
+    if (!lister_.running()) {
+        if (refresh_at_ && now >= refresh_at_) {
+            refresh_at_ = 0;
+            listing_ = lister_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --index", root_, cache_ / "catalog.log");
+            if (!listing_) status_ = "Python was not found: the list is the one of the last run.";
+        } else if (!refresh_at_) {   // a model without a picture gets one drawn by this same program, out of sight
+            for (const auto& e : library_.entries)
+                for (const auto& m : e.models) {
+                    if (lister_.running() || m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
+                    std::error_code none;
+                    const auto file = tile_file(m);
+                    if (std::filesystem::exists(file, none)) continue;
+                    std::filesystem::create_directories(file.parent_path(), none);
+                    tile_glb_ = m.glb;
+                    tile_path_ = file.string();
+                    listing_ = false;
+                    if (!lister_.start(L"\"" + own_path() + L"\" --root \"" + root_.wstring() + L"\" --model \"" + wide(m.piece.empty() ? e.id : e.id + '/' + m.piece).wstring() +
+                                       L"\" --screenshot \"" + file.wstring() + L"\" --size 256x256 --backdrop", root_, cache_ / "tile.log")) failed_.insert(m.glb);
+                }
+        }
+    }
+    if (!builder_.running() && now >= build_after_) {
+        build_after_ = 0;
+        const Entry* entry = nullptr;   // the open model first, then whatever has no preview at all
+        const Listed* model = nullptr;
+        for (const auto& e : library_.entries)
+            for (const auto& m : e.models) {
+                if (!m.stale || failed_.contains(m.key)) continue;
+                const bool open = e.id == entry_id_ && m.piece == piece_;
+                if (open || (m.glb.empty() && !model)) { entry = &e; model = &m; }
+                if (open) goto chosen;
+            }
+    chosen:
+        if (model) {
+            building_key_ = model->key;
+            if (!builder_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --build \"" + wide(entry->id + '/' + model->piece).wstring() + L"\"",
+                                root_, cache_ / "build.log")) failed_.insert(model->key);
+            wake();
+        }
+    }
+}
+
+// ---- drawing
+
+void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds) {
+    if (animating()) {
+        const float length = renderer_.model()->clips[view_.clip].duration;
+        view_.time = length > 0 ? std::fmod(view_.time + seconds * speed, length) : 0;
+    }
+    ImGui_ImplDX11_NewFrame();
+    auto& io = ImGui::GetIO();
+    if (window_) ImGui_ImplWin32_NewFrame();
+    else { io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)}; io.DeltaTime = 1 / 60.f; }
+    ImGui::NewFrame();
+    ui();
+    ImGui::Render();
+    auto* context = renderer_.context();
+    const float black[4] = {0, 0, 0, 1};
+    context->OMSetRenderTargets(1, &target, nullptr);
+    context->ClearRenderTargetView(target, black);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    --frames_;
+    if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) wake(1);
+}
+
+// ---- the window
+
+namespace {
+
+struct Shell {
+    HWND window = nullptr;
+    std::unique_ptr<App> app;
+    Com<IDXGISwapChain1> chain;
+    Com<ID3D11RenderTargetView> back;
+    int width = 0, height = 0;
+    LONGLONG last = 0, frequency = 1;
+    std::uint64_t frames = 0;
+
+    void size(int w, int h) {
+        if (!chain || w <= 0 || h <= 0 || (w == width && h == height)) return;
+        width = w;
+        height = h;
+        back.Reset();
+        app->renderer().context()->OMSetRenderTargets(0, nullptr, nullptr);
+        if (FAILED(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) throw std::runtime_error("Direct3D: the window could not be resized");
+        app->wake();
+    }
+    void frame(int screens = 1) {   // shown for that many refreshes of the screen
+        if (!back) {
+            Com<ID3D11Texture2D> buffer;
+            if (FAILED(chain->GetBuffer(0, IID_PPV_ARGS(&buffer))) || FAILED(app->renderer().device()->CreateRenderTargetView(buffer.Get(), nullptr, &back)))
+                throw std::runtime_error("Direct3D: no picture for the window");
+        }
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        const float seconds = std::min(.1f, static_cast<float>(now.QuadPart - last) / frequency);
+        last = now.QuadPart;
+        app->draw_frame(back.Get(), width, height, seconds);
+        const HRESULT hr = chain->Present(screens, 0);
+        if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The video driver was restarted. Open the catalogue again.");
+        ++frames;
+    }
+};
+
+// True when no pixel of the window can be seen: minimised, on another desktop, or fully behind other windows.
+bool out_of_sight(HWND window) {
+    if (IsIconic(window)) return true;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked) return true;
+    RECT mine;
+    GetWindowRect(window, &mine);
+    const HRGN left = CreateRectRgnIndirect(&mine);
+    bool hidden = false;
+    for (HWND w = GetWindow(window, GW_HWNDPREV); w && !hidden; w = GetWindow(w, GW_HWNDPREV)) {
+        if (!IsWindowVisible(w) || IsIconic(w) || GetWindowLongW(w, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) continue;
+        if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked) continue;
+        RECT other;
+        if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &other, sizeof other))) continue;
+        const HRGN region = CreateRectRgnIndirect(&other);
+        hidden = CombineRgn(left, left, region, RGN_DIFF) == NULLREGION;
+        DeleteObject(region);
+    }
+    DeleteObject(left);
+    return hidden;
+}
+
+LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    auto* shell = reinterpret_cast<Shell*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+    if (shell && shell->app) {
+        if (message != WM_NCHITTEST && message != WM_GETICON) shell->app->wake();
+        if (ImGui_ImplWin32_WndProcHandler(window, message, w, l)) return 1;
+    }
+    switch (message) {
+    case WM_SIZE:
+        if (shell && shell->chain && w != SIZE_MINIMIZED) {
+            shell->size(LOWORD(l), HIWORD(l));
+            shell->frame();   // the system runs its own loop while a border is dragged
+        }
+        return 0;
+    case WM_DPICHANGED: {
+        const auto* r = reinterpret_cast<const RECT*>(l);
+        if (shell && shell->app) shell->app->set_scale(HIWORD(w) / 96.f);
+        SetWindowPos(window, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_GETMINMAXINFO:
+        reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {960, 560};
+        return 0;
+    case WM_ERASEBKGND: return 1;
+    case WM_PAINT: ValidateRect(window, nullptr); return 0;
+    case WM_SYSCOMMAND: if ((w & 0xfff0) == SC_KEYMENU) return 0; break;   // Alt must not freeze the window
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(window, message, w, l);
+}
+
+double cpu_seconds() {
+    FILETIME made, ended, kernel, user;
+    GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user);
+    const auto value = [](const FILETIME& t) { return (static_cast<double>(t.dwHighDateTime) * 4294967296. + t.dwLowDateTime) / 1e7; };
+    return value(kernel) + value(user);
+}
+
+double age_seconds() {   // since the process was made
+    FILETIME made, ended, kernel, user, now;
+    GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user);
+    GetSystemTimePreciseAsFileTime(&now);
+    const auto value = [](const FILETIME& t) { return static_cast<double>(std::uint64_t{t.dwHighDateTime} << 32 | t.dwLowDateTime) / 1e7; };
+    return value(now) - value(made);
+}
+
+}  // namespace
+
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report) {
+    const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
+    ImGui_ImplWin32_EnableDpiAwareness();
+    const auto instance = GetModuleHandleW(nullptr);
+    const wchar_t* name = L"UzCatalogWindow";
+    if (!hidden)
+        if (const HWND open = FindWindowW(name, nullptr); open && IsWindowVisible(open)) {   // one catalogue is enough
+            if (IsIconic(open)) ShowWindow(open, SW_RESTORE);
+            SetForegroundWindow(open);
+            return 0;
+        }
+    WNDCLASSEXW type{sizeof type};
+    type.lpfnWndProc = procedure;
+    type.hInstance = instance;
+    type.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    type.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    type.lpszClassName = name;
+    RegisterClassExW(&type);
+    MONITORINFO monitor{sizeof monitor};
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    const HMONITOR screen = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+    GetMonitorInfoW(screen, &monitor);
+    const auto& area = monitor.rcWork;
+    const int w = (area.right - area.left) * 85 / 100, h = (area.bottom - area.top) * 88 / 100;
+    Shell shell;
+    shell.window = CreateWindowExW(0, name, L"Catalogue", WS_OVERLAPPEDWINDOW, area.left + (area.right - area.left - w) / 2, area.top + (area.bottom - area.top - h) / 2,
+                                   w, h, nullptr, nullptr, instance, nullptr);
+    if (!shell.window) throw std::runtime_error("the window could not be made");
+    const BOOL dark = TRUE;
+    DwmSetWindowAttribute(shell.window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
+    shell.app = std::make_unique<App>(root, shell.window, GetDpiForWindow(shell.window) / 96.f);
+
+    auto& app = *shell.app;
+    Com<IDXGIDevice1> device;
+    Com<IDXGIAdapter> adapter;
+    Com<IDXGIFactory2> factory;
+    if (FAILED(app.renderer().device()->QueryInterface(IID_PPV_ARGS(&device))) || FAILED(device->GetAdapter(&adapter)) || FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))))
+        throw std::runtime_error("Direct3D: no window support");
+    device->SetMaximumFrameLatency(1);
+    RECT inside;
+    GetClientRect(shell.window, &inside);
+    shell.width = std::max(1L, inside.right);
+    shell.height = std::max(1L, inside.bottom);
+    DXGI_SWAP_CHAIN_DESC1 d{};
+    d.Width = shell.width;
+    d.Height = shell.height;
+    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.SampleDesc.Count = 1;
+    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    d.BufferCount = 2;
+    d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    if (FAILED(factory->CreateSwapChainForHwnd(app.renderer().device(), shell.window, &d, nullptr, nullptr, &shell.chain))) throw std::runtime_error("Direct3D: no picture for the window");
+    factory->MakeWindowAssociation(shell.window, DXGI_MWA_NO_ALT_ENTER);
+    LARGE_INTEGER t;
+    QueryPerformanceFrequency(&t);
+    shell.frequency = t.QuadPart;
+    QueryPerformanceCounter(&t);
+    shell.last = t.QuadPart;
+    SetWindowLongPtrW(shell.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&shell));
+
+    app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
+    try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
+    app.start_helpers();
+    shell.frame();
+    if (!hidden) ShowWindow(shell.window, SW_SHOW);
+
+    MONITORINFOEXW which;
+    which.cbSize = sizeof which;
+    GetMonitorInfoW(screen, &which);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof mode;
+    EnumDisplaySettingsW(which.szDevice, ENUM_CURRENT_SETTINGS, &mode);
+    const DWORD hertz = std::clamp<DWORD>(mode.dmDisplayFrequency, 30, 500);
+    const HANDLE pace = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);   // ordinary waits are 16 ms coarse
+    const auto since = [&](LONGLONG from) { QueryPerformanceCounter(&t); return static_cast<double>(t.QuadPart - from) / shell.frequency; };
+
+    nlohmann::json phases = nlohmann::json::array();   // hidden runs: a third with the clip playing, a third idle, a third minimised
+    double cpu = 0, phase_start = 0, model_ready = 0, measured_from = 0;
+    LONGLONG born = 0;   // the phases start when the model is on screen and the helper programs are done
+    std::uint64_t phase_frames = 0;
+    int phase = 0;
+    bool unseen = false;
+    ULONGLONG seen_checked = 0;
+    for (;;) {
+        if (hidden && !born) {
+            if (!model_ready && app.settled() && !app.wants_frame()) model_ready = age_seconds();
+            if (model_ready && app.settled() && !app.helping()) {
+                QueryPerformanceCounter(&t);
+                born = t.QuadPart;
+                measured_from = age_seconds();
+                cpu = cpu_seconds();
+                phase_frames = shell.frames;
+            }
+        } else if (hidden) {
+            const double now = since(born);
+            if (now >= hidden_seconds / 3 * (phase + 1)) {
+                static const char* names[] = {"playing", "idle", "minimised"};
+                phases.push_back({{"phase", names[phase]}, {"seconds", now - phase_start}, {"frames", shell.frames - phase_frames},
+                                  {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}});
+                if (++phase == 1) app.playing = false;
+                if (phase == 2) { app.playing = true; unseen = true; }
+                if (phase == 3) break;
+                cpu = cpu_seconds(); phase_start = now; phase_frames = shell.frames;
+            }
+        } else if (app.animating() && GetTickCount64() - seen_checked > 250) {
+            unseen = out_of_sight(shell.window);
+            seen_checked = GetTickCount64();
+        } else if (!app.animating()) {
+            unseen = IsIconic(shell.window);
+        }
+        const bool draw = !unseen && (app.wants_frame() || app.animating());
+        // a clip that only plays needs 60 to 119 pictures a second; the owner's own movements get every refresh
+        const int screens = app.wants_frame() ? 1 : std::min(4, static_cast<int>(std::max<DWORD>(1, hertz / 60)));
+        const double interval = static_cast<double>(screens) / hertz;
+        DWORD wait = app.next_deadline();
+        if (unseen && app.animating() && !hidden) wait = std::min<DWORD>(wait, 500);
+        if (hidden) wait = std::min<DWORD>(wait, 1000);
+        auto handles = app.handles();
+        if (draw) {   // Present waits for the screen; the timer holds the pace when it does not
+            LARGE_INTEGER due;
+            due.QuadPart = -std::max(1LL, static_cast<LONGLONG>((interval * .9 - since(shell.last)) * 1e7));
+            SetWaitableTimer(pace, &due, 0, nullptr, nullptr, FALSE);
+            handles.push_back(pace);
+        }
+        MsgWaitForMultipleObjectsEx(static_cast<DWORD>(handles.size()), handles.data(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) {
+            if (m.message == WM_QUIT) { CloseHandle(pace); return 0; }
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        app.poll();
+        if (draw && since(shell.last) >= interval * .85) shell.frame(screens);
+    }
+    CloseHandle(pace);
+    std::ofstream(report) << nlohmann::json{{"screen_hz", mode.dmDisplayFrequency}, {"window", {shell.width, shell.height}}, {"process", GetCurrentProcessId()},
+                                           {"model_on_screen_s", model_ready}, {"phases_from_s", measured_from}, {"phases", phases}}.dump(1);
+    return 0;
+}
+
+}  // namespace catalog

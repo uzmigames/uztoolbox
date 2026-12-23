@@ -1,0 +1,88 @@
+// A preview GLB on the CPU: geometry, skeleton, clips and decoded maps, ready for one upload to the card.
+#pragma once
+#include <DirectXMath.h>
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "picture.hpp"
+
+namespace catalog {
+
+struct Vertex {
+    DirectX::XMFLOAT3 position, normal;
+    DirectX::XMFLOAT4 tangent;
+    DirectX::XMFLOAT2 uv;
+    std::array<std::uint16_t, 4> joints;   // into the draw's bone palette
+    std::array<std::uint16_t, 4> weights;  // UNORM16
+};
+
+enum class Texel { Color, Data, Normal };   // sRGB picture, raw channels, two-channel tangent normal
+
+struct MapImage {
+    Texel texel = Texel::Data;
+    Picture picture;
+};
+
+struct Material {
+    std::string name;
+    DirectX::XMFLOAT4 color{1, 1, 1, 1};
+    DirectX::XMFLOAT3 emissive{0, 0, 0};
+    float metallic = 1, roughness = 1, cutoff = 0;   // cutoff 0: opaque
+    bool two_sided = false;
+    int base = -1, normal = -1, orm = -1, ao = -1, glow = -1;   // into Model::images
+};
+
+struct Draw {
+    std::uint32_t first_index = 0, index_count = 0, base_vertex = 0;
+    int material = 0, node = 0, skin = -1;   // skin -1: the node's own transform is its only bone
+    std::uint32_t bone_base = 0;             // into the palette
+};
+
+struct Pose { DirectX::XMFLOAT3 t{0, 0, 0}; DirectX::XMFLOAT4 r{0, 0, 0, 1}; DirectX::XMFLOAT3 s{1, 1, 1}; };
+struct Node { std::string name; int parent = -1; Pose rest; };
+struct Skin { std::vector<int> joints; std::vector<DirectX::XMFLOAT4X4> inverse_bind; };
+
+enum class Path : std::uint8_t { Translation, Rotation, Scale };
+enum class Blend : std::uint8_t { Linear, Step, Cubic };
+struct Channel {
+    int node = 0;
+    Path path{};
+    Blend blend{};
+    std::uint32_t times = 0, values = 0, count = 0;   // into Model::keys; times may be shared between channels
+};
+struct Clip { std::string name; float duration = 0; std::vector<Channel> channels; };
+
+struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };
+
+struct Model {
+    std::vector<Vertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<Draw> draws;
+    std::vector<Material> materials;
+    std::vector<MapImage> images;
+    std::vector<Node> nodes;    // parents before children
+    std::vector<Skin> skins;
+    std::vector<Clip> clips;    // ordered by name
+    std::vector<float> keys;
+    std::uint32_t palette_size = 0;
+    Box box;                    // at rest
+    std::size_t triangles() const { return indices.size() / 3; }
+    int bones() const;          // joints of every skin
+    int start_clip() const;     // the first idle, else the first clip; -1 without clips
+};
+
+// Throws std::runtime_error with a plain message. stop() is polled between steps; a stopped load returns an empty model.
+Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {});
+
+// World matrices of the nodes at a clip's time (clip -1: at rest), then the skinning palette as rows of 3x4 matrices.
+void pose_nodes(const Model& model, int clip, float time, std::vector<DirectX::XMFLOAT4X4>& world);
+void palette(const Model& model, const std::vector<DirectX::XMFLOAT4X4>& world, std::vector<DirectX::XMFLOAT3X4>& bones);
+// The bounds of the skinned mesh in a pose (clip -1: at rest), along the axes of the turned model.
+Box XM_CALLCONV pose_box(const Model& model, int clip, float time, DirectX::FXMMATRIX turn = DirectX::XMMatrixIdentity());
+
+}  // namespace catalog

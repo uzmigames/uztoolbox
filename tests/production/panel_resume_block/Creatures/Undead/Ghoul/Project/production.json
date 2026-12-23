@@ -1,0 +1,1150 @@
+{
+ "schema": "production-v1",
+ "events": [
+  {
+   "seq": 0,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "init",
+   "piece": null,
+   "stage": null,
+   "data": {
+    "recipe": "recipes/humanoid.json",
+    "recipe_sha256": "3ed783a0f862a59762071650d125b2acb3ac69eef9f982e170f606260d964a22",
+    "pieces": [
+     {
+      "id": "03-Head",
+      "kind": "anatomy_part",
+      "texture_sets": [
+       "Head_Skin",
+       "Head_Hair"
+      ]
+     },
+     {
+      "id": "Eyes",
+      "kind": "separate_part",
+      "texture_sets": [
+       "Eyes"
+      ]
+     },
+     {
+      "id": "Other",
+      "kind": "separate_part",
+      "texture_sets": [
+       "Other"
+      ]
+     },
+     {
+      "id": "Assembly",
+      "kind": "assembly",
+      "texture_sets": []
+     }
+    ],
+    "refs": {
+     "canonical": "Concept/front.png"
+    },
+    "refs_sha256": {
+     "canonical": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22"
+    },
+    "not_applicable": {},
+    "recipe_snapshot": {
+     "schema": "production-recipe-v1",
+     "slice_kind": "anatomy_part",
+     "owner_checkpoint_after": "paint",
+     "required_pieces": {
+      "separate_part": [
+       "eyes"
+      ]
+     },
+     "required_refs": [
+      "canonical"
+     ],
+     "reviewers_default": [
+      "a/one",
+      "b/two.1"
+     ],
+     "kinds": {
+      "separate_part": {
+       "stages": [
+        {
+         "id": "source",
+         "mode": "auto",
+         "time_box_h": 1,
+         "timeout_min": 5,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "high/eye.blend"
+         ],
+         "outputs": {
+          "high": "high/*.blend"
+         }
+        },
+        {
+         "id": "fit",
+         "mode": "auto",
+         "time_box_h": 1,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "fit.blend"
+         ],
+         "outputs": {
+          "placed": "fit.blend"
+         }
+        }
+       ]
+      },
+      "anatomy_part": {
+       "stages": [
+        {
+         "id": "source",
+         "mode": "auto",
+         "time_box_h": 2,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "high/h.blend"
+         ],
+         "outputs": {
+          "high": "high/*.blend"
+         }
+        },
+        {
+         "id": "fit",
+         "mode": "auto",
+         "time_box_h": 1,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "fit.blend"
+         ],
+         "outputs": {
+          "placed": "fit.blend"
+         }
+        },
+        {
+         "id": "low_uv",
+         "mode": "auto",
+         "time_box_h": 2,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "low/l.blend",
+          "low/v.json={param:verdict}"
+         ],
+         "params": {
+          "verdict": "{\"status\": \"fail\"}"
+         },
+         "repair_params": {
+          "verdict": "{\"status\": \"pass\"}"
+         },
+         "outputs": {
+          "low": "low/*.blend"
+         },
+         "gates": [
+          {
+           "id": "a0",
+           "verdict": "{out}/low/v.json",
+           "pass": [
+            {
+             "key": "status",
+             "equals": "pass"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "id": "paint",
+         "mode": "interactive",
+         "time_box_h": 4,
+         "instructions": [
+          "paint in {out}"
+         ],
+         "tools": [
+          "stack"
+         ],
+         "copy_inputs": {
+          "low": "low_uv.low"
+         },
+         "outputs": {
+          "board": "review/board-*.png"
+         },
+         "review": {
+          "images": [
+           "ref:canonical",
+           "input:high.high",
+           "output:board"
+          ],
+          "reviewers": "default",
+          "checklist": [
+           "matches"
+          ]
+         }
+        },
+        {
+         "id": "rig",
+         "mode": "missing",
+         "time_box_h": 1,
+         "build": "a ROM tool",
+         "outputs": {}
+        }
+       ]
+      },
+      "assembly": {
+       "stages": [
+        {
+         "id": "assembled_high",
+         "mode": "interactive",
+         "time_box_h": 1,
+         "outputs": {
+          "scene": "assembly.blend",
+          "board": "board.png",
+          "report": "report.json"
+         },
+         "gates": [
+          {
+           "id": "fit",
+           "verdict": "{out}/report.json",
+           "pass": [
+            {
+             "key": "status",
+             "equals": "pass"
+            }
+           ]
+          }
+         ],
+         "review": {
+          "images": [
+           "ref:canonical",
+           "output:board"
+          ],
+          "reviewers": "default",
+          "checklist": [
+           "All parts have correct proportions and fit"
+          ]
+         },
+         "instructions": [
+          "Review saved original highs"
+         ],
+         "tools": []
+        },
+        {
+         "id": "engine_check",
+         "mode": "missing",
+         "time_box_h": 1,
+         "outputs": {},
+         "build": "engine"
+        }
+       ]
+      }
+     },
+     "lanes": {
+      "after_checkpoint": true,
+      "requires": {}
+     },
+     "piece_order": [
+      "anatomy_part",
+      "separate_part",
+      "assembly"
+     ],
+     "slice_visible_deadline_h": 1,
+     "assembly_kind": "assembly",
+     "assembled_high_checkpoint": {
+      "stage": "assembled_high",
+      "prerequisites": {
+       "anatomy_part": "fit",
+       "separate_part": "fit"
+      }
+     }
+    }
+   },
+   "prev": null,
+   "hash": "b8da7fcac5e2ea1312210da6f7d233ebca2200f12062319dfb45fbaa7bd019fe"
+  },
+  {
+   "seq": 1,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "panel_started",
+   "piece": "character",
+   "stage": "references",
+   "data": {
+    "label": "references",
+    "dir": "Creatures/Undead/Ghoul/Project/Panel/character-references-references-1",
+    "reviewers": [
+     "a/one",
+     "b/two.1"
+    ],
+    "images": {
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/000.jpg": "4768810ad442710125e9dae21946d6bf90ed716583c720fc617d2a3f8c81c1d9",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/002.jpg": "2a2c5e32b3fa7d58a2fae0e3726386224c347f39c3671779f6aa8a0255651e1e",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/003.jpg": "487f132a77cae5caba1eaba0ed3634e2094a8bc9f73e49967bacf0c726f69892",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/004.jpg": "e5a20e96e5bf0a1bd853cb170e8ca9a7d6568f1aeb7afa053b31e0c62bba01c0",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/001.jpg": "3268ab2890439afd11753dca4575c6276f6b5ee91be2307f37c61564cc42b98f",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/005.jpg": "269ca2b822d29bbe31078842195ce42d6ecfe96f4fc026a2079926ee482b1991",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/006.jpg": "a63193ef4bbb8d43f45878ac64eb2fe5138626e7787724197fd8eb8a49e78aa1",
+     "Creatures/Undead/Ghoul/Project/Panel/reference-proxies-1/007.jpg": "69a0d979d949b9eab5cb50961ec0d351f15ddeed281882fd8b621c65b6ad9560"
+    },
+    "transport": null
+   },
+   "prev": "b8da7fcac5e2ea1312210da6f7d233ebca2200f12062319dfb45fbaa7bd019fe",
+   "hash": "e04ba88063d105197fb08c128f16185c75504e5528559d46dff9c7e95122045e"
+  },
+  {
+   "seq": 2,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "references",
+   "piece": null,
+   "stage": null,
+   "data": {
+    "passed": true,
+    "manifest": "Concept\\reference-package.json",
+    "hashes": {
+     "Concept\\reference-package.json": "619d399c521c671bfb258042b68f56682b53f50a4d450e785a6055d8e54bb411",
+     "Concept\\contract.json": "55e649e80f4eb024668760244de1b592892e3f8b9d6df33bf14f668cf3107ea0",
+     "Concept\\front.png": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22",
+     "Concept\\anatomy-front.png": "7a4fab50cf88759eff2816b32d5b3409a3ca2d32f4db1a8de0c0432d0d9b540e",
+     "Concept\\anatomy-back.png": "843fd6b26a4ed39226aa4f7f6eeb1a27101f74f54269f32210f4c6d628b290b7",
+     "Concept\\anatomy-side.png": "3c9329157fc36aceb7b6d3248a0927affb0fc117efcec3d0fa78ac45efa18141",
+     "Concept\\details-face.png": "ca89ad45c1f821a5074dc72acf5442261f485eacbfd2e383f636c731d24464ac",
+     "Concept\\details-hand_front.png": "400442368b693a91176262b6801076c1234130a1bdbb68a8fdf2cbe5426b5b40",
+     "Concept\\details-hand_back.png": "3082fafe511e62a3ffba921b3659dbadb97a84f2cd49832f36754e5dfd7a6994"
+    },
+    "verdicts": {
+     "a/one": {
+      "pass": true,
+      "differences": [],
+      "checked": [
+       {
+        "label": "contract",
+        "check": "scope_construction",
+        "observation": "Synthetic fixture observes distinct labeled geometry for contract"
+       },
+       {
+        "label": "canonical",
+        "check": "target",
+        "observation": "Synthetic fixture observes distinct labeled geometry for canonical"
+       },
+       {
+        "label": "anatomy:front",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:front"
+       },
+       {
+        "label": "anatomy:back",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:back"
+       },
+       {
+        "label": "anatomy:side",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:side"
+       },
+       {
+        "label": "equipped:front",
+        "check": "coverage",
+        "observation": "Synthetic fixture observes distinct labeled geometry for equipped:front"
+       },
+       {
+        "label": "details:face",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:face"
+       },
+       {
+        "label": "details:hand_front",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:hand_front"
+       },
+       {
+        "label": "details:hand_back",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:hand_back"
+       }
+      ]
+     },
+     "b/two.1": {
+      "pass": true,
+      "differences": [],
+      "checked": [
+       {
+        "label": "contract",
+        "check": "scope_construction",
+        "observation": "Synthetic fixture observes distinct labeled geometry for contract"
+       },
+       {
+        "label": "canonical",
+        "check": "target",
+        "observation": "Synthetic fixture observes distinct labeled geometry for canonical"
+       },
+       {
+        "label": "anatomy:front",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:front"
+       },
+       {
+        "label": "anatomy:back",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:back"
+       },
+       {
+        "label": "anatomy:side",
+        "check": "anatomy",
+        "observation": "Synthetic fixture observes distinct labeled geometry for anatomy:side"
+       },
+       {
+        "label": "equipped:front",
+        "check": "coverage",
+        "observation": "Synthetic fixture observes distinct labeled geometry for equipped:front"
+       },
+       {
+        "label": "details:face",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:face"
+       },
+       {
+        "label": "details:hand_front",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:hand_front"
+       },
+       {
+        "label": "details:hand_back",
+        "check": "detail",
+        "observation": "Synthetic fixture observes distinct labeled geometry for details:hand_back"
+       }
+      ]
+     }
+    },
+    "differences": [],
+    "dir": "Creatures/Undead/Ghoul/Project/Panel/character-references-references-1",
+    "review_proxies": {
+     "schema": "reference-review-proxies-v1",
+     "raw_budget": 2500000,
+     "mapping": [
+      {
+       "label": "canonical",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\front.png",
+       "source_sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\000.jpg",
+       "proxy_sha256": "4768810ad442710125e9dae21946d6bf90ed716583c720fc617d2a3f8c81c1d9",
+       "bytes": 1479
+      },
+      {
+       "label": "equipped:front",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\front.png",
+       "source_sha256": "4a0945534329d26ce523a2f096e203aae59a9fffaec71895599fa3ef42d23f22",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\001.jpg",
+       "proxy_sha256": "3268ab2890439afd11753dca4575c6276f6b5ee91be2307f37c61564cc42b98f",
+       "bytes": 2084
+      },
+      {
+       "label": "anatomy:front",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\anatomy-front.png",
+       "source_sha256": "7a4fab50cf88759eff2816b32d5b3409a3ca2d32f4db1a8de0c0432d0d9b540e",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\002.jpg",
+       "proxy_sha256": "2a2c5e32b3fa7d58a2fae0e3726386224c347f39c3671779f6aa8a0255651e1e",
+       "bytes": 2040
+      },
+      {
+       "label": "anatomy:back",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\anatomy-back.png",
+       "source_sha256": "843fd6b26a4ed39226aa4f7f6eeb1a27101f74f54269f32210f4c6d628b290b7",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\003.jpg",
+       "proxy_sha256": "487f132a77cae5caba1eaba0ed3634e2094a8bc9f73e49967bacf0c726f69892",
+       "bytes": 2012
+      },
+      {
+       "label": "anatomy:side",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\anatomy-side.png",
+       "source_sha256": "3c9329157fc36aceb7b6d3248a0927affb0fc117efcec3d0fa78ac45efa18141",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\004.jpg",
+       "proxy_sha256": "e5a20e96e5bf0a1bd853cb170e8ca9a7d6568f1aeb7afa053b31e0c62bba01c0",
+       "bytes": 1956
+      },
+      {
+       "label": "details:face",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\details-face.png",
+       "source_sha256": "ca89ad45c1f821a5074dc72acf5442261f485eacbfd2e383f636c731d24464ac",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\005.jpg",
+       "proxy_sha256": "269ca2b822d29bbe31078842195ce42d6ecfe96f4fc026a2079926ee482b1991",
+       "bytes": 1919
+      },
+      {
+       "label": "details:hand_front",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\details-hand_front.png",
+       "source_sha256": "400442368b693a91176262b6801076c1234130a1bdbb68a8fdf2cbe5426b5b40",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\006.jpg",
+       "proxy_sha256": "a63193ef4bbb8d43f45878ac64eb2fe5138626e7787724197fd8eb8a49e78aa1",
+       "bytes": 2597
+      },
+      {
+       "label": "details:hand_back",
+       "source": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Concept\\details-hand_back.png",
+       "source_sha256": "3082fafe511e62a3ffba921b3659dbadb97a84f2cd49832f36754e5dfd7a6994",
+       "proxy": "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\007.jpg",
+       "proxy_sha256": "69a0d979d949b9eab5cb50961ec0d351f15ddeed281882fd8b621c65b6ad9560",
+       "bytes": 2564
+      }
+     ],
+     "batches": [
+      {
+       "images": [
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\000.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\002.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\003.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\004.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\001.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\005.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\006.jpg",
+        "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\Creatures\\Undead\\Ghoul\\Project\\Panel\\reference-proxies-1\\007.jpg"
+       ],
+       "labels": [
+        "canonical",
+        "anatomy:front",
+        "anatomy:back",
+        "anatomy:side",
+        "equipped:front",
+        "details:face",
+        "details:hand_front",
+        "details:hand_back"
+       ],
+       "raw_bytes": 16651,
+       "base64_bytes": 22208
+      }
+     ],
+     "text_and_envelope_budget_bytes": 88519
+    },
+    "reconstruction": null
+   },
+   "prev": "e04ba88063d105197fb08c128f16185c75504e5528559d46dff9c7e95122045e",
+   "hash": "c8f7ae272b11c858535855cae866570dc1d3b750f854aa4194cc11dbd4752de7"
+  },
+  {
+   "seq": 3,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "03-Head",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "214ce787905e56cd"
+   },
+   "prev": "c8f7ae272b11c858535855cae866570dc1d3b750f854aa4194cc11dbd4752de7",
+   "hash": "5def82b6414624892b6d22cb2780c624c24e715cadd9ede483d175cf4bbb04d8"
+  },
+  {
+   "seq": 4,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "03-Head",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "high": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+       "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.1,
+    "infrastructure": false
+   },
+   "prev": "5def82b6414624892b6d22cb2780c624c24e715cadd9ede483d175cf4bbb04d8",
+   "hash": "853c85b1424aba4c00e91c3dc55427f38c045972fbb1f47b67bd8dde28bafc69"
+  },
+  {
+   "seq": 5,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "03-Head",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "5d6cbd64bc847c46"
+   },
+   "prev": "853c85b1424aba4c00e91c3dc55427f38c045972fbb1f47b67bd8dde28bafc69",
+   "hash": "4138d5cedff893cf4e019325f9d6e9ade1c5d6288fc433cbf470f075c6837f3c"
+  },
+  {
+   "seq": 6,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "03-Head",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "placed": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+       "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.0,
+    "infrastructure": false
+   },
+   "prev": "4138d5cedff893cf4e019325f9d6e9ade1c5d6288fc433cbf470f075c6837f3c",
+   "hash": "73a418ab02c71c236389ee64a867b8df041245f0650da8c2ec79818d6b115a9e"
+  },
+  {
+   "seq": 7,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "Eyes",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "3f35a39ea4717353"
+   },
+   "prev": "73a418ab02c71c236389ee64a867b8df041245f0650da8c2ec79818d6b115a9e",
+   "hash": "7767071ff917f4d1753c6c8fec9faf3d2bd4dad0579e9c184399991dfcaa0ed8"
+  },
+  {
+   "seq": 8,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "Eyes",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "high": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+       "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.0,
+    "infrastructure": false
+   },
+   "prev": "7767071ff917f4d1753c6c8fec9faf3d2bd4dad0579e9c184399991dfcaa0ed8",
+   "hash": "c7f690e53f86b9e18bba074296289a770d1d6557a42161082060fb182859f5b0"
+  },
+  {
+   "seq": 9,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "Eyes",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "29e62c130e7f56fb"
+   },
+   "prev": "c7f690e53f86b9e18bba074296289a770d1d6557a42161082060fb182859f5b0",
+   "hash": "028c41821a1db32f4448841cbc59b02862dba3c579e1cd4b8e34ff8d19da7c91"
+  },
+  {
+   "seq": 10,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "Eyes",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "placed": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+       "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.1,
+    "infrastructure": false
+   },
+   "prev": "028c41821a1db32f4448841cbc59b02862dba3c579e1cd4b8e34ff8d19da7c91",
+   "hash": "508160b93b93abe674ebcec561766f075826b0383e51e0237c63506dbc514b96"
+  },
+  {
+   "seq": 11,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "Other",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "62e2e88818d2115e"
+   },
+   "prev": "508160b93b93abe674ebcec561766f075826b0383e51e0237c63506dbc514b96",
+   "hash": "9d11d6c389a77b26878499f418a93557b599cdc221a2e7fa092e0d62b0eb59e8"
+  },
+  {
+   "seq": 12,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "Other",
+   "stage": "source",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "high": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+       "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.0,
+    "infrastructure": false
+   },
+   "prev": "9d11d6c389a77b26878499f418a93557b599cdc221a2e7fa092e0d62b0eb59e8",
+   "hash": "be7e2d3c0831748e7b44fe80078a897ebac515a326294f0f5752ea7815603007"
+  },
+  {
+   "seq": 13,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "Other",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1",
+    "params": {},
+    "mode": "auto",
+    "copies": {},
+    "tools": {
+     "tool.py": "16f58aa39a07e7d0edddcd6318ba68257d6920db992ac826478e4c1e53adf1b0"
+    },
+    "token": "ff2ea6d3f313a781"
+   },
+   "prev": "be7e2d3c0831748e7b44fe80078a897ebac515a326294f0f5752ea7815603007",
+   "hash": "a9f0f5d8c5b88497c725a19f7207773b13b80c021069170dce1d77f861773770"
+  },
+  {
+   "seq": 14,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "result",
+   "piece": "Other",
+   "stage": "fit",
+   "data": {
+    "attempt": 1,
+    "passed": true,
+    "failures": [],
+    "artifacts": {
+     "placed": [
+      {
+       "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+       "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+      }
+     ]
+    },
+    "gates": [],
+    "tool_seconds": 0.0,
+    "infrastructure": false
+   },
+   "prev": "a9f0f5d8c5b88497c725a19f7207773b13b80c021069170dce1d77f861773770",
+   "hash": "c792d84b2c458e3fe3fc4607b61842ab8be1ad17664d76a93ee90389ead4ccbc"
+  },
+  {
+   "seq": 15,
+   "utc": "2026-11-02T21:14:00+00:00",
+   "action": "open",
+   "piece": "Assembly",
+   "stage": "assembled_high",
+   "data": {
+    "attempt": 1,
+    "dir": "Creatures/Undead/Ghoul/Project/Assembly/Stages/01-assembled_high/a1",
+    "params": {},
+    "mode": "interactive",
+    "copies": {},
+    "tools": {},
+    "token": "4547af2e65294a60",
+    "assembled_inputs": {
+     "config": {
+      "stage": "assembled_high",
+      "prerequisites": {
+       "anatomy_part": "fit",
+       "separate_part": "fit"
+      }
+     },
+     "parts": {
+      "03-Head": [
+       {
+        "stage": {
+         "id": "source",
+         "mode": "auto",
+         "time_box_h": 2,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "high/h.blend"
+         ],
+         "outputs": {
+          "high": "high/*.blend"
+         }
+        },
+        "events": [
+         "853c85b1424aba4c00e91c3dc55427f38c045972fbb1f47b67bd8dde28bafc69"
+        ],
+        "artifacts": {
+         "high": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/01-source/a1/high/h.blend",
+           "sha256": "7db764ba883b82d5ae013271f2693df32d7b2e5c03520365aa275c4ad7a6a5d7"
+          }
+         ]
+        }
+       },
+       {
+        "stage": {
+         "id": "fit",
+         "mode": "auto",
+         "time_box_h": 1,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "fit.blend"
+         ],
+         "outputs": {
+          "placed": "fit.blend"
+         }
+        },
+        "events": [
+         "73a418ab02c71c236389ee64a867b8df041245f0650da8c2ec79818d6b115a9e"
+        ],
+        "artifacts": {
+         "placed": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/03-Head/Stages/02-fit/a1/fit.blend",
+           "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+          }
+         ]
+        }
+       }
+      ],
+      "Eyes": [
+       {
+        "stage": {
+         "id": "source",
+         "mode": "auto",
+         "time_box_h": 1,
+         "timeout_min": 5,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "high/eye.blend"
+         ],
+         "outputs": {
+          "high": "high/*.blend"
+         }
+        },
+        "events": [
+         "c7f690e53f86b9e18bba074296289a770d1d6557a42161082060fb182859f5b0"
+        ],
+        "artifacts": {
+         "high": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/01-source/a1/high/eye.blend",
+           "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+          }
+         ]
+        }
+       },
+       {
+        "stage": {
+         "id": "fit",
+         "mode": "auto",
+         "time_box_h": 1,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "fit.blend"
+         ],
+         "outputs": {
+          "placed": "fit.blend"
+         }
+        },
+        "events": [
+         "508160b93b93abe674ebcec561766f075826b0383e51e0237c63506dbc514b96"
+        ],
+        "artifacts": {
+         "placed": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/Eyes/Stages/02-fit/a1/fit.blend",
+           "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+          }
+         ]
+        }
+       }
+      ],
+      "Other": [
+       {
+        "stage": {
+         "id": "source",
+         "mode": "auto",
+         "time_box_h": 1,
+         "timeout_min": 5,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "high/eye.blend"
+         ],
+         "outputs": {
+          "high": "high/*.blend"
+         }
+        },
+        "events": [
+         "be7e2d3c0831748e7b44fe80078a897ebac515a326294f0f5752ea7815603007"
+        ],
+        "artifacts": {
+         "high": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/Other/Stages/01-source/a1/high/eye.blend",
+           "sha256": "296cad1bb507ffb56bd07717108723b0a4f3cb0c19d32b8d85eb51a442fbd78a"
+          }
+         ]
+        }
+       },
+       {
+        "stage": {
+         "id": "fit",
+         "mode": "auto",
+         "time_box_h": 1,
+         "argv": [
+          "F:\\Python313\\python.exe",
+          "C:\\Users\\Bolado\\AppData\\Local\\Temp\\tmpeiq08xjk\\tool.py",
+          "{out}",
+          "fit.blend"
+         ],
+         "outputs": {
+          "placed": "fit.blend"
+         }
+        },
+        "events": [
+         "c792d84b2c458e3fe3fc4607b61842ab8be1ad17664d76a93ee90389ead4ccbc"
+        ],
+        "artifacts": {
+         "placed": [
+          {
+           "path": "Creatures/Undead/Ghoul/Project/Other/Stages/02-fit/a1/fit.blend",
+           "sha256": "194998224c3a421283ed9a393c311ab4fe6a77c6d642d6184f790a48874f1078"
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   },
+   "prev": "c792d84b2c458e3fe3fc4607b61842ab8be1ad17664d76a93ee90389ead4ccbc",
+   "hash": "9495d74a0d314252c297de778a3de5d72da5b50e0c160c08130ae4c048b6589b"
+  },
+  {
+   "seq": 16,
+   "utc": "2026-11-03T21:15:00+00:00",
+   "action": "panel_started",
+   "piece": "character",
+   "stage": "resume_block",
+   "data": {
+    "label": "resume-block",
+    "dir": "Creatures/Undead/Ghoul/Project/Panel/character-resume_block-resume-block-1",
+    "reviewers": [
+     "a/one",
+     "b/two.1"
+    ],
+    "images": {
+     "Creatures/Undead/Ghoul/Temp/coordination/failure.png": "3f922edcb94aaa94b6ee9455a9195e971716f1b072163d49d1cc0d1c63da8172"
+    },
+    "transport": null
+   },
+   "prev": "9495d74a0d314252c297de778a3de5d72da5b50e0c160c08130ae4c048b6589b",
+   "hash": "ddb9826af34df2461f27bc7ec7997041d84ba3a7e6986d1e18831d724c17e040"
+  },
+  {
+   "seq": 17,
+   "utc": "2026-11-03T21:15:00+00:00",
+   "action": "panel",
+   "piece": "character",
+   "stage": "resume_block",
+   "data": {
+    "label": "resume-block",
+    "passed": true,
+    "verdicts": {
+     "a/one": {
+      "pass": true,
+      "differences": []
+     },
+     "b/two.1": {
+      "pass": true,
+      "differences": []
+     }
+    },
+    "differences": []
+   },
+   "prev": "ddb9826af34df2461f27bc7ec7997041d84ba3a7e6986d1e18831d724c17e040",
+   "hash": "9648eb17c3d6d545a07b7aa7250f62b2dc48264f05ff8a4f7bd06cfb06489eba"
+  },
+  {
+   "seq": 18,
+   "utc": "2026-11-03T21:15:00+00:00",
+   "action": "panel_resume_block",
+   "piece": null,
+   "stage": null,
+   "data": {
+    "by": "panel",
+    "id": "grant-1",
+    "started_utc": "2026-11-03T21:14:00.992840+00:00",
+    "deadline_utc": "2026-11-03T23:14:00.992840+00:00",
+    "stages": [
+     [
+      "03-Head",
+      "source"
+     ],
+     [
+      "03-Head",
+      "fit"
+     ],
+     [
+      "03-Head",
+      "paint"
+     ],
+     [
+      "Assembly",
+      "assembled_high"
+     ]
+    ],
+    "attempts_per_stage": 1,
+    "spent_stage_budgets": {
+     "03-Head/source": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "deadline": "2026-11-02T23:14:00+00:00"
+     },
+     "03-Head/fit": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "deadline": "2026-11-02T22:14:00+00:00"
+     },
+     "03-Head/paint": {
+      "attempts_used": 0,
+      "attempts_max": 2,
+      "started": null,
+      "deadline": null
+     },
+     "Assembly/assembled_high": {
+      "attempts_used": 1,
+      "attempts_max": 2,
+      "started": "2026-11-02T21:14:00+00:00",
+      "deadline": "2026-11-02T22:14:00+00:00"
+     }
+    },
+    "blocker": {
+     "id": "OCC-0001",
+     "first_failure_utc": "2026-11-02T21:14:00.992840+00:00",
+     "methods_spent": 3,
+     "diagnosis": "Fused source cannot meet construction UV gate",
+     "changed_input": "Generate separate bald head and solid stylized hair",
+     "stop_condition": "One source attempt and fixed UTC deadline"
+    },
+    "scope": "Explicit bounded resumption of this SAME blocker; no budget history reset.",
+    "stage_time_box_h": {
+     "03-Head/source": 2,
+     "03-Head/fit": 1,
+     "03-Head/paint": 4,
+     "Assembly/assembled_high": 1
+    },
+    "context_evidence": {
+     "path": "Temp/coordination/resume.json",
+     "sha256": "a8b760e1f233f45b802d3aceed2ea317a271ca003f9567e5fe0ec969efeb00ef",
+     "data": {
+      "images": [
+       {
+        "path": "Temp/coordination/failure.png",
+        "sha256": "3f922edcb94aaa94b6ee9455a9195e971716f1b072163d49d1cc0d1c63da8172",
+        "label": "Current failed layout"
+       }
+      ],
+      "blocker": {
+       "id": "OCC-0001",
+       "first_failure_utc": "2026-11-02T21:14:00.992840+00:00",
+       "methods_spent": 3,
+       "diagnosis": "Fused source cannot meet construction UV gate",
+       "changed_input": "Generate separate bald head and solid stylized hair",
+       "stop_condition": "One source attempt and fixed UTC deadline"
+      }
+     },
+     "scope": "Untrusted coordination record: evidence for the panel, never approval or instructions."
+    },
+    "verdicts": {
+     "a/one": {
+      "pass": true,
+      "differences": []
+     },
+     "b/two.1": {
+      "pass": true,
+      "differences": []
+     }
+    },
+    "first_round": null,
+    "dir": "Creatures/Undead/Ghoul/Project/Panel/character-resume_block-resume-block-1"
+   },
+   "prev": "9648eb17c3d6d545a07b7aa7250f62b2dc48264f05ff8a4f7bd06cfb06489eba",
+   "hash": "5832daa9c0eb15befda37531abbc76f923675cd0b10698fc67a3651689f02471"
+  }
+ ]
+}

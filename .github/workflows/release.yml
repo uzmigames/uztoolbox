@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  draft-release:
+    name: Build, test, package and draft the release
+    runs-on: windows-2022
+    timeout-minutes: 90
+    # Only this job may write: it creates the draft release and uploads its files.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Configure
+        run: cmake -S . -B out -G "Visual Studio 17 2022" -A x64
+
+      - name: The tag is the project version
+        shell: pwsh
+        run: |
+          $line = Select-String -Path out/CMakeCache.txt -Pattern '^CMAKE_PROJECT_VERSION:STATIC=(.+)$'
+          $version = $line.Matches[0].Groups[1].Value
+          if ($env:TAG -ne "v$version") { throw "Tag $env:TAG, but CMakeLists.txt has version $version." }
+
+      - name: Build
+        run: cmake --build out --config Release --parallel 4
+
+      - name: Unit and integration tests
+        run: ctest --test-dir out -C Release -LE release --output-on-failure --no-tests=error --parallel 4
+
+      - name: Release qualification
+        run: ctest --test-dir out -C Release -L release --output-on-failure --no-tests=error
+
+      - name: Package as a zip with its SHA-256
+        shell: pwsh
+        run: |
+          cmake --install out --config Release --prefix out/package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item LICENSE, NOTICE out/package
+          $zip = "UzAsset3D-$env:TAG-windows-x64.zip"
+          Compress-Archive -Path out/package/* -DestinationPath $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          # sha256sum format with an LF line end, so `sha256sum -c` checks it on any system.
+          [IO.File]::WriteAllText("$PWD/$zip.sha256", "$hash  $zip`n")
+          "ZIP=$zip" >> $env:GITHUB_ENV
+
+      # Draft only: nothing is public until somebody publishes it by hand (open items: RELEASE.md).
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "Built from $env:TAG ($env:GITHUB_SHA). Before publishing, close the open items of RELEASE.md, 'Release acceptance checklist'. SHA-256: $env:ZIP.sha256."
+          gh release create $env:TAG $env:ZIP "$env:ZIP.sha256" --draft --verify-tag --title "UzToolbox $env:TAG" --notes $notes

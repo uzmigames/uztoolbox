@@ -1,0 +1,149 @@
+#include "library.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+using nlohmann::json;
+
+namespace catalog {
+namespace {
+
+std::string text(const json& j, const char* key) {
+    const auto at = j.find(key);
+    return at != j.end() && at->is_string() ? at->get<std::string>() : std::string();
+}
+std::int64_t number(const json& j, const char* key) {
+    const auto at = j.find(key);
+    return at != j.end() && at->is_number() ? at->get<std::int64_t>() : 0;
+}
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+std::int64_t most(const Entry& e, Order order) {
+    std::int64_t n = 0;
+    for (const auto& m : e.models) n = std::max(n, order == Order::Clips ? m.clips : m.triangles);
+    return n;
+}
+
+Listed read_model(const json& j) {
+    Listed m;
+    m.piece = text(j, "piece"); m.name = text(j, "name"); m.label = text(j, "label");
+    m.glb = text(j, "glb"); m.picture = text(j, "picture"); m.key = text(j, "key");
+    m.variant = text(j, "variant");
+    m.time = j.value("time", 0.0);
+    m.stale = j.value("stale", false);
+    if (const auto s = j.find("stats"); s != j.end()) {
+        m.triangles = number(*s, "triangles"); m.vertices = number(*s, "vertices"); m.objects = number(*s, "objects");
+        m.materials = number(*s, "materials"); m.bones = number(*s, "bones"); m.clips = number(*s, "clips");
+        m.reduced = s->value("preview_decimated", false);
+    }
+    if (const auto sets = j.find("textures"); sets != j.end())
+        for (const auto& s : *sets) {
+            TextureSet set{text(s, "set"), {}};
+            for (const auto& f : s.at("maps")) {
+                set.maps.push_back({text(f, "kind"), text(f, "path"), text(f, "size")});
+                m.painted |= set.maps.back().kind == "basecolor";
+            }
+            m.textures.push_back(std::move(set));
+        }
+    return m;
+}
+
+}  // namespace
+
+Library read_library(const std::filesystem::path& index) {
+    std::ifstream in(index, std::ios::binary);
+    if (!in) throw std::runtime_error("the list has not been written yet");
+    Library out;
+    try {
+        const json j = json::parse(in);
+        if (j.at("format") != "uz.catalog/1") throw std::runtime_error("the list has an unknown format");
+        for (const auto& e : j.at("entries")) {
+            Entry entry{text(e, "id"), text(e, "name"), text(e, "family"), text(e, "section") == "scenery", e.value("time", 0.0), {}};
+            for (const auto& m : e.at("models")) entry.models.push_back(read_model(m));
+            if (!entry.models.empty()) out.entries.push_back(std::move(entry));
+        }
+        out.problems = j.value("problems", std::vector<std::string>{});
+    } catch (const json::exception& e) {
+        throw std::runtime_error(std::string("the list cannot be read: ") + e.what());
+    }
+    return out;
+}
+
+std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order) {
+    std::vector<std::string> words;
+    std::istringstream in(lower(filter));
+    for (std::string w; in >> w;) words.push_back(w);
+    std::vector<const Entry*> out;
+    for (const auto& e : library.entries) {
+        std::string all = e.name + ' ' + e.family;
+        for (const auto& m : e.models) all += ' ' + m.name;
+        all = lower(all);
+        if (std::all_of(words.begin(), words.end(), [&](const std::string& w) { return all.find(w) != std::string::npos; })) out.push_back(&e);
+    }
+    std::stable_sort(out.begin(), out.end(), [order](const Entry* a, const Entry* b) {
+        if (a->scenery != b->scenery) return b->scenery;
+        if (order == Order::Name) return lower(a->name) < lower(b->name);
+        if (order == Order::Newest) return a->time > b->time;
+        return most(*a, order) > most(*b, order);
+    });
+    return out;
+}
+
+Found find(const Library& library, const std::string& wanted) {
+    if (wanted.empty()) {
+        const auto all = arrange(library, "", Order::Newest);
+        return all.empty() ? Found{} : Found{all.front(), &all.front()->models.front()};
+    }
+    for (const auto& e : library.entries)
+        for (const auto& id : {e.id, e.family + '/' + e.name, e.name}) {
+            if (wanted == id) return {&e, &e.models.front()};
+            for (const auto& m : e.models)
+                if (wanted == id + '/' + m.piece || (!m.variant.empty() && wanted == id + '/' + m.variant)) return {&e, &m};
+        }
+    return {};
+}
+
+bool same_mesh(const std::string& piece, const std::string& other) {
+    return piece.substr(0, piece.find('@')) == other.substr(0, other.find('@'));
+}
+
+std::string thousands(std::int64_t n) {
+    std::string s = std::to_string(n);
+    for (int i = static_cast<int>(s.size()) - 3; i > (n < 0 ? 1 : 0); i -= 3) s.insert(static_cast<std::size_t>(i), ",");
+    return s;
+}
+
+std::string shortened(std::int64_t n) {
+    char out[32];
+    if (n < 1000) std::snprintf(out, sizeof out, "%d", static_cast<int>(n));
+    else if (n < 1'000'000) std::snprintf(out, sizeof out, n < 10'000 ? "%.1fk" : "%.0fk", static_cast<double>(n) / 1e3);
+    else std::snprintf(out, sizeof out, "%.1fM", static_cast<double>(n) / 1e6);
+    return out;
+}
+
+std::string ago(double time, double now) {
+    const auto minutes = static_cast<std::int64_t>((now - time) / 60);
+    if (minutes < 1) return "now";
+    if (minutes < 60) return std::to_string(minutes) + " min";
+    if (minutes < 1440) return std::to_string(minutes / 60) + " h";
+    return std::to_string(minutes / 1440) + " d";
+}
+
+const char* map_title(const std::string& kind) {
+    return kind == "basecolor" ? "Base colour" : kind == "normal" ? "Normal" : kind == "orm" ? "ORM" : kind == "ao" ? "Occlusion"
+         : kind == "emissive" ? "Glow" : kind == "opacity" ? "Opacity" : "Map";
+}
+
+std::filesystem::path wide(const std::string& utf8) {
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+}  // namespace catalog

@@ -1,0 +1,370 @@
+#include "model.hpp"
+
+#pragma warning(push, 0)
+#define CGLTF_IMPLEMENTATION
+#include <cgltf.h>
+#pragma warning(pop)
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <future>
+#include <memory>
+#include <stdexcept>
+#include <unordered_map>
+
+using namespace DirectX;
+
+namespace catalog {
+namespace {
+
+[[noreturn]] void fail(const std::string& what) { throw std::runtime_error("Model: " + what); }
+
+std::vector<std::uint8_t> read_file(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) fail("cannot open the file");
+    const auto size = static_cast<std::streamoff>(in.tellg());
+    if (size < 20 || size > (std::streamoff{1} << 31)) fail("unexpected file size");
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char*>(bytes.data()), size)) fail("cannot read the file");
+    return bytes;
+}
+
+const cgltf_accessor* attribute(const cgltf_primitive& p, cgltf_attribute_type type) {
+    for (cgltf_size i = 0; i < p.attributes_count; ++i)
+        if (p.attributes[i].type == type && p.attributes[i].index == 0) return p.attributes[i].data;
+    return nullptr;
+}
+
+std::vector<float> floats(const cgltf_accessor* a) {
+    std::vector<float> out(a->count * cgltf_num_components(a->type));
+    if (cgltf_accessor_unpack_floats(a, out.data(), out.size()) != out.size()) fail("unreadable accessor");
+    return out;
+}
+
+void read_primitive(const cgltf_primitive& p, Model& model) {
+    const auto* position = attribute(p, cgltf_attribute_type_position);
+    if (!position) fail("a mesh without positions");
+    const std::size_t base = model.vertices.size(), count = position->count;
+    model.vertices.resize(base + count);
+    Vertex* v = model.vertices.data() + base;
+    const auto each = [&](cgltf_attribute_type type, std::size_t width, auto&& put) {
+        const auto* a = attribute(p, type);
+        if (!a) return false;
+        if (a->count != count || cgltf_num_components(a->type) < width) fail("inconsistent vertex data");
+        const auto values = floats(a);
+        const auto stride = cgltf_num_components(a->type);
+        for (std::size_t i = 0; i < count; ++i) put(v[i], values.data() + i * stride);
+        return true;
+    };
+    each(cgltf_attribute_type_position, 3, [](Vertex& o, const float* f) { o.position = {f[0], f[1], f[2]}; });
+    const bool normals = each(cgltf_attribute_type_normal, 3, [](Vertex& o, const float* f) { o.normal = {f[0], f[1], f[2]}; });
+    each(cgltf_attribute_type_texcoord, 2, [](Vertex& o, const float* f) { o.uv = {f[0], f[1]}; });
+    if (!each(cgltf_attribute_type_tangent, 4, [](Vertex& o, const float* f) { o.tangent = {f[0], f[1], f[2], f[3]}; }))
+        for (std::size_t i = 0; i < count; ++i) v[i].tangent = {1, 0, 0, 1};
+    const bool skinned = each(cgltf_attribute_type_weights, 4, [](Vertex& o, const float* f) {
+        const float sum = f[0] + f[1] + f[2] + f[3];
+        for (int k = 0; k < 4; ++k) o.weights[k] = static_cast<std::uint16_t>(std::lround((sum > 0 ? f[k] / sum : k == 0 ? 1.f : 0.f) * 65535));
+    }) && each(cgltf_attribute_type_joints, 4, [](Vertex& o, const float* f) {
+        for (int k = 0; k < 4; ++k) o.joints[k] = static_cast<std::uint16_t>(f[k]);
+    });
+    if (!skinned)
+        for (std::size_t i = 0; i < count; ++i) { v[i].joints = {}; v[i].weights = {65535, 0, 0, 0}; }
+
+    Draw draw;
+    draw.base_vertex = static_cast<std::uint32_t>(base);
+    draw.first_index = static_cast<std::uint32_t>(model.indices.size());
+    draw.index_count = static_cast<std::uint32_t>(p.indices ? p.indices->count : count);
+    if (draw.index_count % 3) fail("a mesh that is not made of triangles");
+    model.indices.resize(model.indices.size() + draw.index_count);
+    for (std::uint32_t i = 0; i < draw.index_count; ++i) {
+        const auto at = p.indices ? cgltf_accessor_read_index(p.indices, i) : i;
+        if (at >= count) fail("an index outside the mesh");
+        model.indices[draw.first_index + i] = static_cast<std::uint32_t>(at);
+    }
+    if (!normals)   // flat faces are better than none
+        for (std::uint32_t i = 0; i < draw.index_count; i += 3) {
+            const auto* t = &model.indices[draw.first_index + i];
+            const auto a = XMLoadFloat3(&v[t[0]].position);
+            XMFLOAT3 n;
+            XMStoreFloat3(&n, XMVector3Normalize(XMVector3Cross(XMLoadFloat3(&v[t[1]].position) - a, XMLoadFloat3(&v[t[2]].position) - a)));
+            for (int k = 0; k < 3; ++k) v[t[k]].normal = n;
+        }
+    model.draws.push_back(draw);
+}
+
+void read_materials(const cgltf_data& data, Model& model) {
+    model.images.resize(data.images_count);
+    const auto map = [&](const cgltf_texture_view& view, Texel texel) {
+        if (!view.texture || !view.texture->image) return -1;
+        const auto at = static_cast<int>(view.texture->image - data.images);
+        model.images[at].texel = texel;
+        return at;
+    };
+    for (cgltf_size i = 0; i < data.materials_count; ++i) {
+        const auto& m = data.materials[i];
+        const auto& pbr = m.pbr_metallic_roughness;
+        Material out;
+        out.name = m.name ? m.name : "";
+        out.color = XMFLOAT4(pbr.base_color_factor);
+        out.metallic = pbr.metallic_factor;
+        out.roughness = pbr.roughness_factor;
+        const float strength = m.has_emissive_strength ? m.emissive_strength.emissive_strength : 1;
+        out.emissive = {m.emissive_factor[0] * strength, m.emissive_factor[1] * strength, m.emissive_factor[2] * strength};
+        out.cutoff = m.alpha_mode == cgltf_alpha_mode_mask ? m.alpha_cutoff : 0;
+        out.two_sided = m.double_sided != 0;
+        out.orm = map(pbr.metallic_roughness_texture, Texel::Data);
+        out.ao = map(m.occlusion_texture, Texel::Data);
+        out.normal = map(m.normal_texture, Texel::Normal);
+        out.base = map(pbr.base_color_texture, Texel::Color);
+        out.glow = map(m.emissive_texture, Texel::Color);
+        model.materials.push_back(out);
+    }
+    model.materials.push_back({});   // for a primitive without one
+    model.materials.back().color = {.32f, .32f, .32f, 1};
+    model.materials.back().metallic = 0;
+}
+
+void read_nodes(const cgltf_data& data, Model& model, std::vector<int>& place) {
+    place.assign(data.nodes_count, -1);
+    model.nodes.reserve(data.nodes_count);
+    const std::function<void(const cgltf_node*, int, int)> visit = [&](const cgltf_node* n, int parent, int depth) {
+        const auto index = static_cast<std::size_t>(n - data.nodes);
+        if (place[index] >= 0 || depth > 512) fail("a broken node tree");
+        Node out;
+        out.name = n->name ? n->name : "";
+        out.parent = parent;
+        if (n->has_matrix) {
+            XMFLOAT4X4 m(n->matrix);
+            XMVECTOR s, r, t;
+            if (!XMMatrixDecompose(&s, &r, &t, XMLoadFloat4x4(&m))) fail("a node matrix that cannot be split");
+            XMStoreFloat3(&out.rest.s, s); XMStoreFloat4(&out.rest.r, r); XMStoreFloat3(&out.rest.t, t);
+        } else {
+            if (n->has_translation) out.rest.t = XMFLOAT3(n->translation);
+            if (n->has_rotation) out.rest.r = XMFLOAT4(n->rotation);
+            if (n->has_scale) out.rest.s = XMFLOAT3(n->scale);
+        }
+        const int at = place[index] = static_cast<int>(model.nodes.size());
+        model.nodes.push_back(std::move(out));
+        for (cgltf_size c = 0; c < n->children_count; ++c) visit(n->children[c], at, depth + 1);
+    };
+    for (cgltf_size i = 0; i < data.nodes_count; ++i)
+        if (!data.nodes[i].parent) visit(&data.nodes[i], -1, 0);
+}
+
+void read_clips(const cgltf_data& data, const std::vector<int>& place, Model& model) {
+    std::unordered_map<const cgltf_accessor*, std::uint32_t> pool;
+    const auto keep = [&](const cgltf_accessor* a) {
+        const auto [at, fresh] = pool.try_emplace(a, static_cast<std::uint32_t>(model.keys.size()));
+        if (fresh) {
+            const std::size_t start = model.keys.size(), n = a->count * cgltf_num_components(a->type);
+            model.keys.resize(start + n);
+            if (cgltf_accessor_unpack_floats(a, model.keys.data() + start, n) != n) fail("unreadable clip");
+        }
+        return at->second;
+    };
+    for (cgltf_size i = 0; i < data.animations_count; ++i) {
+        const auto& a = data.animations[i];
+        Clip clip;
+        clip.name = a.name ? a.name : "clip " + std::to_string(i + 1);
+        for (cgltf_size c = 0; c < a.channels_count; ++c) {
+            const auto& from = a.channels[c];
+            if (!from.target_node || !from.sampler || !from.sampler->input->count) continue;
+            Channel to;
+            std::size_t width = 3;
+            if (from.target_path == cgltf_animation_path_type_translation) to.path = Path::Translation;
+            else if (from.target_path == cgltf_animation_path_type_scale) to.path = Path::Scale;
+            else if (from.target_path == cgltf_animation_path_type_rotation) { to.path = Path::Rotation; width = 4; }
+            else continue;
+            to.blend = from.sampler->interpolation == cgltf_interpolation_type_step ? Blend::Step
+                     : from.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? Blend::Cubic : Blend::Linear;
+            to.node = place[from.target_node - data.nodes];
+            to.count = static_cast<std::uint32_t>(from.sampler->input->count);
+            if (cgltf_num_components(from.sampler->output->type) != width ||
+                from.sampler->output->count != to.count * (to.blend == Blend::Cubic ? 3u : 1u)) fail("a clip with missing keys");
+            to.times = keep(from.sampler->input);
+            to.values = keep(from.sampler->output);
+            clip.duration = std::max(clip.duration, model.keys[to.times + to.count - 1]);
+            clip.channels.push_back(to);
+        }
+        if (!clip.channels.empty()) model.clips.push_back(std::move(clip));
+    }
+    std::sort(model.clips.begin(), model.clips.end(), [](const Clip& a, const Clip& b) { return a.name < b.name; });
+}
+
+void sample(const std::vector<float>& keys, const Channel& c, float time, float* out) {
+    const float* t = keys.data() + c.times;
+    const float* v = keys.data() + c.values;
+    const int width = c.path == Path::Rotation ? 4 : 3;
+    const int stride = c.blend == Blend::Cubic ? width * 3 : width, middle = c.blend == Blend::Cubic ? width : 0;
+    const auto next = static_cast<std::uint32_t>(std::upper_bound(t, t + c.count, time) - t);
+    if (next == 0 || next == c.count || c.blend == Blend::Step) {
+        const float* k = v + std::size_t{next ? next - 1 : 0} * stride + middle;
+        std::copy(k, k + width, out);
+        return;
+    }
+    const float span = t[next] - t[next - 1], f = span > 0 ? (time - t[next - 1]) / span : 0;
+    const float *a = v + std::size_t{next - 1} * stride, *b = v + std::size_t{next} * stride;
+    if (c.blend == Blend::Cubic) {
+        const float f2 = f * f, f3 = f2 * f;
+        for (int i = 0; i < width; ++i)
+            out[i] = (2 * f3 - 3 * f2 + 1) * a[width + i] + (f3 - 2 * f2 + f) * span * a[2 * width + i] +
+                     (3 * f2 - 2 * f3) * b[width + i] + (f3 - f2) * span * b[i];   // pose_nodes normalizes the rotations
+    } else if (c.path == Path::Rotation) {
+        XMFLOAT4 q;
+        XMStoreFloat4(&q, XMQuaternionSlerp(XMVectorSet(a[0], a[1], a[2], a[3]), XMVectorSet(b[0], b[1], b[2], b[3]), f));
+        out[0] = q.x; out[1] = q.y; out[2] = q.z; out[3] = q.w;
+    } else {
+        for (int i = 0; i < width; ++i) out[i] = a[i] + (b[i] - a[i]) * f;
+    }
+}
+
+}  // namespace
+
+int Model::bones() const {
+    std::size_t n = 0;
+    for (const auto& s : skins) n += s.joints.size();
+    return static_cast<int>(n);
+}
+
+int Model::start_clip() const {
+    const auto idle = [](const Clip& c) {
+        std::string head = c.name.substr(0, 4);
+        std::transform(head.begin(), head.end(), head.begin(), [](unsigned char x) { return static_cast<char>(std::tolower(x)); });
+        return head == "idle";
+    };
+    const auto at = std::find_if(clips.begin(), clips.end(), idle);
+    return clips.empty() ? -1 : at == clips.end() ? 0 : static_cast<int>(at - clips.begin());
+}
+
+void pose_nodes(const Model& model, int clip, float time, std::vector<XMFLOAT4X4>& world) {
+    std::vector<Pose> local(model.nodes.size());
+    for (std::size_t i = 0; i < local.size(); ++i) local[i] = model.nodes[i].rest;
+    if (clip >= 0)
+        for (const auto& c : model.clips[clip].channels) {
+            auto& p = local[c.node];
+            sample(model.keys, c, time, c.path == Path::Translation ? &p.t.x : c.path == Path::Rotation ? &p.r.x : &p.s.x);
+        }
+    world.resize(local.size());
+    for (std::size_t i = 0; i < local.size(); ++i) {   // glTF column-major storage is DirectXMath row-vector storage
+        const auto& p = local[i];
+        XMMATRIX m = XMMatrixScalingFromVector(XMLoadFloat3(&p.s)) * XMMatrixRotationQuaternion(XMQuaternionNormalize(XMLoadFloat4(&p.r))) *
+                     XMMatrixTranslationFromVector(XMLoadFloat3(&p.t));
+        if (const int parent = model.nodes[i].parent; parent >= 0) m = m * XMLoadFloat4x4(&world[parent]);
+        XMStoreFloat4x4(&world[i], m);
+    }
+}
+
+void palette(const Model& model, const std::vector<XMFLOAT4X4>& world, std::vector<XMFLOAT3X4>& bones) {
+    bones.resize(model.palette_size);
+    for (const auto& d : model.draws) {
+        if (d.skin < 0) {
+            XMStoreFloat3x4(&bones[d.bone_base], XMLoadFloat4x4(&world[d.node]));
+            continue;
+        }
+        const auto& skin = model.skins[d.skin];
+        for (std::size_t j = 0; j < skin.joints.size(); ++j)
+            XMStoreFloat3x4(&bones[d.bone_base + j], XMLoadFloat4x4(&skin.inverse_bind[j]) * XMLoadFloat4x4(&world[skin.joints[j]]));
+    }
+}
+
+Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX turn) {
+    std::vector<XMFLOAT4X4> world;
+    std::vector<XMFLOAT3X4> bones;
+    pose_nodes(model, clip, time, world);
+    palette(model, world, bones);
+    XMVECTOR lo = XMVectorReplicate(1e30f), hi = XMVectorReplicate(-1e30f);
+    for (const auto& d : model.draws) {
+        std::vector<XMFLOAT4X4> ready(d.skin >= 0 ? model.skins[d.skin].joints.size() : 1);
+        for (std::size_t i = 0; i < ready.size(); ++i) XMStoreFloat4x4(&ready[i], XMLoadFloat3x4(&bones[d.bone_base + i]) * turn);
+        std::vector<char> used(model.vertices.size() - d.base_vertex);
+        for (std::uint32_t i = 0; i < d.index_count; ++i) {
+            const auto at = model.indices[d.first_index + i];
+            if (used[at]) continue;
+            used[at] = 1;
+            const auto& v = model.vertices[d.base_vertex + at];
+            const auto p = XMLoadFloat3(&v.position);
+            XMVECTOR sum = XMVectorZero();
+            for (int k = 0; k < 4; ++k)
+                if (v.weights[k]) sum += XMVector3Transform(p, XMLoadFloat4x4(&ready[v.joints[k]])) * (v.weights[k] / 65535.f);
+            lo = XMVectorMin(lo, sum); hi = XMVectorMax(hi, sum);
+        }
+    }
+    Box box;
+    XMStoreFloat3(&box.lo, lo); XMStoreFloat3(&box.hi, hi);
+    return box;
+}
+
+Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop) {
+    const auto stopped = [&] { return stop && stop(); };
+    const auto bytes = read_file(file);
+    cgltf_options options{};
+    cgltf_data* raw = nullptr;
+    if (stopped()) return {};
+    if (cgltf_parse(&options, bytes.data(), bytes.size(), &raw) != cgltf_result_success) fail("not a readable GLB");
+    const std::unique_ptr<cgltf_data, void (*)(cgltf_data*)> data(raw, cgltf_free);
+    if (data->file_type != cgltf_file_type_glb) fail("not a GLB");
+    if (cgltf_load_buffers(&options, raw, nullptr) != cgltf_result_success) fail("external data is not supported");
+    if (cgltf_validate(raw) != cgltf_result_success) fail("damaged GLB");
+    if (stopped()) return {};
+
+    Model model;
+    read_materials(*data, model);
+    std::vector<char> used(data->images_count);
+    for (const auto& m : model.materials)
+        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow})
+            if (at >= 0) used[at] = 1;
+    std::vector<std::future<Picture>> pictures(data->images_count);   // decoding is most of the time: one thread each
+    for (cgltf_size i = 0; i < data->images_count; ++i) {
+        const auto* view = data->images[i].buffer_view;
+        if (!used[i]) continue;
+        if (!view) fail("external pictures are not supported");
+        pictures[i] = std::async(std::launch::async, [view] { return read_picture(cgltf_buffer_view_data(view), view->size); });
+    }
+    std::vector<int> place;
+    read_nodes(*data, model, place);
+    for (cgltf_size i = 0; i < data->skins_count; ++i) {
+        const auto& s = data->skins[i];
+        Skin skin;
+        skin.inverse_bind.resize(s.joints_count);
+        for (cgltf_size j = 0; j < s.joints_count; ++j) {
+            skin.joints.push_back(place[s.joints[j] - data->nodes]);
+            XMStoreFloat4x4(&skin.inverse_bind[j], XMMatrixIdentity());
+            if (s.inverse_bind_matrices && !cgltf_accessor_read_float(s.inverse_bind_matrices, j, &skin.inverse_bind[j].m[0][0], 16))
+                fail("a skin without its bind pose");
+        }
+        model.skins.push_back(std::move(skin));
+    }
+    for (cgltf_size i = 0; i < data->nodes_count; ++i) {
+        const auto& n = data->nodes[i];
+        if (!n.mesh) continue;
+        for (cgltf_size p = 0; p < n.mesh->primitives_count; ++p) {
+            if (n.mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
+            read_primitive(n.mesh->primitives[p], model);
+            auto& d = model.draws.back();
+            const auto* m = n.mesh->primitives[p].material;
+            d.material = static_cast<int>(m ? m - data->materials : static_cast<std::ptrdiff_t>(data->materials_count));
+            d.node = place[i];
+            d.skin = n.skin ? static_cast<int>(n.skin - data->skins) : -1;
+            d.bone_base = model.palette_size;
+            const auto joints = d.skin >= 0 ? static_cast<std::uint32_t>(model.skins[d.skin].joints.size()) : 1u;
+            model.palette_size += joints;
+            for (std::size_t v = d.base_vertex; v < model.vertices.size(); ++v)
+                for (auto& joint : model.vertices[v].joints) {
+                    if (d.skin < 0) joint = 0;
+                    if (joint >= joints) fail("a vertex bound to a missing bone");
+                }
+        }
+    }
+    if (model.draws.empty()) fail("no mesh in the file");
+    if (stopped()) return {};
+    read_clips(*data, place, model);
+    model.box = pose_box(model, -1, 0);
+    for (std::size_t i = 0; i < pictures.size(); ++i)
+        if (pictures[i].valid()) model.images[i].picture = pictures[i].get();
+    return model;
+}
+
+}  // namespace catalog

@@ -1,0 +1,22 @@
+{
+ "case": "hand_edit",
+ "source_test": "test_hand_edit_and_concurrent_writer",
+ "creature": "Creatures/Undead/Ghoul",
+ "runner_sha256": "31cebbcaf928f9cf0085bf48a8b82c8c7c38c2f86f85feef432d4a0667b7794e",
+ "runs": [
+  {
+   "eval_utc": "2026-10-21T00:35:13+00:00",
+   "error": "Invalid",
+   "states": [],
+   "changed": [],
+   "would_invalidate": []
+  },
+  {
+   "eval_utc": "2026-10-24T00:34:13+00:00",
+   "error": "Invalid",
+   "states": [],
+   "changed": [],
+   "would_invalidate": []
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# windows-2022 and not windows-latest: the project is built with Visual Studio 2022, which windows-latest no longer has.
+jobs:
+  uzasset3d:
+    name: UzAsset3D (MSVC, Windows x64)
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Configure
+        run: cmake -S . -B out -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build out --config Release --parallel 4
+
+      - name: Unit and integration tests
+        run: ctest --test-dir out -C Release -LE release --output-on-failure --no-tests=error --parallel 4
+
+      # Package contents, DLL imports, pinned hashes, notices, malformed files and the job service under load.
+      - name: Release qualification
+        run: ctest --test-dir out -C Release -L release --output-on-failure --no-tests=error
+
+      - name: Package
+        run: cmake --install out --config Release --prefix out/package
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: UzAsset3D-windows-x64
+          path: out/package
+          if-no-files-found: error
+
+      - name: Upload the test log
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: uzasset3d-test-log
+          path: out/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+
+  uzcatalog:
+    name: UzCatalog (MSVC, Direct3D 11)
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Configure
+        run: cmake -S catalog -B out/catalog -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build out/catalog --config Release --parallel 4
+
+      # The runner has no GPU: the renderer falls back to WARP, the software device of Direct3D.
+      - name: Tests
+        run: ctest --test-dir out/catalog -C Release --output-on-failure --no-tests=error

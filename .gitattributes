@@ -1,0 +1,4 @@
+* text=auto
+# Test data is checked by SHA-256, so it is stored byte for byte (tests/production has its own file).
+/tests/fixtures/** -text
+*.glb binary

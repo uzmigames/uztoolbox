@@ -1,0 +1,62 @@
+# UzCatalog: the native results viewer. A project of its own, so building it never reconfigures the UzAsset3D build trees
+# that other work uses; it shares the pinned cgltf and nlohmann/json of third_party. From the repository root:
+#   cmake -S catalog -B out/catalog
+#   cmake --build out/catalog --config Release --parallel 4
+#   ctest --test-dir out/catalog -C Release --output-on-failure
+cmake_minimum_required(VERSION 3.24)
+project(UzCatalog VERSION 1.0.0 LANGUAGES CXX)
+if(NOT MSVC)
+    message(FATAL_ERROR "UzCatalog requires the MSVC toolchain.")
+endif()
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Shaders become headers at build time: nothing to compile, or to miss, when the program starts.
+file(TO_CMAKE_PATH "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin" KITS)
+find_program(FXC fxc REQUIRED HINTS "${KITS}/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64" "${KITS}/10.0.26100.0/x64" "${KITS}/10.0.22621.0/x64")
+set(SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
+file(MAKE_DIRECTORY "${SHADER_DIR}")
+set(SHADER_HEADERS)
+foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
+        PSLit PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi)
+    string(SUBSTRING ${entry} 0 1 stage)
+    string(TOLOWER ${stage} stage)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
+        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders.hlsl"
+        DEPENDS src/shaders.hlsl VERBATIM)
+    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
+
+set(IMGUI third_party/imgui)
+add_library(catalog_imgui STATIC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
+    ${IMGUI}/imgui_impl_win32.cpp ${IMGUI}/imgui_impl_dx11.cpp)
+target_include_directories(catalog_imgui SYSTEM PUBLIC ${IMGUI})
+target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+target_compile_options(catalog_imgui PRIVATE /W0)
+
+add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp ${SHADER_HEADERS})
+target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(catalog_core SYSTEM PUBLIC ../third_party)
+target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32)
+
+add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/background.cpp)
+target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32)
+
+add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)
+target_link_libraries(UzCatalog PRIVATE catalog_app shell32)
+
+foreach(t catalog_core catalog_app UzCatalog)
+    target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(${t} PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+endforeach()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(catalog_tests tests/catalog_tests.cpp)
+    target_link_libraries(catalog_tests PRIVATE catalog_app)
+    target_compile_options(catalog_tests PRIVATE /W4 /permissive- /utf-8)
+    add_test(NAME catalog_tests COMMAND catalog_tests "${CMAKE_CURRENT_BINARY_DIR}/test-work")
+    set_tests_properties(catalog_tests PROPERTIES TIMEOUT 120)
+endif()

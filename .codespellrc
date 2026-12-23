@@ -1,0 +1,5 @@
+[codespell]
+skip = .git,out,third_party,./tests/production,./tests/fixtures,*.json,*.glb
+# Not typos: LOD and UE (terms), mane, retuned and reenabled (words), kInf, nd, fo and thirdParty (identifiers), thikness (a
+# seed spelled in the eight ASCII letters of src/bake.cpp).
+ignore-words-list = lod,ue,mane,retuned,reenabled,kinf,nd,fo,thirdparty,thikness

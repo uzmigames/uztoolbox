@@ -1,0 +1,640 @@
+#include "renderer.hpp"
+
+#include "shaders/PSBlur.h"
+#include "shaders/PSContact.h"
+#include "shaders/PSCutout.h"
+#include "shaders/PSFloor.h"
+#include "shaders/PSLine.h"
+#include "shaders/PSLit.h"
+#include "shaders/PSMomentsH.h"
+#include "shaders/PSMomentsV.h"
+#include "shaders/PSPicture.h"
+#include "shaders/PSPictureUi.h"
+#include "shaders/VSDepth.h"
+#include "shaders/VSFloor.h"
+#include "shaders/VSLine.h"
+#include "shaders/VSLit.h"
+#include "shaders/VSPicture.h"
+#include "shaders/VSScreen.h"
+#include "shaders/VSUv.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <unordered_set>
+
+using namespace DirectX;
+
+namespace catalog {
+namespace {
+
+constexpr int kShadowSize = 2048, kContactSize = 1024, kSamples = 4;
+constexpr float kBackground[4] = {0x25 / 255.f, 0x26 / 255.f, 0x28 / 255.f, 1};
+constexpr float kBackdrop[4] = {141 / 255.f, 142 / 255.f, 148 / 255.f, 1};   // the middle of the ref_match backdrop
+// ref_match (Render-Comparison-Standard.json): key 6 degrees to the left of the camera and 45 degrees up, Gaussian of
+// 20 degrees and peak 13.0627; fill radiance of the sky and of the floor.
+constexpr float kKeyIrradiance = 13.0627f * XM_PI * (20 * XM_PI / 180) * (20 * XM_PI / 180);
+constexpr float kUnpainted = .32f;   // mid grey: near white burns out under this key and hides the form
+constexpr float kSky = 0.050415f, kFloor = 0.028787f, kFrameFill = 0.96f;
+enum Pass : unsigned { PassLit, PassBehindWire, PassWire, PassShadow, PassContact };
+
+struct FrameData {
+    XMFLOAT4X4 view_proj, light;
+    XMFLOAT3 key_dir; float key;
+    XMFLOAT3 view_dir; float sky;
+    float floor_fill, normal_bias, shadow_bias, shadow_texel;
+    XMFLOAT4 floor_rect;
+};
+struct ObjectData {
+    XMFLOAT4 color{1, 1, 1, 1};
+    XMFLOAT3 emissive{0, 0, 0}; float cutoff = 0;
+    float metallic = 0, roughness = 1; UINT maps = 0, bone_base = 0;
+    XMFLOAT4 line{0, 0, 0, 0};
+};
+
+void check(HRESULT hr, const char* what) {
+    if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);
+}
+
+template <class T> void put(ID3D11DeviceContext* context, ID3D11Buffer* buffer, const T* data, std::size_t count) {
+    D3D11_MAPPED_SUBRESOURCE at{};
+    check(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &at), "cannot write a buffer");
+    std::memcpy(at.pData, data, count * sizeof(T));
+    context->Unmap(buffer, 0);
+}
+
+Com<ID3D11Buffer> buffer(ID3D11Device* device, std::size_t bytes, UINT bind, const void* data, UINT misc = 0, UINT stride = 0) {
+    D3D11_BUFFER_DESC d{static_cast<UINT>(bytes), data ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DYNAMIC, bind,
+                        data ? 0u : D3D11_CPU_ACCESS_WRITE, misc, stride};
+    const D3D11_SUBRESOURCE_DATA from{data, 0, 0};
+    Com<ID3D11Buffer> out;
+    check(device->CreateBuffer(&d, data ? &from : nullptr, &out), "no memory for a buffer");
+    return out;
+}
+
+XMFLOAT3 camera_direction(const Camera& c) {   // from the target to the camera
+    return {std::sin(c.yaw) * std::cos(c.pitch), std::sin(c.pitch), std::cos(c.yaw) * std::cos(c.pitch)};
+}
+XMVECTOR to_world(const Camera& c, float x, float y, float z) {   // a direction given in camera space
+    const auto back = camera_direction(c);
+    const XMVECTOR b = XMLoadFloat3(&back), right = XMVectorSet(std::cos(c.yaw), 0, -std::sin(c.yaw), 0), up = XMVector3Cross(b, right);
+    return XMVector3Normalize(right * x + up * y + b * z);
+}
+
+}  // namespace
+
+void Camera::frame(const Box& box, Side side) {
+    const float width = box.hi.x - box.lo.x, height = box.hi.y - box.lo.y, depth = box.hi.z - box.lo.z;
+    yaw = side == Side::Front ? 0 : side == Side::Back ? XM_PI : side == Side::Profile ? XM_PIDIV2 : XM_PI / 6;
+    pitch = 6 * XM_PI / 180;   // slightly above the horizon
+    zoom = 1;
+    target = {(box.lo.x + box.hi.x) / 2, (box.lo.y + box.hi.y) / 2, (box.lo.z + box.hi.z) / 2};
+    const float x = std::abs(std::sin(yaw)), z = std::abs(std::cos(yaw));
+    half_width = std::max(1e-3f, (z * width + x * depth) / 2 / kFrameFill);
+    half_height = std::max(1e-3f, (height * std::cos(pitch) + (x * width + z * depth) * std::sin(pitch)) / 2 / kFrameFill);
+}
+
+void Camera::fit(const Model& model, int clip, float time) {
+    const auto toward = camera_direction(*this);
+    const XMMATRIX turn = XMMatrixLookToRH(XMVectorZero(), -XMLoadFloat3(&toward), to_world(*this, 0, 1, 0));
+    const Box seen = pose_box(model, clip, time, turn);
+    half_width = std::max(1e-3f, (seen.hi.x - seen.lo.x) / 2 / kFrameFill);
+    half_height = std::max(1e-3f, (seen.hi.y - seen.lo.y) / 2 / kFrameFill);
+    zoom = 1;
+    XMStoreFloat3(&target, XMVector3TransformNormal((XMLoadFloat3(&seen.lo) + XMLoadFloat3(&seen.hi)) / 2, XMMatrixTranspose(turn)));
+}
+
+Renderer::Renderer() {
+    const D3D_FEATURE_LEVEL wanted[] = {D3D_FEATURE_LEVEL_11_0};
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, wanted, 1,
+                                   D3D11_SDK_VERSION, &device_, nullptr, &context_);
+    if (FAILED(hr))   // no usable card (a remote session, a test machine): the software renderer draws the same picture
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, wanted, 1, D3D11_SDK_VERSION,
+                               &device_, nullptr, &context_);
+    check(hr, "no Direct3D 11 device");
+    Com<IDXGIDevice> dxgi;
+    Com<IDXGIAdapter> adapter;
+    if (SUCCEEDED(device_.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter))) adapter.As(&adapter_);
+
+#define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &member), "shader " #name)
+    SHADER(Vertex, vs_lit_, VSLit); SHADER(Vertex, vs_depth_, VSDepth); SHADER(Vertex, vs_screen_, VSScreen);
+    SHADER(Vertex, vs_floor_, VSFloor); SHADER(Vertex, vs_line_, VSLine); SHADER(Vertex, vs_uv_, VSUv); SHADER(Vertex, vs_picture_, VSPicture);
+    SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
+    SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
+    SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi);
+#undef SHADER
+    const D3D11_INPUT_ELEMENT_DESC mesh[] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, tangent), D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv), D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"JOINTS", 0, DXGI_FORMAT_R16G16B16A16_UINT, 0, offsetof(Vertex, joints), D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"WEIGHTS", 0, DXGI_FORMAT_R16G16B16A16_UNORM, 0, offsetof(Vertex, weights), D3D11_INPUT_PER_VERTEX_DATA, 0}};
+    check(device_->CreateInputLayout(mesh, ARRAYSIZE(mesh), g_VSLit, sizeof(g_VSLit), &mesh_layout_), "mesh layout");
+    check(device_->CreateInputLayout(mesh, 1, g_VSLine, sizeof(g_VSLine), &line_layout_), "line layout");
+    frame_ = buffer(device_.Get(), sizeof(FrameData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
+    object_ = buffer(device_.Get(), sizeof(ObjectData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
+
+    D3D11_SAMPLER_DESC s{D3D11_FILTER_ANISOTROPIC, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP,
+                         0, 8, D3D11_COMPARISON_NEVER, {}, 0, D3D11_FLOAT32_MAX};
+    check(device_->CreateSamplerState(&s, &aniso_), "sampler");
+    s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+    s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+    check(device_->CreateSamplerState(&s, &bilinear_), "sampler");
+
+    D3D11_RASTERIZER_DESC r{D3D11_FILL_SOLID, D3D11_CULL_BACK, TRUE, 0, 0, 0, TRUE, FALSE, TRUE, FALSE};   // glTF faces turn counter-clockwise
+    check(device_->CreateRasterizerState(&r, &cull_back_), "rasterizer");
+    r.CullMode = D3D11_CULL_FRONT;
+    check(device_->CreateRasterizerState(&r, &cull_front_), "rasterizer");
+    r.CullMode = D3D11_CULL_NONE;
+    check(device_->CreateRasterizerState(&r, &cull_none_), "rasterizer");
+    r.DepthBias = 64;
+    r.SlopeScaledDepthBias = 1.5f;
+    check(device_->CreateRasterizerState(&r, &behind_), "rasterizer");
+    r.DepthBias = 0;
+    r.SlopeScaledDepthBias = 0;
+    r.FillMode = D3D11_FILL_WIREFRAME;
+    check(device_->CreateRasterizerState(&r, &wire_), "rasterizer");
+
+    D3D11_BLEND_DESC b{};
+    auto& t = b.RenderTarget[0];
+    t = {FALSE, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
+    check(device_->CreateBlendState(&b, &opaque_), "blend");
+    t = {TRUE, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ZERO, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
+    check(device_->CreateBlendState(&b, &over_), "blend");
+    t.SrcBlend = t.DestBlend = t.SrcBlendAlpha = t.DestBlendAlpha = D3D11_BLEND_ONE;
+    t.BlendOp = t.BlendOpAlpha = D3D11_BLEND_OP_MAX;
+    check(device_->CreateBlendState(&b, &darkest_), "blend");
+
+    D3D11_DEPTH_STENCIL_DESC d{};
+    d.DepthEnable = TRUE;
+    d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    d.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+    check(device_->CreateDepthStencilState(&d, &depth_on_), "depth");
+    d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+    check(device_->CreateDepthStencilState(&d, &depth_read_), "depth");
+    d.DepthEnable = FALSE;
+    check(device_->CreateDepthStencilState(&d, &depth_off_), "depth");
+
+    const D3D11_TEXTURE2D_DESC depth{kShadowSize, kShadowSize, 1, 1, DXGI_FORMAT_R32_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
+                                     D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, 0, 0};
+    check(device_->CreateTexture2D(&depth, nullptr, &shadow_depth_), "shadow map");
+    const CD3D11_DEPTH_STENCIL_VIEW_DESC dsv(D3D11_DSV_DIMENSION_TEXTURE2D, DXGI_FORMAT_D32_FLOAT);
+    check(device_->CreateDepthStencilView(shadow_depth_.Get(), &dsv, &shadow_dsv_), "shadow map");
+    const CD3D11_SHADER_RESOURCE_VIEW_DESC srv(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_R32_FLOAT, 0, 1);
+    check(device_->CreateShaderResourceView(shadow_depth_.Get(), &srv, &shadow_srv_), "shadow map");
+    moments_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
+    moments_temp_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
+    contact_ = target(kContactSize, kContactSize, DXGI_FORMAT_R8_UNORM);
+    contact_temp_ = target(kContactSize, kContactSize, DXGI_FORMAT_R8_UNORM);
+}
+
+Renderer::Target Renderer::target(int width, int height, DXGI_FORMAT format, int samples) {
+    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, format, {static_cast<UINT>(samples), 0}, D3D11_USAGE_DEFAULT,
+                                 D3D11_BIND_RENDER_TARGET | (samples > 1 ? 0u : D3D11_BIND_SHADER_RESOURCE), 0, 0};
+    Target out;
+    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a picture");
+    check(device_->CreateRenderTargetView(out.texture.Get(), nullptr, &out.rtv), "render target");
+    if (samples == 1) check(device_->CreateShaderResourceView(out.texture.Get(), nullptr, &out.srv), "render target");
+    return out;
+}
+
+void Renderer::resize(int width, int height) {
+    if (width == width_ && height == height_) return;
+    color_ = {};
+    depth_.Reset(); dsv_.Reset(); shown_.Reset(); shown_srv_.Reset();
+    color_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM, kSamples);
+    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_D32_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
+    check(device_->CreateTexture2D(&d, nullptr, &depth_), "no memory for the depth");
+    check(device_->CreateDepthStencilView(depth_.Get(), nullptr, &dsv_), "depth");
+    const auto shown = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+    shown_ = shown.texture;
+    shown_srv_ = shown.srv;
+    width_ = width;
+    height_ = height;
+}
+
+Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
+    Texture out;
+    out.width = picture.width;
+    out.height = picture.height;
+    out.texel = texel;
+    const bool normal = texel == Texel::Normal;
+    D3D11_TEXTURE2D_DESC d{static_cast<UINT>(picture.width), static_cast<UINT>(picture.height), mipmaps ? 0u : 1u, 1,
+                           normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
+                           D3D11_BIND_SHADER_RESOURCE | (mipmaps ? D3D11_BIND_RENDER_TARGET : 0u), 0, mipmaps ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0u};
+    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a texture");
+    if (normal) {   // z is rebuilt in the shader: half the memory, the same normal
+        std::vector<std::uint16_t> xy(std::size_t(picture.width) * picture.height);
+        const auto* from = picture.rgba.data();
+        for (std::size_t i = 0; i < xy.size(); ++i) xy[i] = static_cast<std::uint16_t>(from[i * 4] | from[i * 4 + 1] << 8);
+        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, xy.data(), picture.width * 2, 0);
+    } else {
+        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, picture.rgba.data(), picture.width * 4, 0);
+    }
+    const auto look = [&](DXGI_FORMAT format) {
+        const CD3D11_SHADER_RESOURCE_VIEW_DESC v(D3D11_SRV_DIMENSION_TEXTURE2D, format, 0, static_cast<UINT>(-1));
+        Com<ID3D11ShaderResourceView> made;
+        check(device_->CreateShaderResourceView(out.texture.Get(), &v, &made), "texture view");
+        return made;
+    };
+    out.picture = look(normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM);
+    out.view = texel == Texel::Color ? look(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) : out.picture;
+    if (mipmaps) context_->GenerateMips(out.view.Get());
+    return out;
+}
+
+void Renderer::close() {
+    loaded_ = false;
+    model_ = {};
+    maps_.clear();
+    vertices_.Reset(); indices_.Reset(); bones_.Reset(); bones_view_.Reset(); lines_.Reset(); uv_edges_.Reset();
+    uv_edge_count_ = 0;
+    available_ = 0;
+    posed_clip_ = -2;
+    context_->ClearState();
+    context_->Flush();   // released resources leave the card now, before the next model arrives
+    Com<IDXGIDevice3> driver;
+    if (SUCCEEDED(device_.As(&driver))) driver->Trim();   // and so does what the driver keeps of them for later
+}
+
+void Renderer::open(Model&& model, bool painted) {
+    close();
+    model_ = std::move(model);
+    painted_ = painted;
+    vertices_ = buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
+    indices_ = buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
+    bones_ = buffer(device_.Get(), model_.palette_size * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
+    check(device_->CreateShaderResourceView(bones_.Get(), nullptr, &bones_view_), "bones");
+    for (auto& image : model_.images) {
+        maps_.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true));
+        image.picture = {};
+    }
+    for (const auto& m : model_.materials)
+        available_ |= (m.base >= 0 ? MapColor : 0) | (m.normal >= 0 ? MapNormal : 0) | (m.orm >= 0 ? MapOrm : 0) | (m.ao >= 0 ? MapAo : 0) | (m.glow >= 0 ? MapGlow : 0);
+    loaded_ = true;
+}
+
+const Texture* Renderer::map_picture(const std::string& kind, const std::string& set, XMFLOAT4& mask) const {
+    const Material* found = nullptr;   // the exporter names a material preview_<set>
+    for (const auto& m : model_.materials)
+        if (m.name == "preview_" + set || (!found && m.name.rfind("preview_", 0) == 0)) found = &m;
+    if (!found) return nullptr;
+    mask = {1, 1, 1, kind == "normal" ? 2.f : 1.f};
+    int at = kind == "basecolor" ? found->base : kind == "normal" ? found->normal : kind == "orm" ? found->orm : kind == "emissive" ? found->glow : -1;
+    if (kind == "ao") {
+        at = found->ao >= 0 ? found->ao : painted_ ? -1 : found->base;   // an unpainted piece carries its occlusion as colour
+        mask = {1, 0, 0, 1};
+    } else if (kind == "opacity" && found->cutoff > 0) {
+        at = found->base;
+        mask = {-1, 0, 0, 1};
+    }
+    return at >= 0 && maps_[at].texture ? &maps_[at] : nullptr;
+}
+
+void Renderer::draw_model(unsigned pass, const View& view) {
+    const UINT stride = sizeof(Vertex), offset = 0;
+    context_->IASetInputLayout(mesh_layout_.Get());
+    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
+    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->VSSetShader(pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
+    context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
+    for (const auto& d : model_.draws) {
+        const auto& m = model_.materials[d.material];
+        ObjectData o;
+        o.bone_base = d.bone_base;
+        ID3D11ShaderResourceView* maps[5] = {};
+        if (pass == PassBehindWire) {
+            o.line = XMFLOAT4(kBackground);
+        } else if (pass == PassWire) {
+            o.line = {0x8a / 255.f, 0x8b / 255.f, 0x90 / 255.f, 1};
+        } else if (view.mode == Mode::Clay) {
+            o.color = {kUnpainted, kUnpainted, kUnpainted, 1};
+            o.roughness = .9f;
+        } else {
+            const auto bind = [&](int image, unsigned flag, int slot) {
+                if (image < 0 || !(view.maps & flag)) return;
+                o.maps |= flag;
+                maps[slot] = maps_[image].view.Get();
+            };
+            o.color = painted_ ? m.color : XMFLOAT4(kUnpainted, kUnpainted, kUnpainted, 1);
+            o.cutoff = m.cutoff;
+            // the occlusion of an unpainted piece is its colour: that switch turns it off as well
+            if (painted_ || view.maps & MapAo) bind(m.base, MapColor, 0);
+            if (m.base >= 0 && !(o.maps & MapColor)) o.color = {kUnpainted, kUnpainted, kUnpainted, m.color.w};
+            bind(m.normal, MapNormal, 1);
+            const bool orm = m.orm < 0 || view.maps & MapOrm;
+            o.roughness = orm ? m.roughness : .75f;
+            o.metallic = orm ? m.metallic : 0;
+            bind(m.orm, MapOrm, 2);
+            bind(m.ao, MapAo, 3);
+            if (view.maps & MapGlow) o.emissive = m.emissive;
+            bind(m.glow, MapGlow, 4);
+        }
+        put(context_.Get(), object_.Get(), &o, 1);
+        context_->PSSetShaderResources(1, 5, maps);
+        const bool cutout = o.cutoff > 0;
+        if (pass == PassLit) context_->RSSetState(m.two_sided ? cull_none_.Get() : cull_back_.Get());
+        if (pass == PassShadow) {   // opaque pieces cast from their back faces: from the front ones they would shade themselves
+            context_->RSSetState(cutout ? cull_none_.Get() : cull_front_.Get());
+            context_->PSSetShader(cutout ? ps_cutout_.Get() : nullptr, nullptr, 0);
+        }
+        context_->DrawIndexed(d.index_count, d.first_index, static_cast<INT>(d.base_vertex));
+    }
+}
+
+void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int size) {
+    ID3D11ShaderResourceView* none = nullptr;
+    context_->PSSetShaderResources(7, 1, &none);
+    const D3D11_VIEWPORT port{0, 0, static_cast<float>(size), static_cast<float>(size), 0, 1};
+    context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
+    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+    context_->RSSetViewports(1, &port);
+    context_->RSSetState(cull_none_.Get());
+    context_->IASetInputLayout(nullptr);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->VSSetShader(vs_screen_.Get(), nullptr, 0);
+    context_->PSSetShader(shader, nullptr, 0);
+    context_->PSSetShaderResources(7, 1, &from);
+    context_->Draw(3, 0);
+    context_->PSSetShaderResources(7, 1, &none);
+}
+
+void Renderer::draw_shadows(const View& view) {   // both follow the camera's angle and the pose, never its zoom or target
+    const auto& box = model_.box;
+    const XMFLOAT3 size{box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z};
+    const float radius = std::max({size.x, size.y, size.z, 1e-3f}) / 2;
+    const XMVECTOR centre = (XMLoadFloat3(&box.lo) + XMLoadFloat3(&box.hi)) / 2;
+
+    const XMVECTOR key = to_world(view.camera, -.074f, .707f, .703f);
+    const XMMATRIX light = XMMatrixLookToRH(centre + key * radius * 4, -key, to_world(view.camera, 0, 1, 0)) *
+                           XMMatrixOrthographicRH(radius * 2.6f, radius * 2.6f, radius * .1f, radius * 8);
+    XMStoreFloat4x4(&light_, light);
+    FrameData f{};
+    f.view_proj = light_;
+    f.shadow_texel = 1.f / kShadowSize;
+    put(context_.Get(), frame_.Get(), &f, 1);
+    ID3D11ShaderResourceView* none = nullptr;
+    context_->PSSetShaderResources(6, 1, &none);
+    context_->OMSetRenderTargets(0, nullptr, shadow_dsv_.Get());
+    context_->ClearDepthStencilView(shadow_dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+    D3D11_VIEWPORT port{0, 0, kShadowSize, kShadowSize, 0, 1};
+    context_->RSSetViewports(1, &port);
+    draw_model(PassShadow, view);
+    fill(ps_moments_v_.Get(), moments_temp_, shadow_srv_.Get(), kShadowSize);
+    fill(ps_moments_h_.Get(), moments_, moments_temp_.srv.Get(), kShadowSize);
+
+    // contact shadow: the slab above the floor, projected along a light almost overhead, darkest where it touches
+    XMFLOAT3 over;
+    XMVECTOR l = to_world(view.camera, -.35f, .92f, -.12f);
+    l = XMVector3Normalize(XMVectorSetY(l, std::max(XMVectorGetY(l), .25f)));
+    XMStoreFloat3(&over, l);
+    const float slab = std::min(size.y, std::max(.45f, size.y * .3f)), lean_x = over.x / over.y, lean_z = over.z / over.y;
+    const float width = std::max(size.x, size.z) * 1.6f + 2 * slab * std::hypot(lean_x, lean_z);
+    const float cx = (box.lo.x + box.hi.x) / 2, cz = (box.lo.z + box.hi.z) / 2, low = box.lo.y - .0005f;
+    floor_ = {cx, cz, low, width};
+    const float k = 2 / width;
+    f.view_proj = {k, 0, 0, 0,
+                   -lean_x * k, lean_z * k, 1 / std::max(slab, 1e-4f), 0,
+                   0, -k, 0, 0,
+                   (lean_x * low - cx) * k, (cz - lean_z * low) * k, -low / std::max(slab, 1e-4f), 1};
+    put(context_.Get(), frame_.Get(), &f, 1);
+    const float clear[4] = {};
+    context_->ClearRenderTargetView(contact_.rtv.Get(), clear);
+    context_->OMSetRenderTargets(1, contact_.rtv.GetAddressOf(), nullptr);
+    context_->OMSetBlendState(darkest_.Get(), nullptr, ~0u);
+    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+    port.Width = port.Height = kContactSize;
+    context_->RSSetViewports(1, &port);
+    context_->RSSetState(cull_none_.Get());
+    context_->PSSetShader(ps_contact_.Get(), nullptr, 0);
+    draw_model(PassContact, view);
+    for (const float spread : {3.f, 1.2f}) {
+        ObjectData o;
+        o.line = {spread / 256, 0, 0, 0};
+        put(context_.Get(), object_.Get(), &o, 1);
+        fill(ps_blur_.Get(), contact_temp_, contact_.srv.Get(), kContactSize);
+        o.line = {0, spread / 256, 0, 0};
+        put(context_.Get(), object_.Get(), &o, 1);
+        fill(ps_blur_.Get(), contact_, contact_temp_.srv.Get(), kContactSize);
+    }
+}
+
+void Renderer::draw_lines(const std::vector<XMFLOAT3>& points, const XMFLOAT4& color) {
+    if (points.empty()) return;
+    D3D11_BUFFER_DESC have{};
+    if (lines_) lines_->GetDesc(&have);
+    if (have.ByteWidth < points.size() * sizeof(XMFLOAT3)) lines_ = buffer(device_.Get(), points.size() * sizeof(XMFLOAT3), D3D11_BIND_VERTEX_BUFFER, nullptr);
+    put(context_.Get(), lines_.Get(), points.data(), points.size());
+    ObjectData o;
+    o.line = color;
+    put(context_.Get(), object_.Get(), &o, 1);
+    const UINT stride = sizeof(XMFLOAT3), offset = 0;
+    context_->IASetInputLayout(line_layout_.Get());
+    context_->IASetVertexBuffers(0, 1, lines_.GetAddressOf(), &stride, &offset);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+    context_->VSSetShader(vs_line_.Get(), nullptr, 0);
+    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
+    context_->Draw(static_cast<UINT>(points.size()), 0);
+}
+
+void Renderer::draw_uv(const View& view, int width, int height) {
+    if (!uv_edges_) {   // every edge once, for the whole model
+        std::vector<std::uint32_t> edges;
+        std::unordered_set<std::uint64_t> seen;
+        seen.reserve(model_.indices.size());
+        for (const auto& d : model_.draws)
+            for (std::uint32_t i = 0; i < d.index_count; ++i) {
+                const auto a = d.base_vertex + model_.indices[d.first_index + i], b = d.base_vertex + model_.indices[d.first_index + (i % 3 == 2 ? i - 2 : i + 1)];
+                if (seen.insert(std::uint64_t{std::min(a, b)} << 32 | std::max(a, b)).second) { edges.push_back(a); edges.push_back(b); }
+            }
+        uv_edge_count_ = static_cast<UINT>(edges.size());
+        uv_edges_ = buffer(device_.Get(), edges.size() * 4, D3D11_BIND_INDEX_BUFFER, edges.data());
+    }
+    const float side = std::max(64.f, std::min(width, height) - 30.f) * view.uv_zoom;
+    const float sx = side / width * 2, sy = side / height * 2;
+    FrameData f{};   // 0..1 with the origin at the top left, as the texture is stored
+    f.view_proj = {sx, 0, 0, 0, 0, -sy, 0, 0, 0, 0, 1, 0, -sx * view.uv_centre.x, sy * view.uv_centre.y, 0, 1};
+    put(context_.Get(), frame_.Get(), &f, 1);
+    const Material* shown = nullptr;
+    for (const auto& m : model_.materials)
+        if (!shown && (m.base >= 0 || m.normal >= 0)) shown = &m;
+    const Texture* map = shown ? &maps_[shown->base >= 0 ? shown->base : shown->normal] : nullptr;
+    context_->OMSetBlendState(over_.Get(), nullptr, ~0u);
+    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+    context_->RSSetState(cull_none_.Get());
+    context_->IASetInputLayout(nullptr);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    context_->VSSetShader(vs_picture_.Get(), nullptr, 0);
+    ObjectData o;
+    o.line = {0x16 / 255.f, 0x16 / 255.f, 0x16 / 255.f, 1};
+    put(context_.Get(), object_.Get(), &o, 1);
+    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
+    context_->Draw(4, 0);
+    if (map && map->texture) {
+        o.color = {1, 1, 1, .55f};
+        o.line = {1, 1, 1, map->texel == Texel::Normal ? 2.f : 1.f};
+        put(context_.Get(), object_.Get(), &o, 1);
+        context_->PSSetShader(ps_picture_.Get(), nullptr, 0);
+        context_->PSSetShaderResources(7, 1, map->picture.GetAddressOf());
+        context_->Draw(4, 0);
+    }
+    o.line = {1, 196 / 255.f, 90 / 255.f, .75f};
+    put(context_.Get(), object_.Get(), &o, 1);
+    const UINT stride = sizeof(Vertex), offset = 0;
+    context_->IASetInputLayout(mesh_layout_.Get());
+    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
+    context_->IASetIndexBuffer(uv_edges_.Get(), DXGI_FORMAT_R32_UINT, 0);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
+    context_->VSSetShader(vs_uv_.Get(), nullptr, 0);
+    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
+    context_->DrawIndexed(uv_edge_count_, 0, 0);
+    draw_lines({{0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, 0}}, {.53f, .53f, .53f, 1});
+}
+
+ID3D11ShaderResourceView* Renderer::draw(const View& view, int width, int height) {
+    width = std::clamp(width, 16, 8192);
+    height = std::clamp(height, 16, 8192);
+    resize(width, height);
+    ID3D11Buffer* constants[] = {frame_.Get(), object_.Get()};
+    ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get()};
+    context_->VSSetConstantBuffers(0, 2, constants);
+    context_->PSSetConstantBuffers(0, 2, constants);
+    context_->PSSetSamplers(0, 2, samplers);
+    context_->GSSetShader(nullptr, nullptr, 0);
+
+    const bool model = loaded_ && view.mode != Mode::Uv, lit = model && view.mode != Mode::Wire;
+    if (model) {
+        const bool moved = view.clip != posed_clip_ || view.time != posed_time_;
+        if (moved) {
+            pose_nodes(model_, view.clip, view.time, world_);
+            palette(model_, world_, palette_);
+            put(context_.Get(), bones_.Get(), palette_.data(), palette_.size());
+            posed_clip_ = view.clip;
+            posed_time_ = view.time;
+            shadow_key_.w = -1;
+        }
+        const XMFLOAT4 key{view.camera.yaw, view.camera.pitch, 0, static_cast<float>(1 + (view.mode == Mode::Clay) * 64 + (view.maps & MapColor))};
+        if (lit && std::memcmp(&key, &shadow_key_, sizeof key)) {
+            draw_shadows(view);
+            shadow_key_ = key;
+        }
+    }
+    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    context_->RSSetViewports(1, &port);
+    context_->OMSetRenderTargets(1, color_.rtv.GetAddressOf(), dsv_.Get());
+    context_->ClearRenderTargetView(color_.rtv.Get(), view.backdrop ? kBackdrop : kBackground);
+    context_->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+
+    if (loaded_ && view.mode == Mode::Uv) {
+        draw_uv(view, width, height);
+    } else if (model) {
+        const auto& box = model_.box;
+        const float radius = std::max({box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z, 1e-3f}) / 2;
+        const XMVECTOR centre = (XMLoadFloat3(&box.lo) + XMLoadFloat3(&box.hi)) / 2, target = XMLoadFloat3(&view.camera.target);
+        const float reach = radius * 6 + XMVectorGetX(XMVector3Length(target - centre)), aspect = static_cast<float>(width) / height, half = view.camera.extent(aspect);
+        FrameData f{};
+        const auto back = camera_direction(view.camera);
+        XMStoreFloat4x4(&f.view_proj, XMMatrixLookToRH(target + XMLoadFloat3(&back) * reach, -XMLoadFloat3(&back), to_world(view.camera, 0, 1, 0)) *
+                                          XMMatrixOrthographicRH(half * 2 * aspect, half * 2, 0, reach * 2));
+        f.light = light_;
+        XMStoreFloat3(&f.key_dir, to_world(view.camera, -.074f, .707f, .703f));
+        f.key = kKeyIrradiance;
+        f.view_dir = back;
+        f.sky = kSky;
+        f.floor_fill = kFloor;
+        f.normal_bias = .004f * radius;
+        f.shadow_bias = -.0004f;
+        f.shadow_texel = 1.f / kShadowSize;
+        f.floor_rect = floor_;
+        put(context_.Get(), frame_.Get(), &f, 1);
+
+        context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+        context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+        if (lit) {
+            context_->PSSetShader(ps_lit_.Get(), nullptr, 0);
+            context_->PSSetShaderResources(6, 1, moments_.srv.GetAddressOf());
+            draw_model(PassLit, view);
+        } else {
+            context_->PSSetShader(ps_line_.Get(), nullptr, 0);
+            context_->RSSetState(behind_.Get());   // the faces hide the edges behind them
+            draw_model(PassBehindWire, view);
+            context_->RSSetState(wire_.Get());
+            draw_model(PassWire, view);
+        }
+        context_->RSSetState(cull_none_.Get());
+        if (view.grid) {
+            const float cell = radius < .5f ? .1f : 1.f, end = cell * 10, y = box.lo.y;
+            std::vector<XMFLOAT3> thin;
+            for (int i = -10; i <= 10; ++i)
+                if (i) for (const auto& p : {XMFLOAT3{i * cell, y, -end}, XMFLOAT3{i * cell, y, end}, XMFLOAT3{-end, y, i * cell}, XMFLOAT3{end, y, i * cell}}) thin.push_back(p);
+            draw_lines(thin, {0x3a / 255.f, 0x3b / 255.f, 0x3e / 255.f, 1});
+            draw_lines({{0, y, -end}, {0, y, end}, {-end, y, 0}, {end, y, 0}}, {0x5b / 255.f, 0x5c / 255.f, 0x61 / 255.f, 1});
+        }
+        context_->OMSetBlendState(over_.Get(), nullptr, ~0u);
+        if (lit && back.y > 0) {   // the contact shadow is not seen from below
+            context_->OMSetDepthStencilState(depth_read_.Get(), 0);
+            context_->IASetInputLayout(nullptr);
+            context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+            context_->VSSetShader(vs_floor_.Get(), nullptr, 0);
+            context_->PSSetShader(ps_floor_.Get(), nullptr, 0);
+            context_->PSSetShaderResources(7, 1, contact_.srv.GetAddressOf());
+            context_->Draw(4, 0);
+        }
+        if (view.skeleton) {
+            std::vector<char> joint(model_.nodes.size());
+            for (const auto& s : model_.skins) for (const int j : s.joints) joint[j] = 1;
+            std::vector<XMFLOAT3> points;
+            for (std::size_t i = 0; i < model_.nodes.size(); ++i)
+                if (const int p = model_.nodes[i].parent; joint[i] && p >= 0 && joint[p])
+                    for (const auto* w : {&world_[p], &world_[i]}) points.push_back({w->_41, w->_42, w->_43});
+            context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+            draw_lines(points, {1, 0xb0 / 255.f, 0x30 / 255.f, 1});
+        }
+    }
+    ID3D11ShaderResourceView* none[8] = {};
+    context_->PSSetShaderResources(0, 8, none);
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->ResolveSubresource(shown_.Get(), 0, color_.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    return shown_srv_.Get();
+}
+
+void Renderer::begin_picture_ui(ID3D11ShaderResourceView* source, const XMFLOAT4& mask) {
+    ObjectData o;
+    o.line = mask;
+    put(context_.Get(), object_.Get(), &o, 1);
+    context_->PSSetShader(ps_picture_ui_.Get(), nullptr, 0);
+    context_->PSSetConstantBuffers(1, 1, object_.GetAddressOf());
+    context_->PSSetShaderResources(7, 1, &source);
+    context_->PSSetSamplers(0, 1, aniso_.GetAddressOf());
+}
+
+Picture Renderer::read_back(ID3D11Texture2D* texture) {
+    D3D11_TEXTURE2D_DESC d{};
+    texture->GetDesc(&d);
+    d.Usage = D3D11_USAGE_STAGING;
+    d.BindFlags = 0;
+    d.MiscFlags = 0;
+    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    Com<ID3D11Texture2D> copy;
+    check(device_->CreateTexture2D(&d, nullptr, &copy), "read back");
+    context_->CopyResource(copy.Get(), texture);
+    D3D11_MAPPED_SUBRESOURCE at{};
+    check(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at), "read back");
+    Picture out{static_cast<int>(d.Width), static_cast<int>(d.Height), std::vector<std::uint8_t>(std::size_t{d.Width} * d.Height * 4)};
+    for (UINT y = 0; y < d.Height; ++y) std::memcpy(out.rgba.data() + std::size_t{y} * d.Width * 4, static_cast<const std::uint8_t*>(at.pData) + std::size_t{y} * at.RowPitch, d.Width * 4);
+    context_->Unmap(copy.Get(), 0);
+    return out;
+}
+
+std::uint64_t Renderer::video_memory() const {
+    DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+    if (adapter_) adapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info);
+    return info.CurrentUsage;
+}
+
+}  // namespace catalog
