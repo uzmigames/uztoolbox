@@ -63,6 +63,10 @@ target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user3
 
 add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)
 target_link_libraries(UzCatalog PRIVATE catalog_app shell32)
+# Linked aside and swapped in at the end: the program can be in use, by a window or by a script, while it is built.
+set_target_properties(UzCatalog PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/linked/$<CONFIG>")
+add_custom_command(TARGET UzCatalog POST_BUILD VERBATIM COMMAND "${CMAKE_COMMAND}" "-DFROM=$<TARGET_FILE:UzCatalog>"
+    "-DTO=${CMAKE_BINARY_DIR}/$<CONFIG>/UzCatalog.exe" -P "${CMAKE_CURRENT_SOURCE_DIR}/swap.cmake")
 
 foreach(t catalog_core catalog_app UzCatalog)
     target_compile_options(${t} PRIVATE /W4 /permissive- /utf-8)
