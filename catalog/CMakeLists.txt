@@ -52,11 +52,11 @@ target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI
 target_compile_options(catalog_imgui PRIVATE /W0)
 
 set(MESHOPT ../third_party/meshoptimizer)
-add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC src/library.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
-target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32)
+target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32 xaudio2)
 
 add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/background.cpp)
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32)

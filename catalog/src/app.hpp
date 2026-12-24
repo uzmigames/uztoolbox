@@ -3,6 +3,7 @@
 #include "background.hpp"
 #include "library.hpp"
 #include "renderer.hpp"
+#include "sound.hpp"
 #include "stage.hpp"
 
 #include <imgui.h>
@@ -47,6 +48,8 @@ public:
     View& view() { return view_; }
     bool playing = true;
     float speed = 1;
+    Sounds& sounds() { return sounds_; }
+    void set_volume(float volume);               // of the sounds of the clips; kept
     void open_texture(const std::string& kind, int channel);
     void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
@@ -177,6 +180,8 @@ private:
     double shown_time_ = 0;
     Listed shown_;                               // its data, for the right column
     std::string shown_name_, shown_family_;
+    Sounds sounds_;                              // of the open creature
+    float louder_ = .8f;                         // the volume before it was switched off
     std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
     std::map<std::string, std::string> last_;    // what was last open in each tab
     bool several_ = false, finished_ = false;

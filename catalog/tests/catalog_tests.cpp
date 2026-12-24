@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1340,6 +1341,93 @@ void test_edit(const fs::path& work) {
     CHECK(note["format"] == "uz.scene-change/1" && note["picture"] == "01-lamp" && note["back"].size() == 2 && note["pieces"]["plate"].is_null() && note["lights"] == all["lights"]);
 }
 
+// ---- the sounds of the clips
+
+void write_wave(const fs::path& file, float seconds, int channels = 2, std::uint16_t bits = 16) {
+    const auto word = [](std::uint32_t n, int bytes) { return std::string(reinterpret_cast<const char*>(&n), bytes); };
+    const std::uint32_t size = static_cast<std::uint32_t>(seconds * 48000) * channels * (bits / 8);
+    write(file, "RIFF" + word(36 + size, 4) + "WAVEfmt " + word(16, 4) + word(1, 2) + word(channels, 2) + word(48000, 4) + word(48000 * channels * bits / 8, 4) + word(channels * bits / 8, 2) + word(bits, 2) +
+                    "LIST" + word(3, 4) + std::string("odd\0", 4) + "data" + word(size, 4) + std::string(size, '\1'));
+}
+
+void test_sound(const fs::path& work) {
+    const auto folder = work / "sounding/Creatures/Demons/First";
+    const auto take = [](const char* file, double start) { return json{{"file", file}, {"start", start}}; };
+    const json steps{{"sound", "step"}, {"loop", false}, {"takes", {take("step-1.wav", .2), take("step-2.wav", .3)}}}, later{{"sound", "step"}, {"loop", false}, {"takes", {take("step-1.wav", .25), take("step-2.wav", .35)}}},
+        breath{{"sound", "breath"}, {"loop", true}, {"takes", {take("breath-1.wav", 0)}}}, blow{{"sound", "blow"}, {"takes", {take("blow-1.wav", 1.5)}}};
+    const auto cues = folder / "Audios/sounds.json";
+    write(cues, json{{"files", json::object()}, {"clips", {{"idle", {steps, later, breath}}, {"Attack", {blow}}}}}.dump());
+    for (const auto* name : {"step-1.wav", "step-2.wav", "blow-1.wav"}) write_wave(folder / "Audios" / name, .1f);
+    write_wave(folder / "Audios/breath-1.wav", 1, 1);
+
+    const auto wave = read_wave(folder / "Audios/breath-1.wav");
+    CHECK(wave.rate == 48000 && wave.channels == 1 && wave.samples.size() == 48000 && wave.samples[7] == 0x0101);
+    write_wave(work / "sounding/deep.wav", .1f, 2, 24);
+    write(work / "sounding/no.wav", "RIFF");
+    CHECK(throws([&] { read_wave(work / "sounding/deep.wav"); }) && throws([&] { read_wave(work / "sounding/no.wav"); }) && throws([&] { read_wave(work / "sounding/lost.wav"); }));
+
+    Sounds sounds;
+    sounds.without_device();
+    sounds.open(folder);
+    CHECK(!sounds.empty() && sounds.problem().empty() && sounds.of("idle").size() == 3 && sounds.of("run").empty());
+    // round after round of a second: each step is heard once, neighbours with different files, the breath from the first frame on and never again
+    const auto round = [&] { for (int i = 0; i < 20; ++i) sounds.play("idle", i * .05f, i == 19 ? 0 : (i + 1) * .05f, i == 19, 1); };
+    round();
+    const std::vector<std::string> one{"breath-1.wav", "step-2.wav", "step-1.wav"}, other{"breath-1.wav", "step-1.wav", "step-2.wav"};
+    auto first = sounds.started();
+    CHECK(first.size() == 3 && first[0] == "breath-1.wav" && std::is_permutation(first.begin(), first.end(), one.begin()));
+    round();
+    round();
+    const auto& all = sounds.started();
+    CHECK(all.size() == 7 && std::count(all.begin(), all.end(), "breath-1.wav") == 1 && std::count(all.begin(), all.end(), "step-1.wav") == 3 && std::count(all.begin(), all.end(), "step-2.wav") == 3);
+    sounds.play("Attack", 1.4f, 1.6f, false, 1);
+    CHECK(sounds.started() == std::vector<std::string>{"blow-1.wav"});
+    sounds.hush();
+    CHECK(sounds.started().empty());
+    sounds.open(work / "sounding");   // a creature without sounds
+    CHECK(sounds.empty() && sounds.problem().empty());
+    write(work / "sounding/Audios/sounds.json", "{\"clips\": {\"idle\": [{\"takes\": []}]}}");
+    sounds.refresh();
+    CHECK(sounds.empty() && !sounds.problem().empty());
+
+    Sounds real;   // the sound card itself, at volume 0
+    real.set_volume(0);
+    real.open(folder);
+    real.play("idle", 0, .25f, false, 1);
+    if (real.problem().empty()) {
+        for (int wait = 0; real.heard() == 0 && wait < 200; ++wait) Sleep(5);
+        CHECK(real.heard() > 0);
+        real.hush();
+        CHECK(real.heard() == 0);
+    } else std::printf("     %s\n", real.problem().c_str());
+
+    // in the program: with the clip that runs, silent when it stands still; the volume is kept
+    const auto root = work / "sounding";
+    fs::create_directories(root / "Pipeline/panel/cache/glb");
+    fs::copy_file(work / "red.glb", root / glb_of("one"), fs::copy_options::overwrite_existing);
+    write_png(root / "paint.png", Picture{8, 8, std::vector<std::uint8_t>(256, 200)});
+    write(root / "Pipeline/panel/cache/catalog.json", index_of({entry("Creatures/Demons/First", "First", 50, {listed("00-Body", glb_of("one"), 12, 2)})}));
+    App app(root, nullptr, 1);
+    app.remember(root / "view.json");
+    app.read_index();
+    app.open("");
+    Hand hand(app);
+    hand.settle();
+    CHECK(app.sounds().of("idle").size() == 3 && app.sounds().started().empty());
+    app.playing = true;
+    for (int i = 0; i < 9; ++i) hand.frame(.05f);
+    CHECK(app.sounds().started().size() == 3);
+    app.playing = false;
+    hand.frame();
+    CHECK(app.sounds().started().empty());
+    const float bar = 869 - 19;   // the row under the model
+    const float volume = app.sounds().volume();
+    hand.click(795, bar);
+    CHECK(app.sounds().volume() == 0 && json::parse(std::ifstream(root / "view.json"))["volume"] == 0);
+    hand.click(795, bar);
+    CHECK(app.sounds().volume() == volume);
+}
+
 }  // namespace
 
 int main(int count, char** list) {
@@ -1355,7 +1443,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

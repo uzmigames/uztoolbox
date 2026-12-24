@@ -744,11 +744,32 @@ void App::clip_bar(ImVec2 at, float width, float height) {
     const float after = ImGui::GetCursorPosX() + ImGui::CalcTextSize("0.00x").x + px(12);   // the number beside the handle, never under it
     ImGui::Text("%.2fx", speed);
     ImGui::SameLine(after);
+    const std::string open = view_.clip >= 0 ? clips[view_.clip].name : "";
+    if (!sounds_.empty()) {
+        const bool on = sounds_.volume() > 0;
+        ImGui::PushStyleColor(ImGuiCol_Text, on ? kText : kDim);
+        if (ImGui::Button(on ? "sound" : "muted", {px(62), 0})) { set_volume(on ? 0 : louder_); keep(); }
+        ImGui::PopStyleColor();
+        if (!sounds_.problem().empty()) ImGui::SetItemTooltip("%s", sounds_.problem().c_str());
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(px(70));
+        float volume = sounds_.volume();
+        if (ImGui::SliderFloat("##volume", &volume, 0, 1, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) set_volume(volume);
+        if (ImGui::IsItemDeactivatedAfterEdit()) keep();
+        ImGui::SameLine(0, px(12));
+    }
     char clock[48];
     std::snprintf(clock, sizeof clock, "%.2f / %.2f s", view_.time, length);
     const float room = px(108);
     ImGui::SetNextItemWidth(std::max(px(60), ImGui::GetContentRegionAvail().x - room));
     if (ImGui::SliderFloat("##time", &view_.time, 0, length, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) playing = false;
+    const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const float side = px(2) + ImGui::GetStyle().GrabMinSize / 2;   // where the middle of the handle is at either end
+    for (const auto& cue : sounds_.of(open))   // a mark where each sound begins
+        for (const auto& take : cue.takes) {
+            const float x = lo.x + side + (hi.x - lo.x - side * 2) * std::min(1.f, take.start / std::max(length, .001f));
+            GetWindowDrawList()->AddLine({x, hi.y - px(6)}, {x, hi.y - px(1)}, kAccent, px(1.5f));
+        }
     ImGui::SameLine();
     ImGui::SetCursorPosX(width - px(8) - ImGui::CalcTextSize(clock).x);
     ImGui::TextDisabled("%s", clock);
@@ -877,7 +898,19 @@ void App::data_column(ImVec2 at, ImVec2 size) {
                     char length[24];
                     std::snprintf(length, sizeof length, "%.1f s", model->clips[i].duration);
                     const float tail = ImGui::CalcTextSize(length).x;
-                    draw->AddText({lo.x + px(4), lo.y + px(3)}, kText, clipped(model->clips[i].name, span.x - tail - px(16)).c_str());
+                    const auto& cues = sounds_.of(model->clips[i].name);
+                    const float note = cues.empty() ? 0 : px(16);   // it has sounds; which ones: under the mouse
+                    draw->AddText({lo.x + px(4), lo.y + px(3)}, kText, clipped(model->clips[i].name, span.x - tail - note - px(16)).c_str());
+                    if (note > 0) {
+                        const ImVec2 head{lo.x + span.x - tail - note, lo.y + height * .66f};   // a musical note: the font has none
+                        draw->AddCircleFilled(head, px(2.8f), kAccent);
+                        draw->AddLine({head.x + px(2.2f), head.y}, {head.x + px(2.2f), head.y - px(9)}, kAccent, px(1.3f));
+                        draw->AddLine({head.x + px(2.2f), head.y - px(9)}, {head.x + px(5.5f), head.y - px(6)}, kAccent, px(1.3f));
+                        if (ImGui::BeginItemTooltip()) {
+                            for (const auto& cue : cues) ImGui::Text(cue.loop ? "%s, all along" : "%s at %.2f s", cue.sound.c_str(), cue.takes.front().start);
+                            ImGui::EndTooltip();
+                        }
+                    }
                     draw->AddText({lo.x + span.x - tail - px(4), lo.y + px(3)}, kDim, length);
                     ImGui::PopID();
                 }

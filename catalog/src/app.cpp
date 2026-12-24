@@ -50,6 +50,7 @@ App::App(std::filesystem::path root, HWND window, float scale)
     ImGui_ImplDX11_Init(renderer_.device(), renderer_.context());
     loads_ = std::make_unique<Worker>(wake_event_);
     pictures_ = std::make_unique<Worker>(wake_event_);
+    if (!window_) sounds_.without_device();
 }
 
 App::~App() {
@@ -154,7 +155,13 @@ void App::fold(const std::string& group, bool closed) {
 }
 
 void App::keep() const {
-    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"upscale", kUpscales[upscale_].name}}.dump(1);
+    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}}.dump(1);
+}
+
+void App::set_volume(float volume) {
+    if (volume > 0) louder_ = volume;
+    sounds_.set_volume(volume);
+    wake();
 }
 
 void App::set_upscale(int choice) {
@@ -170,6 +177,7 @@ void App::remember(const std::filesystem::path& file) {
     try {
         const auto kept = nlohmann::json::parse(in);
         folded_ = kept.value("folded", folded_);
+        set_volume(kept.value("volume", sounds_.volume()));
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
     } catch (const nlohmann::json::exception&) {}   // no file yet: all open
@@ -274,6 +282,7 @@ void App::apply(Model&& model, bool painted, bool keep) {
     if (keep && view_.clip >= 0) clip = renderer_.model()->clips[view_.clip].name;
     whole_ = {};
     renderer_.open(std::move(model), painted);
+    sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();
     model_changed_ = true;
     status_.clear();
@@ -561,8 +570,12 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
     }
     frame_at_ = now;
     if (animating()) {
-        const float length = renderer_.model()->clips[view_.clip].duration;
-        view_.time = length > 0 ? std::fmod(view_.time + seconds * speed, length) : 0;
+        const auto& clip = renderer_.model()->clips[view_.clip];
+        const float from = view_.time, to = from + seconds * speed;
+        view_.time = clip.duration > 0 ? std::fmod(to, clip.duration) : 0;
+        sounds_.play(clip.name, from, view_.time, to >= clip.duration, speed);
+    } else {
+        sounds_.hush();
     }
     ImGui_ImplDX11_NewFrame();
     auto& io = ImGui::GetIO();
@@ -757,6 +770,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     SetWindowLongPtrW(shell.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&shell));
 
     app.remember(root / "Pipeline/panel/cache/view.json");
+    if (hidden) app.sounds().without_device();
     app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
     try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
     if (tab) app.show_tab(*tab);
@@ -817,6 +831,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             unseen = IsIconic(shell.window);
         }
         const bool draw = !unseen && (app.wants_frame() || app.animating());
+        if (unseen) app.sounds().hush();   // nothing is heard of what nobody sees
         DWORD wait = app.next_deadline();
         if (unseen && app.animating() && !hidden) wait = std::min<DWORD>(wait, 500);
         if (hidden) wait = std::min<DWORD>(wait, 1000);

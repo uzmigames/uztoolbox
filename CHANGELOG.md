@@ -20,7 +20,7 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
   A finished creature with a scene of its own has a tab for its screenshots: the set of each photograph in 3D, lit live
   (shadows, light thrown back by the room, reflections, beams in the air), with a free camera (lens, aperture, focus, light)
   and a button that takes further pictures. The scene can be changed there: pieces, the pose of the creature and every lamp.
-  `--tab` also opens a window on that tab.
+  `--tab` also opens a window on that tab. The sounds of a creature (`Audios/sounds.json`) are played in time with its clips, with volume and mute.
 - **Delivery:** `delivery.consolidate` joins the pieces of a creature into one skinned mesh with material atlases,
   sockets, collision boxes and LODs. `delivery.cook_uzengine` writes the UzEngine files of a delivery.
 - **Export:** `export.skinned_glb`, `export.textured_glb` and `export.skinned_textured_glb`, each verified by importing
