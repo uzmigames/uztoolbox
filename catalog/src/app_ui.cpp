@@ -1029,7 +1029,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             ImGui::EndTable();
         }
         if (!alone && !shown_.photo.path.empty()) {   // the one of a single object is below its name in the list
-            title("In the game");
+            title(model->photo ? "Photograph" : "In the game");
             photo(shown_.photo);
         }
         title(scene ? "Maps" : "Textures");
