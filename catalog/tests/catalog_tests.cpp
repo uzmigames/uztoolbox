@@ -387,6 +387,99 @@ void test_studio(const fs::path& work) {
     CHECK(apart(at(draw(), 100, 75), kBack) == 0);
 }
 
+// Out of doors: a camera with an eye, a picture that gets better until it is done, shadows where the sun does not reach; and the studio as it was, once it is left.
+void test_render(const fs::path& work) {
+    Renderer r;
+    r.open(load_glb(work / "red.glb"), true);
+    View v;
+    v.camera.frame(r.model()->box, Side::Quarter);
+    v.sun_from = v.camera.yaw;
+    constexpr int w = 400, h = 300;
+    constexpr float aspect = 4.f / 3;
+    const auto draw = [&] {
+        int pictures = 0;
+        do { r.draw(v, w, h); } while (r.unfinished() && ++pictures < 100);
+        CHECK(!r.unfinished());
+        return r.read_back(r.drawn());
+    };
+    r.stand(v);
+    CHECK(!v.camera.perspective);
+    const auto studio = draw();
+    const auto lean = r.video_memory();
+    const auto flat = v.camera;
+    v.mode = Mode::Render;
+    r.stand(v);
+    CHECK(v.camera.perspective && v.camera.away(aspect) > 2.2f);
+    for (const DirectX::XMFLOAT3 p : {DirectX::XMFLOAT3{0, 1, 0}, {.5f, 2, .5f}, {-.5f, 0, -.5f}, {1.5f, .3f, -2}}) {   // the way through the place where a point is seen goes through the point
+        const auto seen = v.camera.place(p, aspect);
+        DirectX::XMVECTOR from, way;
+        v.camera.ray(seen.x, seen.y, aspect, from, way);
+        const auto to = DirectX::XMVectorSubtract(DirectX::XMLoadFloat3(&p), from);
+        CHECK(DirectX::XMVectorGetX(DirectX::XMVector3Dot(to, way)) > 1 && DirectX::XMVectorGetX(DirectX::XMVector3Length(DirectX::XMVector3Cross(to, way))) < 1e-3f);
+    }
+    const auto middle = v.camera.place(v.camera.target, aspect), high = v.camera.place({0, 1.5f, 0}, aspect), level = flat.place({0, 1.5f, 0}, aspect);
+    CHECK(about(middle.x, .5f) && about(middle.y, .5f) && about((.5f - high.y) * 1.2f, .5f - level.y, .02f));   // as large as in the studio, but for the room around it
+
+    r.draw(v, w, h);
+    CHECK(r.unfinished());
+    const auto day = draw();
+    CHECK(draw().rgba == day.rgba && !r.unfinished());
+    const auto seen = [&](const Picture& p, float x, float y, float z) { const auto q = v.camera.place({x, y, z}, aspect); return at(p, static_cast<int>(q.x * w), static_cast<int>(q.y * h)); };
+    const auto light = [](Pixel p) { return p.r + p.g + p.b; };
+    CHECK(seen(day, 0, 1, .5f).r > 80 && seen(day, 0, 1, .5f).b < 80 && apart(at(day, 2, 2), kBack) > 150);
+    const auto ground = [&](const Picture& p, float turned) {   // a metre from the middle, away from where the sun stands with -70 degrees or from the other side
+        const float way = v.sun_from + (110 + turned) * DirectX::XM_PI / 180;
+        return light(seen(p, std::sin(way), 0, std::cos(way)));
+    };
+    CHECK(ground(day, 0) * 10 < ground(day, 180) * 7);
+    v.sun += 180;
+    const auto turned = draw();
+    CHECK(ground(turned, 180) * 10 < ground(turned, 0) * 7);
+    v.weather = Weather::Overcast;   // no sun, no shadow with an edge; but darker beside the body than far from it
+    const auto grey = draw();
+    CHECK(std::abs(ground(grey, 0) - ground(grey, 180)) * 10 < ground(grey, 0) * 2);
+    v.weather = Weather::Evening;
+    const auto evening = draw();
+    CHECK(at(evening, 200, 290).r * 10 > at(evening, 200, 290).b * 15);
+    v.weather = Weather::Sun;
+    v.sun -= 180;
+    CHECK(draw().rgba == day.rgba);   // nothing of the one before is left
+    r.draw(v, w, h, .5f);   // what moves is drawn small
+    CHECK(r.read_back(r.drawn()).width == w && draw().rgba == day.rgba);
+    v.clip = r.model()->start_clip();
+    v.time = 1;
+    r.draw(v, w, h);
+    CHECK(r.unfinished() && apart(seen(draw(), 1.2f, 1.6f, 0), seen(day, 1.2f, 1.6f, 0)) > 60);   // the upper half moved to the right
+    v.clip = -1;
+    v.time = 0;
+    for (int i = 0; i < 8; ++i) {   // the studio: the same pixels as before. The memory is given back; the driver may keep it for the next time, so what counts is that it does not grow
+        v.mode = Mode::Render;
+        r.stand(v);
+        r.draw(v, 1600, 1000);
+        CHECK(r.video_memory() < lean + (250u << 20));
+        v.mode = Mode::Textured;
+        r.stand(v);
+        CHECK(draw().rgba == studio.rgba && !r.unfinished());
+    }
+
+    r.open(load_glb(work / "scene.glb"), true);   // one of two alone: the ground lies below it, and the other throws no shadow
+    v = {};
+    v.mode = Mode::Render;
+    v.camera.fit(*r.model(), -1, 0);
+    r.stand(v);
+    CHECK(v.camera.perspective && v.camera.least == 0);
+    const auto both = draw();
+    v.only = 0;
+    v.camera.fit(*r.model(), -1, 0, 0);
+    v.camera.zoom = 50;
+    r.stand(v);
+    CHECK(v.camera.away(aspect) > 2.2f);   // however near: the eye stays outside
+    v.camera.zoom = 1;
+    CHECK(draw().rgba != both.rgba && seen(draw(), -2, 1, .5f).r > 80);
+    r.close();
+    draw();
+}
+
 // ---- helpers
 
 void test_background(const fs::path& work) {
@@ -445,10 +538,11 @@ struct Hand {
     }
     void frame(float seconds = 0) { app.draw_frame(target.Get(), width, height + kTabs, seconds); }
     void settle() {
-        for (int i = 0; i < 3; ++i) {
+        for (int calm = 0, i = 0; calm < 3 && i < 50; ++i) {   // a helper may bring a picture of the list just now
             for (int wait = 0; !app.settled() && wait < 10000; ++wait) { Sleep(1); app.poll(); }
             app.poll();
             frame();
+            calm = app.settled() ? calm + 1 : 0;
         }
         CHECK(app.settled());
     }
@@ -517,13 +611,20 @@ void test_program(const fs::path& work) {
     hand.move(788, 434);
     hand.wheel(3);
     CHECK(view.uv_zoom > 1.2f);
+    hand.click(505, 19);   // out of doors: a sky behind it, another weather, the sun from elsewhere
+    CHECK(view.mode == Mode::Render && app.mode() == Mode::Render && seen(788, 434).r > 80 && seen(788, 434).b < 60 && apart(seen(320, 60), kBack) > 150);
+    hand.click(773, 19);
+    CHECK(view.weather == Weather::Evening && seen(320, 60).r > seen(320, 60).b);
+    const float sun = view.sun;
+    hand.click(955, 19);
+    CHECK(view.sun > sun + 20);
     hand.click(338, 19);
-    CHECK(view.mode == Mode::Textured);
-    hand.click(512, 19);   // front: everything in view again
+    CHECK(view.mode == Mode::Textured && apart(seen(320, 60), kBack) == 0);
+    hand.click(565, 19);   // front: everything in view again
     CHECK(about(view.camera.yaw, 0) && about(view.camera.zoom, 1));
-    hand.click(669, 19);
+    hand.click(721, 19);
     CHECK(view.skeleton);
-    hand.click(760, 19);
+    hand.click(812, 19);
     CHECK(view.grid);
 
     // the clip bar: play, the time slider, and time that passes only while it plays
@@ -1123,6 +1224,46 @@ shutil.copy(cache.parents[3] / 'blue.glb', cache / 'pieces/altar-high.glb')
     hand.settle();
     CHECK(!app.on_own_file() && !app.bringing() && app.object() == 0 && !app.status().empty() && red(middle()));
     app.show_object(-1);
+    CHECK(app.view().camera == whole);
+
+    // Render: the painted one out of doors. Not there while it is not painted, and High, Low and Painted belong to the studio
+    fs::copy_file(work / "blue.glb", cache / "pieces/altar-painted.glb");
+    const auto sky = [&] { hand.settle(); return apart(at(hand.read(), 320, 200), kBack) > 100; };
+    app.show_object(1);
+    app.show_mode(Mode::Render);
+    CHECK(!app.can_render() && app.mode() == Mode::Textured && !sky());
+    app.show_mode(Mode::Textured);
+    app.show_object(0);
+    list(json::array({look("High", "altar-high"), look("Low", "altar-low"), look("Painted", "altar-painted")}), "Low", json::array({look("High", "bell-newer")}));
+    app.read_index();
+    app.show_look("High");
+    hand.settle();
+    CHECK(app.can_render() && app.look()->name == "High" && !sky());
+    float last = 706;   // the button on the right of the four
+    while (last > 330 && app.mode() != Mode::Render) {
+        hand.click(last -= 6, 60);
+        if (app.object() < 0) app.show_object(0);
+    }
+    app.show_look("High");
+    hand.click(last, 60);
+    CHECK(app.mode() == Mode::Render && app.look()->name == "Painted" && sky() && app.on_own_file() && blue(middle()));
+    app.show_mode(Mode::Textured);   // back to the studio: the look that was picked before
+    CHECK(app.look()->name == "High" && !sky());
+    app.show_look("Render");
+    CHECK(sky() && app.look()->name == "Painted");
+    app.show_look("Low");
+    CHECK(app.mode() == Mode::Textured && app.look()->name == "Low" && !sky());
+    app.show_object(-1);
+    app.show_mode(Mode::Render);   // the whole scene: a click takes what is seen there
+    CHECK(sky() && app.can_render() && app.object() == -1);
+    const auto altar = app.view().camera.place({-2, 1, .5f}, 976.f / 831);
+    CHECK(app.view().camera.perspective);
+    hand.click(300 + altar.x * 976, 38 + altar.y * 831);
+    CHECK(app.object() == 0);
+    app.show_mode(Mode::Textured);
+    hand.frame();
+    app.show_object(-1);
+    hand.frame();
     CHECK(app.view().camera == whole);
     app.show_object(1);
     hand.settle();
@@ -1770,7 +1911,7 @@ int main(int count, char** list) {
     write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
-    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
+    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render},
                                                                       {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;

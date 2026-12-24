@@ -161,6 +161,7 @@ void App::ui() {
         renderer_.context()->ClearState();
         renderer_.context()->Flush();
     }
+    if (!(renderer_.model() && in_area() && !in_screenshots() && (!in_process() || on_model())) && renderer_.leave_day()) model_changed_ = true;   // so are the shadows of a model that is not looked at
     const auto screen = ImGui::GetIO().DisplaySize;
     const float left = std::round(px(300)), right = std::round(px(340)), bar = std::round(ImGui::GetFrameHeight() + px(12));
     const float width = std::max(px(120), screen.x - left - right), top = bar;
@@ -524,17 +525,31 @@ void App::toolbar(ImVec2 at, float width, float height) {
         return;
     }
     ImGui::BeginDisabled(!renderer_.model());
-    static const char* const modes[] = {"textured", "clay", "wire", "UV"};
+    std::vector<Mode> modes{Mode::Textured, Mode::Clay, Mode::Wire};
+    std::vector<const char*> mode_names{"textured", "clay", "wire"};
+    if (!in_scene()) { modes.push_back(Mode::Uv); mode_names.push_back("UV"); }
+    if (can_render()) { modes.push_back(Mode::Render); mode_names.push_back("render"); }
     static const char* const sides[] = {"front", "\xc2\xbe", "side", "back"};
-    if (const int m = segments("mode", modes, in_scene() ? 3 : 4, static_cast<int>(view_.mode)); m >= 0) view_.mode = static_cast<Mode>(m);
+    const auto on = std::find(modes.begin(), modes.end(), mode()) - modes.begin();
+    if (const int m = segments("mode", mode_names.data(), static_cast<int>(modes.size()), static_cast<int>(on)); m >= 0) show_mode(modes[m]);
     ImGui::SameLine(0, px(14));
     if (const int s = segments("side", sides, 4, -1); s >= 0) show_side(static_cast<Side>(s));
-    if (renderer_.model() && !renderer_.model()->clips.empty()) {
+    if (mode() == Mode::Render) {   // its light; bones and grid belong to the studio
+        static const char* const weathers[] = {"sun", "evening", "overcast"};   // as Weather
         ImGui::SameLine(0, px(14));
-        ImGui::Checkbox("skeleton", &view_.skeleton);
+        if (const int w = segments("weather", weathers, 3, static_cast<int>(view_.weather)); w >= 0) view_.weather = static_cast<Weather>(w);
+        ImGui::SameLine(0, px(8));
+        ImGui::SetNextItemWidth(px(110));
+        ImGui::SliderFloat("##sun", &view_.sun, -180, 180, "%.0f\xc2\xb0", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("Turns the sun round the model.");
+    } else {
+        if (renderer_.model() && !renderer_.model()->clips.empty()) {
+            ImGui::SameLine(0, px(14));
+            ImGui::Checkbox("skeleton", &view_.skeleton);
+        }
+        ImGui::SameLine(0, px(14));
+        ImGui::Checkbox("grid", &view_.grid);
     }
-    ImGui::SameLine(0, px(14));
-    ImGui::Checkbox("grid", &view_.grid);
     ImGui::EndDisabled();
     ImGui::SameLine(0, px(14));
     ImGui::SetNextItemWidth(std::min(px(150), ImGui::GetContentRegionAvail().x));
@@ -635,19 +650,37 @@ void App::middle(ImVec2 at, ImVec2 size) {
             }
             if (ImGui::IsItemHovered() && io.MouseWheel != 0) c.zoom = std::clamp(c.zoom * std::pow(1.1f, io.MouseWheel), .1f, 60.f);
         }
-        if (in_scene()) pick_object(at, size);
         view_.maps = MapAll & ~maps_off_;
+        View now = view_;
+        now.mode = mode();
+        renderer_.stand(now);
+        view_.camera = now.camera;   // what is pointed at and where the names stand is asked of it
+        if (in_scene()) pick_object(at, size);
+        now.only = view_.only;       // a click has chosen another object: it is drawn from where it is seen now
+        now.camera = view_.camera;
+        now.mode = mode();
+        renderer_.stand(now);
         const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
-        const bool moved = !(view_ == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
-        const bool solid = view_.mode == Mode::Textured || view_.mode == Mode::Clay;   // lines one pixel wide are not worth enlarging
+        const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
+        const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging
         const bool held = drawn_scale_ < 1 && ImGui::IsItemActive();   // a hand that rests for a moment is still turning the model
         const float scale = solid && !model_changed_ && !resized && (moved || held) ? kUpscales[upscale_].scale : 1;
         if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
-        if (warm_ > 0 || moved || resized || scale != drawn_scale_) {   // else the last picture still holds
-            drawn_ = renderer_.draw(view_, w, h, scale);
+        if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
+            try {
+                drawn_ = renderer_.draw(now, w, h, scale);
+            } catch (const std::runtime_error&) {   // the card is full, a generator may be at work on it: the studio needs much less
+                if (now.mode != Mode::Render) throw;
+                renderer_.leave_day();
+                show_mode(now.mode = Mode::Textured);
+                renderer_.stand(now);
+                status_ = "The video card has no room for the render mode now.";
+                drawn_ = renderer_.draw(now, w, h, scale);
+            }
             drawn_scale_ = scale;
+            if (renderer_.unfinished()) wake();   // out of doors a view at rest gets better over some pictures
             if (scale < 1 && !animating()) wake();   // the next picture finds out whether it still moves; a clip brings its own
-            drawn_view_ = view_;
+            drawn_view_ = now;
             drawn_width_ = w;
             drawn_height_ = h;
             model_changed_ = false;
@@ -702,8 +735,11 @@ void App::object_names(ImVec2 at, ImVec2 size) {
                 if (wanted && l.name == wanted->name) on = static_cast<int>(names.size());
                 names.push_back(l.name.c_str());
             }
+            const int looks = static_cast<int>(names.size());
+            if (can_render()) names.push_back("Render");
+            if (mode() == Mode::Render) on = looks;
             ImGui::SameLine(0, px(12));
-            if (const int l = segments("look", names.data(), static_cast<int>(names.size()), on); l >= 0) show_look(of.looks[l].name);
+            if (const int l = segments("look", names.data(), static_cast<int>(names.size()), on); l >= 0) show_look(names[l]);
         }
         ImGui::SameLine(0, px(12));
         ImGui::AlignTextToFramePadding();

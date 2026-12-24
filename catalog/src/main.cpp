@@ -1,10 +1,11 @@
 // UzCatalog: every creature and prop of the project as a 3D model, in a native window.
 //   UzCatalog                                            the window, on the newest creature
 //   UzCatalog --model "Demons/Abyssal Lasher" [--tab T]   the window, on that model
-//   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
+//   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv|render]
+//             [--light sun|evening|overcast] [--sun DEGREES round the model]    of the mode render
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME [--look High|Low|Painted]]
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME [--look High|Low|Painted|Render]]
 //             [--shot NAME: the camera of a photograph; without --ui only its set] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --check                                    no window: opens every model of the list
@@ -41,7 +42,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -86,6 +87,14 @@ void settle(App& app) {   // windowless: until every load is on the card
     while (!app.settled()) { Sleep(1); app.poll(); }
     app.poll();
 }
+
+double milliseconds(LONGLONG from) {
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    return static_cast<double>(now.QuadPart - from) * 1000 / frequency.QuadPart;
+}
+LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 
 int screenshot(App& app, const Arguments& a) {
     int width = 1200, height = 900;
@@ -135,13 +144,17 @@ int screenshot(App& app, const Arguments& a) {
         if (a.has("look")) {   // of a piece of a map: its High, its Low, Painted
             app.show_look(a.get("look"));
             settle(app);
-            if (!app.look() || app.look()->name != a.get("look") || !app.on_own_file()) throw std::runtime_error(app.status().empty() ? "this piece has no such look, or its file was not made yet (Pipeline/panel/piece_look.py)" : app.status());
+            if (!app.look() || app.look()->name != (a.get("look") == "Render" ? "Painted" : a.get("look")) || !app.on_own_file()) throw std::runtime_error(app.status().empty() ? "this piece has no such look, or its file was not made yet (Pipeline/panel/piece_look.py)" : app.status());
         }
     }
     auto& view = app.view();
     const auto* model = app.renderer().model();
     if (!model && !a.has("ui")) throw std::runtime_error(app.status().empty() ? "this entry has no 3D model" : app.status());
-    view.mode = choose<Mode>(a.get("mode", "textured"), {{"textured", Mode::Textured}, {"clay", Mode::Clay}, {"wire", Mode::Wire}, {"uv", Mode::Uv}});
+    app.show_mode(choose<Mode>(a.get("mode", a.get("look") == "Render" ? "render" : "textured"), {{"textured", Mode::Textured}, {"clay", Mode::Clay}, {"wire", Mode::Wire}, {"uv", Mode::Uv}, {"render", Mode::Render}}));
+    settle(app);   // of a piece alone it shows another look
+    if (view.mode == Mode::Render && !app.can_render()) throw std::runtime_error("this model is not painted yet");
+    view.weather = choose<Weather>(a.get("light", "sun"), {{"sun", Weather::Sun}, {"evening", Weather::Evening}, {"overcast", Weather::Overcast}});
+    if (a.has("sun")) view.sun = std::stof(a.get("sun"));
     view.skeleton = a.has("skeleton");
     view.grid = a.has("grid");
     view.backdrop = a.has("backdrop");
@@ -163,8 +176,13 @@ int screenshot(App& app, const Arguments& a) {
     if (!a.has("ui")) {
         View shot = view;
         shot.maps = MapAll & ~app.maps_off();
-        r.draw(shot, width, height, choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}}));
-        write_png(file, r.read_back(r.drawn()));
+        const float scale = choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}});
+        const auto start = ticks();
+        int pictures = 0;
+        do { r.draw(shot, width, height, scale); ++pictures; } while (r.unfinished());   // out of doors it takes some to be done
+        const auto done = r.read_back(r.drawn());
+        if (view.mode == Mode::Render) std::printf("%d pictures in %.1f ms\n", pictures, milliseconds(start));
+        write_png(file, done);
         return 0;
     }
     app.list_as(a.get("filter"), choose<Order>(a.get("order", "newest"), {{"newest", Order::Newest}, {"name", Order::Name}, {"animations", Order::Clips}, {"triangles", Order::Triangles}}));
@@ -182,7 +200,7 @@ int screenshot(App& app, const Arguments& a) {
     Com<ID3D11RenderTargetView> target;
     if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
         throw std::runtime_error("no memory for the picture");
-    for (int i = 0; i < 6; ++i) {   // the first frames find out what the list needs
+    for (int i = 0; i < 6 || (i < 300 && r.unfinished()); ++i) {   // the first frames find out what the list needs
         app.draw_frame(target.Get(), width, height, 0);
         settle(app);
         app.light_set();
@@ -190,14 +208,6 @@ int screenshot(App& app, const Arguments& a) {
     write_png(file, r.read_back(screen.Get()));
     return 0;
 }
-
-double milliseconds(LONGLONG from) {
-    LARGE_INTEGER now, frequency;
-    QueryPerformanceCounter(&now);
-    QueryPerformanceFrequency(&frequency);
-    return static_cast<double>(now.QuadPart - from) * 1000 / frequency.QuadPart;
-}
-LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 
 int check_all(App& app) {
     int bad = 0;

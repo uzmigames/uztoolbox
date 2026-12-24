@@ -1,4 +1,4 @@
-#include "renderer.hpp"
+#include "renderer_tools.hpp"
 
 #include "shaders/PSBlur.h"
 #include "shaders/PSContact.h"
@@ -32,59 +32,14 @@ using namespace DirectX;
 namespace catalog {
 namespace {
 
-constexpr int kShadowSize = 2048, kContactSize = 1024, kSamples = 4;
+constexpr int kShadowSize = 2048, kContactSize = 1024;
 constexpr float kBackground[4] = {0x25 / 255.f, 0x26 / 255.f, 0x28 / 255.f, 1};
 constexpr float kBackdrop[4] = {141 / 255.f, 142 / 255.f, 148 / 255.f, 1};   // the middle of the ref_match backdrop
 // ref_match (Render-Comparison-Standard.json): key 6 degrees to the left of the camera and 45 degrees up, Gaussian of
 // 20 degrees and peak 13.0627; fill radiance of the sky and of the floor.
 constexpr float kKeyIrradiance = 13.0627f * XM_PI * (20 * XM_PI / 180) * (20 * XM_PI / 180);
 constexpr float kSharpness = .87f;   // of FSR, in halvings: 0 is its sharpest
-constexpr float kUnpainted = .32f;   // mid grey: near white burns out under this key and hides the form
 constexpr float kSky = 0.050415f, kFloor = 0.028787f, kFrameFill = 0.96f;
-enum Pass : unsigned { PassLit, PassBehindWire, PassWire, PassShadow, PassContact };
-
-struct FrameData {
-    XMFLOAT4X4 view_proj, light;
-    XMFLOAT3 key_dir; float key;
-    XMFLOAT3 view_dir; float sky;
-    float floor_fill, normal_bias, shadow_bias, shadow_texel;
-    XMFLOAT4 floor_rect;
-};
-struct ObjectData {
-    XMFLOAT4 color{1, 1, 1, 1};
-    XMFLOAT3 emissive{0, 0, 0}; float cutoff = 0;
-    float metallic = 0, roughness = 1; UINT maps = 0, bone_base = 0;
-    XMFLOAT4 line{0, 0, 0, 0};
-};
-
-void check(HRESULT hr, const char* what) {
-    if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);
-}
-
-template <class T> void put(ID3D11DeviceContext* context, ID3D11Buffer* buffer, const T* data, std::size_t count) {
-    D3D11_MAPPED_SUBRESOURCE at{};
-    check(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &at), "cannot write a buffer");
-    std::memcpy(at.pData, data, count * sizeof(T));
-    context->Unmap(buffer, 0);
-}
-
-Com<ID3D11Buffer> buffer(ID3D11Device* device, std::size_t bytes, UINT bind, const void* data, UINT misc = 0, UINT stride = 0) {
-    D3D11_BUFFER_DESC d{static_cast<UINT>(bytes), data ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DYNAMIC, bind,
-                        data ? 0u : D3D11_CPU_ACCESS_WRITE, misc, stride};
-    const D3D11_SUBRESOURCE_DATA from{data, 0, 0};
-    Com<ID3D11Buffer> out;
-    check(device->CreateBuffer(&d, data ? &from : nullptr, &out), "no memory for a buffer");
-    return out;
-}
-
-XMFLOAT3 camera_direction(const Camera& c) {   // from the target to the camera
-    return {std::sin(c.yaw) * std::cos(c.pitch), std::sin(c.pitch), std::cos(c.yaw) * std::cos(c.pitch)};
-}
-XMVECTOR to_world(const Camera& c, float x, float y, float z) {   // a direction given in camera space
-    const auto back = camera_direction(c);
-    const XMVECTOR b = XMLoadFloat3(&back), right = XMVectorSet(std::cos(c.yaw), 0, -std::sin(c.yaw), 0), up = XMVector3Cross(b, right);
-    return XMVector3Normalize(right * x + up * y + b * z);
-}
 
 }  // namespace
 
@@ -111,13 +66,25 @@ void Camera::fit(const Model& model, int clip, float time, int only) {
 
 XMFLOAT2 Camera::place(const XMFLOAT3& point, float aspect) const {
     const XMVECTOR d = XMLoadFloat3(&point) - XMLoadFloat3(&target);
-    const float half = extent(aspect), x = XMVectorGetX(XMVector3Dot(d, to_world(*this, 1, 0, 0))), y = XMVectorGetX(XMVector3Dot(d, to_world(*this, 0, 1, 0)));
+    float half = extent(aspect);
+    const float x = XMVectorGetX(XMVector3Dot(d, to_world(*this, 1, 0, 0))), y = XMVectorGetX(XMVector3Dot(d, to_world(*this, 0, 1, 0)));
+    if (perspective) {   // half of what is seen as far away as the point; behind the eye it is seen nowhere
+        const auto back = camera_direction(*this);
+        const float off = away(aspect);
+        half *= std::max(1e-6f, 1 - XMVectorGetX(XMVector3Dot(d, XMLoadFloat3(&back))) / off);
+    }
     return {.5f + x / (2 * half * aspect), .5f - y / (2 * half)};
 }
 
 void XM_CALLCONV Camera::ray(float x, float y, float aspect, XMVECTOR& from, XMVECTOR& direction) const {
     const float half = extent(aspect);
     const auto back = camera_direction(*this);
+    if (perspective) {
+        const float off = away(aspect);
+        from = XMLoadFloat3(&target) + XMLoadFloat3(&back) * off;
+        direction = XMVector3Normalize(to_world(*this, 1, 0, 0) * ((x - .5f) * 2 * half * aspect) + to_world(*this, 0, 1, 0) * ((.5f - y) * 2 * half) - XMLoadFloat3(&back) * off);
+        return;
+    }
     direction = -XMLoadFloat3(&back);
     from = XMLoadFloat3(&target) + to_world(*this, 1, 0, 0) * ((x - .5f) * 2 * half * aspect) + to_world(*this, 0, 1, 0) * ((.5f - y) * 2 * half) - direction * 1000;
 }
@@ -272,6 +239,7 @@ void Renderer::close() {
     maps_.clear();
     vertices_.Reset(); indices_.Reset(); bones_.Reset(); bones_view_.Reset(); lines_.Reset(); uv_edges_.Reset();
     uv_edge_count_ = 0;
+    if (day_) day_->box_clip = -2;
     available_ = 0;
     posed_clip_ = -2;
     context_->ClearState();
@@ -288,6 +256,7 @@ void Renderer::upload_mesh() {
     uv_edges_.Reset();
     uv_edge_count_ = 0;
     posed_clip_ = -2;
+    if (day_) day_->box_clip = -2;   // another mesh: its shadows are drawn anew
     timing_ = false;
     first_time_ = true;
     frame_ms_ = 0;
@@ -356,7 +325,8 @@ void Renderer::draw_model(unsigned pass, const View& view) {
     context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
     context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context_->VSSetShader(pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
+    const bool day = pass == PassFirst || pass == PassDay;
+    context_->VSSetShader(day ? sunny_.model.Get() : pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
     context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
     for (const auto& d : model_.draws) {
         if (view.only >= 0 && d.object != view.only) continue;
@@ -394,7 +364,8 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         put(context_.Get(), object_.Get(), &o, 1);
         context_->PSSetShaderResources(1, 5, maps);
         const bool cutout = o.cutoff > 0;
-        if (pass == PassLit) context_->RSSetState(m.two_sided ? cull_none_.Get() : cull_back_.Get());
+        if (pass == PassLit || day) context_->RSSetState(m.two_sided ? cull_none_.Get() : cull_back_.Get());
+        if (pass == PassCast || pass == PassFirst) context_->PSSetShader(!cutout ? nullptr : day ? sunny_.cut.Get() : ps_cutout_.Get(), nullptr, 0);
         if (pass == PassShadow) {   // opaque pieces cast from their back faces: from the front ones they would shade themselves
             context_->RSSetState(cutout ? cull_none_.Get() : cull_front_.Get());
             context_->PSSetShader(cutout ? ps_cutout_.Get() : nullptr, nullptr, 0);
@@ -570,20 +541,45 @@ void Renderer::draw_uv(const View& view, int width, int height) {
     draw_lines({{0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, 0}}, {.53f, .53f, .53f, 1});
 }
 
+bool Renderer::begin_clock() {
+    frame_ms();
+    if (!loaded_ || timing_) return false;   // one measurement at a time: the card is never waited for
+    context_->Begin(clock_.Get());
+    context_->End(clock_start_.Get());
+    return true;
+}
+
+void Renderer::end_clock() {
+    context_->End(clock_end_.Get());
+    context_->End(clock_.Get());
+    timing_ = true;
+}
+
+void Renderer::pose(const View& view) {
+    if (view.clip == posed_clip_ && view.time == posed_time_) return;
+    pose_nodes(model_, view.clip, view.time, world_);
+    palette(model_, world_, palette_);
+    put(context_.Get(), bones_.Get(), palette_.data(), palette_.size());
+    posed_clip_ = view.clip;
+    posed_time_ = view.time;
+    shadow_key_.w = -1;
+    if (day_) {
+        day_->left = kSides;
+        day_->sun_drawn = false;
+    }
+}
+
 ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int full_height, float scale) {
     full_width = std::clamp(full_width, 16, 8192);
     full_height = std::clamp(full_height, 16, 8192);
+    if (loaded_ && view.mode == Mode::Render) return draw_day(view, full_width, full_height, scale);
+    leave_day();
     const bool reduced = scale < 1;
     const int width = reduced ? std::max(16, static_cast<int>(std::lround(full_width * scale))) : full_width;
     const int height = reduced ? std::max(16, static_cast<int>(std::lround(full_height * scale))) : full_height;
     auto& canvas = reduced ? small_ : full_;
     resize(canvas, width, height);
-    frame_ms();
-    const bool measure = loaded_ && !timing_;   // one measurement at a time: the card is never waited for
-    if (measure) {
-        context_->Begin(clock_.Get());
-        context_->End(clock_start_.Get());
-    }
+    const bool measure = begin_clock();
     ID3D11Buffer* constants[] = {frame_.Get(), object_.Get()};
     ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get()};
     context_->VSSetConstantBuffers(0, 2, constants);
@@ -593,15 +589,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
 
     const bool model = loaded_ && view.mode != Mode::Uv, lit = model && view.mode != Mode::Wire;
     if (model) {
-        const bool moved = view.clip != posed_clip_ || view.time != posed_time_;
-        if (moved) {
-            pose_nodes(model_, view.clip, view.time, world_);
-            palette(model_, world_, palette_);
-            put(context_.Get(), bones_.Get(), palette_.data(), palette_.size());
-            posed_clip_ = view.clip;
-            posed_time_ = view.time;
-            shadow_key_.w = -1;
-        }
+        pose(view);
         const XMFLOAT4 key{view.camera.yaw, view.camera.pitch, static_cast<float>(view.only), static_cast<float>(1 + (view.mode == Mode::Clay) * 64 + (view.maps & MapColor))};
         if (lit && std::memcmp(&key, &shadow_key_, sizeof key)) {
             draw_shadows(view);
@@ -687,11 +675,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
     if (reduced) enlarge(canvas, full_width, full_height);
     const auto& shown = reduced ? large_ : canvas.shown;
     shown_ = shown.texture;
-    if (measure) {
-        context_->End(clock_end_.Get());
-        context_->End(clock_.Get());
-        timing_ = true;
-    }
+    if (measure) end_clock();
     return shown.srv.Get();
 }
 

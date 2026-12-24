@@ -333,6 +333,7 @@ void App::apply(Model&& model, bool painted, bool keep) {
     if (!keep) {   // a long body says little from the front
         const bool wide_enough = m.box.hi.z - m.box.lo.z <= (m.box.hi.x - m.box.lo.x) * 1.3f;
         show_side(m.clips.empty() && wide_enough ? Side::Front : Side::Quarter);
+        view_.sun_from = view_.camera.yaw;
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
     }
@@ -376,9 +377,10 @@ void App::look_at(int object) {
     view_.only = object;
     pointed_ = -1;
     reveal_ = object >= 0;
+    view_.sun_from = shown_.seen_from ? shown_.yaw : object < 0 ? 0 : DirectX::XM_PI / 6;
     if (back) c = scene_camera_;
     else {
-        c.yaw = shown_.seen_from ? shown_.yaw : object < 0 ? 0 : DirectX::XM_PI / 6;
+        c.yaw = view_.sun_from;
         c.pitch = shown_.seen_from ? shown_.pitch : object < 0 ? .6f : .2f;   // a scene from above: no row hides the one behind it
         c.fit(*renderer_.model(), -1, 0, object);
         if (object < 0) c.zoom = .93f;   // room for the names
@@ -388,22 +390,38 @@ void App::look_at(int object) {
 // ---- one piece of a map alone, from a file of its own (owner 2026-12-24: "melhora o preview pq eu sei que o high ta muito melhor q isso" - improve the preview, because I know that the high is
 // much better than this). One model is on the card at a time, and the one before it stays there until the next can take its place.
 
-namespace { const std::string kScene = "scene"; }
+namespace { const std::string kScene = "scene", kPainted = "Painted"; }
 
 const Look* App::look() const {
     if (alone_ < 0 || !in_scene() || alone_ >= static_cast<int>(renderer_.model()->objects.size())) return nullptr;
     const auto of = std::find_if(shown_.scene.begin(), shown_.scene.end(), [&](const Counted& o) { return o.name == object_name(alone_); });
     if (of == shown_.scene.end() || of->looks.empty()) return nullptr;
-    const Look* found = nullptr;
-    for (const auto& l : of->looks) if (l.name == look_ || (!found && l.name == of->look)) found = &l;
-    return found;
+    const Look *found = nullptr, *painted = nullptr;
+    for (const auto& l : of->looks) {
+        if (l.name == look_ || (!found && l.name == of->look)) found = &l;
+        if (l.name == kPainted) painted = &l;
+    }
+    return view_.mode == Mode::Render && painted ? painted : found;
 }
 
 void App::show_look(const std::string& name) {
     if (alone_ < 0) return;
+    if (name == "Render") return show_mode(Mode::Render);
     look_ = name == object_counts(alone_).look ? "" : name;
-    bring();
+    show_mode(view_.mode == Mode::Render ? Mode::Textured : view_.mode);
+}
+
+void App::show_mode(Mode mode) {
+    view_.mode = mode;
+    bring();   // of a piece alone Mode::Render shows the painted look
     wake();
+}
+
+bool App::can_render() const {
+    if (!renderer_.model()) return false;
+    if (alone_ >= 0 && in_scene())
+        if (const auto of = object_counts(alone_); !of.looks.empty()) return std::any_of(of.looks.begin(), of.looks.end(), [](const Look& l) { return l.name == kPainted; });
+    return renderer_.maps() != 0;
 }
 
 bool App::bringing() const {

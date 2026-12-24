@@ -87,10 +87,13 @@ public:
     bool in_scene() const { return !shown_.scene.empty() && renderer_.model(); }   // many objects side by side, each an object of the model
     void show_object(int object);                // one object of the scene alone; -1: all of them
     int find_object(const std::string& name) const;   // -1: none
-    void show_look(const std::string& name);     // of the piece alone: "High", "Low", "Painted"; the one it is in goes on with the work
+    void show_look(const std::string& name);     // of the piece alone: "High", "Low", "Painted", and "Render": the painted one out of doors; the one it is in goes on with the work
     const Look* look() const;                    // the one that is wanted of it; null: no piece alone, or it has none of its own
     bool on_own_file() const { return own_piece_ >= 0; }   // the piece is on the card from its own file, and nothing else of the scene
     bool bringing() const;                       // another file will take the place of what is on the card
+    void show_mode(Mode mode);
+    bool can_render() const;                     // it has textures; of a piece alone: it is painted
+    Mode mode() const { return view_.mode == Mode::Render && !can_render() ? Mode::Textured : view_.mode; }   // what is drawn: a piece that is not painted yet waits in the studio
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
     const Library& library() const { return library_; }

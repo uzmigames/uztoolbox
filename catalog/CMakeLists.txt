@@ -37,6 +37,14 @@ foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
         DEPENDS src/stage.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
+foreach(entry VSDay VSGround VSSky PSDayCut PSDay PSGround PSSky PSAverage PSGlare PSGlareWide PSDevelop)
+    string(SUBSTRING ${entry} 0 1 stage)
+    string(TOLOWER ${stage} stage)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
+        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/render.hlsl"
+        DEPENDS src/render.hlsl src/shaders.hlsl VERBATIM)
+    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
 foreach(entry PSEasu PSRcas)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /O3 /T ps_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/fsr.hlsl"
@@ -52,7 +60,7 @@ target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI
 target_compile_options(catalog_imgui PRIVATE /W0)
 
 set(MESHOPT ../third_party/meshoptimizer)
-add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})

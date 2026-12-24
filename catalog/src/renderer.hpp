@@ -6,28 +6,33 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 
+#include <memory>
 #include <optional>
 
 namespace catalog {
 
 template <class T> using Com = Microsoft::WRL::ComPtr<T>;
 
-enum class Mode { Textured, Clay, Wire, Uv };
+enum class Mode { Textured, Clay, Wire, Uv, Render };   // Render: out of doors, with a sun and a sky (renderer_day.cpp); all others in the studio
 enum Map : unsigned { MapColor = 1, MapNormal = 2, MapOrm = 4, MapAo = 8, MapGlow = 16, MapAll = 31 };
 enum class Side { Front, Quarter, Profile, Back };
+enum class Weather { Sun, Evening, Overcast };   // of Mode::Render
 
-struct Camera {   // orthographic, turning around a target
+struct Camera {   // turning around a target; orthographic, or with an eye
     DirectX::XMFLOAT3 target{0, 0, 0};
     float yaw = 0, pitch = 0, zoom = 1;
     float half_width = 1, half_height = 1;   // of the framed model, before zoom
-    float extent(float aspect) const { return (half_height > half_width / aspect ? half_height : half_width / aspect) / zoom; }   // half height shown
+    bool perspective = false;                // then a little more is seen: what stands nearer than the target is larger, and its shadow lies beside it
+    float least = 0;                         // how far the eye stays from the target, at least: nearer, it looks through a longer lens
+    float extent(float aspect) const { return (half_height > half_width / aspect ? half_height : half_width / aspect) / zoom * (perspective ? 1.2f : 1); }   // half height shown, as far away as the target
+    float away(float aspect) const { const float to = extent(aspect) / .3152988f; return to > least ? to : least; }   // of the eye; 35 degrees from top to bottom
     void frame(const Box& box, Side side);
     void fit(const Model& model, int clip, float time, int only = -1);   // the pose (or one draw of it) as this camera sees it fills the picture
     DirectX::XMFLOAT2 place(const DirectX::XMFLOAT3& point, float aspect) const;    // where it is seen, 0 to 1 from the left and from the top
     void XM_CALLCONV ray(float x, float y, float aspect, DirectX::XMVECTOR& from, DirectX::XMVECTOR& direction) const;   // through such a place
     bool operator==(const Camera& o) const {
         return target.x == o.target.x && target.y == o.target.y && target.z == o.target.z && yaw == o.yaw && pitch == o.pitch && zoom == o.zoom &&
-               half_width == o.half_width && half_height == o.half_height;
+               half_width == o.half_width && half_height == o.half_height && perspective == o.perspective && least == o.least;
     }
 };
 
@@ -41,9 +46,11 @@ struct View {
     int only = -1;                              // one draw of a scene without the others
     float uv_zoom = 1;                          // UV layout: 1 fits the picture, around uv_centre
     DirectX::XMFLOAT2 uv_centre{.5f, .5f};
+    Weather weather = Weather::Sun;             // of Mode::Render
+    float sun = -70, sun_from = 0;              // degrees to the side of the yaw the model is opened with: it never stands behind the viewer by chance
     bool operator==(const View& o) const {
         return camera == o.camera && mode == o.mode && maps == o.maps && skeleton == o.skeleton && grid == o.grid && backdrop == o.backdrop && clip == o.clip && time == o.time && only == o.only &&
-               uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y;
+               uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y && weather == o.weather && sun == o.sun && sun_from == o.sun_from;
     }
 };
 
@@ -73,6 +80,10 @@ public:
     ID3D11ShaderResourceView* draw(const View& view, int width, int height, float scale = 1);
     Picture read_back(ID3D11Texture2D* texture);
     ID3D11Texture2D* drawn() const { return shown_.Get(); }
+    // Mode::Render: the camera of the view gets its eye, as draw() does it; whoever asks the camera where something is asks after this.
+    void stand(View& view) const;
+    bool unfinished() const { return day_ && (day_->left > 0 || day_->rounds < kRounds); }   // drawn again, the same view gets better: more of the sky, softer edges
+    bool leave_day();                 // gives back what Mode::Render holds; true: it held something, and what it drew last is gone
 
     Texture upload(const Picture& picture, Texel texel, bool mipmaps);
     void begin_picture_ui(ID3D11ShaderResourceView* source, const DirectX::XMFLOAT4& mask);   // inside an ImGui callback
@@ -86,6 +97,43 @@ private:
         Com<ID3D11Texture2D> depth;
         Com<ID3D11DepthStencilView> dsv;
     };
+    static constexpr int kSides = 32, kRounds = 16;   // sides of the sky; pictures of a view at rest that are brought together
+    struct Depths {   // what lies in the way of one light, or of several of the same size
+        Com<ID3D11Texture2D> texture;
+        std::vector<Com<ID3D11DepthStencilView>> dsv;
+        Com<ID3D11ShaderResourceView> srv;
+    };
+    struct Day {   // only while Mode::Render is shown
+        Depths sun, sky;
+        int width = 0, height = 0;    // of the whole picture; one that moves takes a corner of it
+        Com<ID3D11Texture2D> light, depth;
+        Com<ID3D11RenderTargetView> light_rtv;
+        Com<ID3D11ShaderResourceView> light_srv;
+        Com<ID3D11DepthStencilView> depth_dsv;
+        Target sum, halo, halo_temp, whole, part;   // the rounds so far; what shines beyond white; the finished picture, and the small one of what moves
+        int part_width = 0, part_height = 0;
+        Box box;                      // of the model in the open clip, for the maps of its shadows
+        int box_clip = -2, box_only = -2;
+        unsigned box_maps = 0;
+        int left = kSides, next = 0, ready = 0;   // sides of the sky: still to be drawn for this pose; which is next; how many can be used
+        bool sun_drawn = false;
+        View view;                    // of the last picture
+        Com<ID3D11ShaderResourceView> shown;
+        int view_width = 0, view_height = 0, rounds = 0;
+    };
+    struct DayShaders {   // made at the first picture, then kept
+        Com<ID3D11VertexShader> model, ground, sky;
+        Com<ID3D11PixelShader> cut, lit, earth, behind, average, glare, glare_wide, develop;
+        Com<ID3D11Buffer> constants;
+        Com<ID3D11SamplerState> outside;
+        Com<ID3D11BlendState> mix;
+    };
+    void enter_day(int width, int height);
+    Depths depths(int size, int count);
+    ID3D11ShaderResourceView* draw_day(const View& view, int width, int height, float scale);
+    void pose(const View& view);
+    bool begin_clock();
+    void end_clock();
     Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
     void resize(Canvas& canvas, int width, int height);
     void enlarge(const Canvas& from, int width, int height);   // into large_
@@ -134,6 +182,8 @@ private:
     DirectX::XMFLOAT4 shadow_key_{0, 0, 0, 0};
     DirectX::XMFLOAT4X4 light_{};
     DirectX::XMFLOAT4 floor_{0, 0, 0, 0};
+    std::unique_ptr<Day> day_;
+    DayShaders sunny_;
 };
 
 }  // namespace catalog
