@@ -41,7 +41,7 @@ SamplerState tiling : register(s0);
 SamplerState edge : register(s1);
 SamplerState around : register(s2);   // wraps to the sides only
 
-static const uint MODEL = 0, PROP = 1, BASALT = 2, STONE = 3, CRUST = 4, MELT = 5, STANDIN = 6, EMBER = 7, ASHES = 8;
+static const uint MODEL = 0, PROP = 1, BASALT = 2, STONE = 3, CRUST = 4, MELT = 5, STANDIN = 6, EMBER = 7, ASHES = 8, FUR = 9;
 static const float3 ASH = float3(.125, .115, .112);
 static const float PI = 3.14159265;
 
@@ -233,6 +233,9 @@ Skin skin_of(Mid i, Part p) {
         const float3 slope = laid_slope(grainMap, own, .35, 1) * steep.z * (1 - i.b.a);      // a liquid has no grain
         s.normal = bent(s.normal, to_world(p, slope) / scale * .5 * .004 / .35 / scale);
         s.glow = melt_colour(i.b.b) * .5;
+    } else if (kind == FUR) {   // its colours lie strand by strand, root and tip, in one picture
+        s.colour = map0.Sample(tiling, i.uv).rgb;
+        s.rough = .62;
     } else if (kind == EMBER) {
         s.colour = 0;
         s.glow = melt_colour(i.a.r) * lerp(1, float3(1, 1.6, 2.4), i.a.g) * 14 * p.tune.x;      // open fire is more golden: FIRE of stage.py

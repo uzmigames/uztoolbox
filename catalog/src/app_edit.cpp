@@ -345,7 +345,7 @@ void App::edit_column() {
         auto& a = l.actors[which];
         title(l.actors.size() > 1 ? ("Creature " + std::to_string(which + 1)).c_str() : "Creature");
         bool moved = false;
-        const auto& clips = l.model().clips;
+        const auto& clips = l.model(a.model).clips;
         ImGui::SetNextItemWidth(-1);
         if (ImGui::BeginCombo("##clip", a.clip.c_str(), ImGuiComboFlags_HeightLarge)) {
             for (const auto& c : clips)

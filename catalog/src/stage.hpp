@@ -83,7 +83,7 @@ private:
     void open_live();
     void prepare_light();
     void forget_light();
-    void cast(unsigned which, const Shadow& into);
+    void cast(unsigned which, const Shadow& into, bool open = false);
     void gather(unsigned which, const Shadow& from);
     void bounce(int lamp, int ray, float all, float reach);
     void one_round();

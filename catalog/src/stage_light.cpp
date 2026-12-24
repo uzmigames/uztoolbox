@@ -199,7 +199,7 @@ void Stage::changed() {
     rounds_ = 0;
 }
 
-void Stage::cast(unsigned which, const Shadow& s) {   // the shadows as that one sees them
+void Stage::cast(unsigned which, const Shadow& s, bool open) {   // the shadows as that one sees them; open: the walls of a house let it through
     ID3D11ShaderResourceView* none[1] = {};
     context_->CSSetShaderResources(14, 1, none);
     context_->OMSetRenderTargets(0, nullptr, s.dsv.Get());
@@ -225,7 +225,7 @@ void Stage::cast(unsigned which, const Shadow& s) {   // the shadows as that one
     context_->RSSetState(both_sides_.Get());
     context_->OMSetDepthStencilState(depth_on_.Get(), 0);
     for (const auto& b : set_.live->batches) {
-        if (b.kind == 5 || b.kind >= 7) continue;   // melt, embers and ash throw no shadow
+        if (b.kind == 5 || b.kind == 7 || b.kind == 8 || (open && b.shell)) continue;   // melt, embers and ash throw no shadow
         DrawData d;
         d.first = b.first;
         context_->UpdateSubresource(draw_.Get(), 0, nullptr, &d, 0, 0);
@@ -300,7 +300,7 @@ void Stage::one_round() {
         } else dir = XMLoadFloat3(&l.to) - XMLoadFloat3(&l.at);
         const auto c = cast_of(l, dir, std::sqrt(part(.5 + k * .7548776662 + i * .618034)) * l.size / 2, XM_2PI * part(.5 + k * .5698402910 + i * .414214));
         put(context_, casts_.Get(), 0, 1, &c);
-        cast(0, shadow_);
+        cast(0, shadow_, l.kind == "lights" || l.kind == "footlights");
         gather(0, shadow_);
         for (int m = 0; m < static_cast<int>(goes_on.size()); ++m) {
             if (goes_on[m] != i) continue;
@@ -348,7 +348,7 @@ void Stage::light_beams() {   // which lamps are seen in the air: the held ones 
         auto& s = beam_shadows_[beam_count_++];
         if (!s.side) s = shadow(kSmallShadow);
         put(context_, casts_.Get(), 0, 1, &all.back());
-        cast(0, s);
+        cast(0, s, l.kind == "lights" || l.kind == "footlights");
     }
     for (const auto& l : lamps_) if (l.round() && l.haze > 0) add(l);
     air_count_ = static_cast<int>(all.size());

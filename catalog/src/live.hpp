@@ -47,12 +47,12 @@ struct SetPiece {
     bool changed() const { return gone || up != 0 || x != x0 || y != y0 || turn != turn0 || scale != scale0 || candles != candles0; }
 };
 
-struct Actor { std::string clip; float frame = 0, x = 0, y = 0, turn = 0, scale = 1, glow = 1; };
+struct Actor { std::string clip; float frame = 0, x = 0, y = 0, turn = 0, scale = 1, glow = 1; int model = 0; };   // model: which one of the set
 
 class Live {
 public:
     struct Range { std::uint32_t first = 0, count = 0, base = 0, points = 0; };          // triangles and corners of a mesh at one level
-    struct Batch { unsigned kind = 0; int maps[4] = {-1, -1, -1, -1}; Range range; std::uint32_t first = 0, count = 0; };   // the same mesh many times
+    struct Batch { unsigned kind = 0; int maps[4] = {-1, -1, -1, -1}; Range range; std::uint32_t first = 0, count = 0; bool shell = false; };   // the same mesh many times; shell: of a house, which the lamps of the rig pass
     struct Placed { std::uint32_t part = 0, light = 0; };                                // light: its first point
 
     static std::shared_ptr<Live> read(const nlohmann::json& header, const std::vector<std::uint8_t>& blocks, const std::filesystem::path& root, const std::filesystem::path& glb);
@@ -80,7 +80,7 @@ public:
     std::vector<Span> new_vertices, new_points;   // since the last call of clean()
     void clean() { new_vertices.clear(); new_points.clear(); }
 
-    const Model& model() const { return model_; }
+    const Model& model(int which = 0) const { return bodies_[which].model; }
     float ground_at(float x, float y) const;
     std::vector<std::string> props;       // of the biome, to add
     std::map<std::string, float> mood;
@@ -91,10 +91,10 @@ public:
 private:
     float height_of(const SetPiece& piece) const;   // of its base, now
     void put_points(std::uint32_t placed);
-    Model model_;
+    struct Skinned { int draw = 0; std::uint32_t corners = 0, first_index = 0; };
+    struct Body { Model model; std::vector<Skinned> skinned; std::uint32_t corners = 0; };
+    std::vector<Body> bodies_;
     std::vector<SetPart> laid_;           // as they were laid out
-    struct Skinned { int draw = 0; std::uint32_t corners = 0; };
-    std::vector<Skinned> skinned_;
     std::vector<std::uint32_t> body_;     // the first vertex of every actor
     std::vector<std::uint32_t> body_part_;
     std::vector<std::vector<std::uint32_t>> placed_of_;   // of every part, into placed

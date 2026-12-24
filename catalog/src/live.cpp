@@ -18,7 +18,8 @@ namespace catalog {
 namespace {
 
 constexpr float kEdge = .009f;            // how long an edge may be, for every metre to it
-constexpr const char* kKinds[] = {"model", "prop", "rock basalt", "rock stone", "crust", "melt", "standin", "ember", "ash"};   // as in stage.hlsl
+constexpr const char* kKinds[] = {"model", "prop", "rock basalt", "rock stone", "crust", "melt", "standin", "ember", "ash", "fur"};   // as in stage.hlsl
+constexpr unsigned kFur = 9;
 
 XMFLOAT3 triple(const json& j) { return {j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>()}; }
 
@@ -121,7 +122,7 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
         s.pieces.push_back(o);
     }
     for (const auto& p : j.value("left", nlohmann::json::array())) s.left_out.push_back({p.at("name"), p.at("group"), p.at("what")});
-    for (const auto& c : j.at("creatures")) s.actors.push_back({c.at("clip"), c.at("frame"), c.at("at").at(0), c.at("at").at(1), c.at("turn"), c.value("scale", 1.f), c.value("glow", 1.f)});
+    for (const auto& c : j.at("creatures")) s.actors.push_back({c.at("clip"), c.at("frame"), c.at("at").at(0), c.at("at").at(1), c.at("turn"), c.value("scale", 1.f), c.value("glow", 1.f), c.value("model", 0)});
     for (const auto& [name, l] : j.at("lights").items()) {
         const auto c = triple(l.at(5));
         s.rig.push_back({name, l.at(0), l.at(1), l.at(2), l.at(3), l.at(4), c, l.size() > 6 ? l.at(6).get<float>() : 70.f});
@@ -193,6 +194,7 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
         const auto& m = rows[key.first];
         Batch b;
         b.kind = kind_of(m.at("kind"));
+        b.shell = m.value("shell", false);
         int n = 0;
         for (const auto& t : m.at("maps")) if (n < 4) b.maps[n++] = t;
         b.range = {static_cast<std::uint32_t>(s.indices.size()), static_cast<std::uint32_t>(w.i.size()), static_cast<std::uint32_t>(s.vertices.size()), static_cast<std::uint32_t>(w.v.size())};
@@ -204,21 +206,26 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
         for (const auto k : list) place(k, b.range.points);
     }
 
-    // the model: its triangles once, its corners for every one that stands there
-    s.model_ = load_glb(glb, {}, false);
-    const auto& skins = j.at("model");
-    std::vector<std::uint32_t> first_index;
-    std::uint32_t corners = 0;
-    for (std::size_t d = 0; d < s.model_.draws.size(); ++d) {
-        const auto& from = s.model_.draws[d];
-        std::uint32_t most = 0;
-        first_index.push_back(static_cast<std::uint32_t>(s.indices.size()));
-        for (std::uint32_t k = 0; k < from.index_count; k += 3)
-            for (int c = 0; c < 3; ++c) { const auto i = s.model_.indices[from.first_index + k + c]; s.indices.push_back(i); most = std::max(most, i + 1); }
-        s.skinned_.push_back({static_cast<int>(d), most});
-        corners += most;
+    // the models: the triangles of each once, its corners for every one that stands there
+    const json models = j.contains("models") ? j.at("models") : json::array({j.at("model")});
+    std::vector<std::future<Model>> loading;
+    for (const auto& m : models) loading.push_back(std::async(std::launch::async, [file = m.contains("glb") ? root / wide(m.at("glb")) : glb] { return load_glb(file, {}, false); }));
+    for (auto& l : loading) {
+        auto& b = s.bodies_.emplace_back();
+        b.model = l.get();
+        for (std::size_t d = 0; d < b.model.draws.size(); ++d) {
+            const auto& from = b.model.draws[d];
+            Skinned o{static_cast<int>(d), 0, static_cast<std::uint32_t>(s.indices.size())};
+            for (std::uint32_t k = 0; k < from.index_count; ++k) { const auto i = b.model.indices[from.first_index + k]; s.indices.push_back(i); o.corners = std::max(o.corners, i + 1); }
+            b.skinned.push_back(o);
+            b.corners += o.corners;
+        }
     }
     for (std::size_t a = 0; a < s.actors.size(); ++a) {
+        const int which = s.actors[a].model;
+        if (which < 0 || which >= static_cast<int>(s.bodies_.size())) throw std::runtime_error("this set names a model it does not have");
+        const auto& body = s.bodies_[which];
+        const auto& skins = models.at(which);
         const auto part = static_cast<std::uint32_t>(s.parts.size());
         s.body_.push_back(static_cast<std::uint32_t>(s.vertices.size()));
         s.body_part_.push_back(part);
@@ -226,21 +233,21 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
         s.of_piece.push_back(-2 - static_cast<int>(a));
         s.placed_of_.emplace_back();
         std::uint32_t base = s.body_.back();
-        s.vertices.resize(s.vertices.size() + corners);
-        for (std::size_t d = 0; d < s.skinned_.size(); ++d) {
-            const auto& from = s.model_.draws[s.skinned_[d].draw];
+        s.vertices.resize(s.vertices.size() + body.corners);
+        for (const auto& d : body.skinned) {
+            const auto& from = body.model.draws[d.draw];
             const auto& tools = skins.at("tools");
-            const auto& name = s.model_.objects[from.object].name;
+            const auto& name = body.model.objects[from.object].name;
             Batch b;
-            b.kind = 0;
+            b.kind = body.model.materials[from.material].name == "Hair" ? kFur : 0;
             int n = 0;
             for (const auto& t : tools.contains(name) ? tools.at(name) : skins.at("maps")) if (n < 4) b.maps[n++] = t;
-            b.range = {first_index[d], from.index_count, base, s.skinned_[d].corners};
+            b.range = {d.first_index, from.index_count, base, d.corners};
             b.first = static_cast<std::uint32_t>(s.placed.size());
             b.count = 1;
             s.batches.push_back(b);
             place(part, b.range.points);
-            base += s.skinned_[d].corners;
+            base += d.corners;
         }
     }
     s.points.resize(light);
@@ -258,7 +265,7 @@ void Live::put_points(std::uint32_t which) {
         const auto& v = vertices[b.range.base + k];
         auto& o = points[p.light + k];
         XMStoreFloat3(reinterpret_cast<XMFLOAT3*>(o.at), XMVector3Transform(XMVectorSet(v.at[0], v.at[1], v.at[2], 1), m));
-        o.normal = packed(XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(v.normal[0], v.normal[1], v.normal[2], 0), m)), b.kind == 0);
+        o.normal = packed(XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(v.normal[0], v.normal[1], v.normal[2], 0), m)), b.kind == 0 || b.kind == kFur);
     }
     new_points.push_back({p.light, b.range.points});
 }
@@ -278,6 +285,7 @@ void Live::place_piece(int piece) {
 
 void Live::place_actor(int actor) {
     const auto& a = actors.at(actor);
+    const auto& [model_, skinned_, all] = bodies_.at(a.model);
     const auto found = std::find_if(model_.clips.begin(), model_.clips.end(), [&](const Clip& c) { return c.name == a.clip; });
     const int clip = found == model_.clips.end() ? -1 : static_cast<int>(found - model_.clips.begin());
     std::vector<XMFLOAT4X4> world;
