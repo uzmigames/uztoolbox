@@ -972,6 +972,8 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
     const auto plain = load_glb(work / "scene.glb"), sunk = load_glb(work / "sunk.glb");
     CHECK(!plain.ground && about(plain.stands_on(plain.box), 0) && !plain.materials[0].skin);
     CHECK(sunk.ground && about(sunk.stands_on(sunk.box), .5f) && !sunk.materials[0].skin);
+    write_told(work / "scene.glb", work / "field.glb", {{"meadow", 1}}, nullptr);
+    CHECK(!plain.meadow && !sunk.meadow && load_glb(work / "field.glb").meadow);
     CHECK(about(sunk.stands_on({{0, 1, 0}, {1, 2, 1}}), 1) && about(sunk.stands_on({{0, -2, 0}, {1, -1, 1}}), -2));   // a thing above it, a thing below it: each stands as it is
     auto altar = load_glb(work / "red.glb");
     stand_in(altar, stands_of(sunk), 0);

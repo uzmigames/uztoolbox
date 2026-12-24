@@ -337,7 +337,7 @@ void App::apply(Model&& model, bool painted, bool keep) {
     own_piece_ = -1;
     opening_ = false;
     renderer_.open(std::move(model), painted);
-    renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", has_meadow(root_ / "Environments/biomes.json", find(library_, open_id()).entry));
+    renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", renderer_.model()->meadow || has_meadow(root_ / "Environments/biomes.json", find(library_, open_id()).entry));
     stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();

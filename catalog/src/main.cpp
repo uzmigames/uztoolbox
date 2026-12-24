@@ -46,7 +46,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set"},
+    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set"},
         plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -205,6 +205,18 @@ int screenshot(App& app, const Arguments& a) {
     view.weather = choose<Weather>(a.get("light", "sun"), {{"sun", Weather::Sun}, {"evening", Weather::Evening}, {"overcast", Weather::Overcast}});
     if (a.has("sun")) view.sun = std::stof(a.get("sun"));
     const auto from_where = [&] {   // --eye yaw,pitch,zoom[,x,y,z]: degrees; the last three move the point that is looked at, in metres
+        if (a.has("from")) {   // --from x,y,z,yaw,pitch,metres: the point that is looked at, the way the eye lies from it in degrees, and how far; for photographs out of doors
+            float x, y, z, yaw, pitch, away;
+            if (std::sscanf(a.get("from").c_str(), "%f,%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch, &away) != 6 || away <= 0) throw std::runtime_error("--from takes x,y,z,yaw,pitch,metres");
+            auto& c = view.camera;
+            c.target = {x, y, z};
+            c.yaw = yaw * 3.14159265f / 180;
+            c.pitch = pitch * 3.14159265f / 180;
+            c.zoom = 1;
+            c.half_width = 1e-3f;
+            c.half_height = away * .3152988f / 1.2f;   // Camera::away() of it is this distance again
+            return;
+        }
         if (!a.has("eye")) return;
         std::istringstream in(a.get("eye"));
         std::vector<float> v;

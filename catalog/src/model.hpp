@@ -98,6 +98,7 @@ struct Model : Mesh {
     Box box;                    // at rest
     std::optional<float> ground;   // asset.extras.ground of a scene whose pieces are partly sunk into the earth: how high that lies
     float stands_on(const Box& what) const { return ground && *ground > what.lo.y && *ground < what.hi.y ? *ground : what.lo.y; }   // the ground under a thing of it
+    bool meadow = false;           // asset.extras.meadow of a loose file: grass grows on the ground of the mode Render; a model of the list has it from its biome
     int bones() const;          // joints of every skin
     int start_clip() const;     // the first idle, else the first clip; -1 without clips
 };

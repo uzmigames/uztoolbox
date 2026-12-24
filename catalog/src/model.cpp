@@ -510,6 +510,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
 
     Model model;
     model.ground = told(extras_of(data->asset.extras), "ground");
+    model.meadow = told(extras_of(data->asset.extras), "meadow").value_or(0) > 0;
     read_materials(*data, model);
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)
