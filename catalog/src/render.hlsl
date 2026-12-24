@@ -24,6 +24,7 @@ cbuffer Day : register(b2) {
     float4 sunU, sunV, sunD, sunSpan;      // world to the place in the map; metres behind its front. Span: one over its width and height, its depth, one texel, in metres
     float4 underU, underV, underD, underSpan;   // the same map, seen from below: how high over the ground the lowest thing hangs
     float4 skyU[SKY], skyV[SKY], skyD[SKY], skySpan[SKY], skyLight[SKY];
+    float4 photo;                          // of a scene that is lit like a photograph: air.hlsli
 };
 Texture2D<float> sunMap : register(t8);
 Texture2DArray<float> skyMap : register(t9);
@@ -89,12 +90,12 @@ float2 sun_looked(float3 at, float3 flat_, float around, float softest) {   // a
     const float2 uv = float2(dot(sunU, from), dot(sunV, from));
     const float deep = dot(sunD, from);
     const float2 rise = -float2(dot(sunU.xyz, flat_) / sunSpan.x, dot(sunV.xyz, flat_) / sunSpan.y) / max(facing, .1);   // of the surface itself, a metre to the side
-    const float widest = clamp(sunWidth * sunSpan.z, 2 * texel, 160 * texel);
+    const float widest = clamp(sunWidth * (photo.x > 0 ? min(sunSpan.z, 30) : sunSpan.z), 2 * texel, 160 * texel);   // of a whole country: what lies near must not be missed for what lies far
     float height = 0, found = 0;
     [loop] for (uint k = 0; k < 10; ++k) {
         float2 o;
         sincos(k * 2.3999632 + around * 2 * PI, o.y, o.x);
-        o *= pow((k + .5) / 10, .8) * widest;
+        o *= pow(abs(k + (photo.x > 0 ? 0 : .5)) / 10, .8) * widest;
         const float d = sunMap.SampleLevel(outside, uv + o * sunSpan.xy, 0), h = deep - d * sunSpan.z;
         if (d < 1 && h > max(0, dot(rise, o)) + texel && h * sunWidth * 1.4 + 2 * texel >= length(o)) { height += h; ++found; }
     }
@@ -263,7 +264,8 @@ Stood VSDay(VertexIn v) {
     o.clip = mul(float4(o.at, 1), viewProj);
     return o;
 }
-void PSDayCut(Stood i) { if (maps & MAP_COLOR) clip(baseMap.Sample(aniso, i.uv).a * baseColor.a - alphaCutoff); }
+#include "leaf.hlsli"
+void PSDayCut(Stood i) { if (maps & MAP_COLOR) clip(leaf_edge(baseMap.Sample(aniso, i.uv).a, i.uv) * baseColor.a - alphaCutoff); }
 
 // Bare skin (skin.hlsli): the same sun, sky and bounce, but what they add up to is held near the light in which skin looks best, whatever the weather is.
 float3 on_skin(float3 at, float3 flat_, float3 n, float3 v, float3 colour, float rough, float hollow, float4 parts, float3 back, float around_, float2 pixel) {
@@ -315,7 +317,7 @@ float3 on_hair(Stood i, float3 n, float3 v, float3 colour, float hollow, float4 
 float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;   // the surface: as PSLit reads it
     if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
-    if (alphaCutoff > 0) clip(albedo.a - alphaCutoff);
+    if (alphaCutoff > 0) clip(leaf_edge(albedo.a, i.uv) - alphaCutoff);
     const float side = front ? 1 : -1;
     const float3 smooth_ = normalize(i.normal) * side;
     float3 n = smooth_;
@@ -329,6 +331,7 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float rough = roughness, metal = metallic, hollow = 1;
     if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) hollow = aoMap.Sample(aniso, i.uv).r;
+    [branch] if (maps & MAP_LEAF) return on_leaf(i, albedo.rgb, smooth_, n, rough, hollow);
     [branch] if (maps & MAP_TILED) lay_stone(i.at, smooth_, i.uv, albedo.rgb, rough, hollow, n);
     const float3 atX = ddx(i.at), atY = ddy(i.at);
     [branch] if (pictures > 0 && ownGround > 0 && (maps & (MAP_COLOR | MAP_TILED)) == MAP_COLOR) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
@@ -544,6 +547,8 @@ float4 PSSky(Behind i) : SV_Target {
     return float4(c, 1);
 }
 
+#include "air.hlsli"
+
 // ---- from the light to the picture
 
 float4 PSAverage(Flat i) : SV_Target {   // the samples of a pixel, a bright one held back so that its edge stays smooth
@@ -585,5 +590,6 @@ float4 PSDevelop(Flat i) : SV_Target {   // lineColor: the size of this picture 
     float3 c = light_of(averaged.Load(int3(i.clip.xy, 0)).rgb);
     c += .10 * halo.SampleLevel(bilinear, min(i.uv * lineColor.xy, lineColor.zw), 0).rgb;
     const float grain = frac(52.9829189 * frac(dot(i.clip.xy, float2(.06711056, .00583715)))) - .5;   // no steps in the sky
+    [branch] if (photo.x > 0) return float4(photographed((c + .12 * halo.SampleLevel(bilinear, min(i.uv * lineColor.xy, lineColor.zw), 0).rgb) * exposure, i.uv) + grain / 255, 1);
     return float4(developed(c * exposure) + grain / 255, 1);
 }

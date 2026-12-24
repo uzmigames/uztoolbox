@@ -37,13 +37,16 @@ foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
         DEPENDS src/stage.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
-foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
+foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSDayAir PSAverage PSGlare PSGlareWide PSDevelop)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/render.hlsl"
         DEPENDS src/render.hlsl src/shaders.hlsl src/tiling.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
+foreach(entry VSDay PSDay PSDayCut PSDayAir PSDevelop)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h" APPEND DEPENDS src/leaf.hlsli src/air.hlsli)
 endforeach()
 foreach(entry VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSBehind PSNear PSShow)
     string(SUBSTRING ${entry} 0 1 stage)

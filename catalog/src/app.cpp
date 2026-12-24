@@ -363,6 +363,7 @@ void App::apply(Model&& model, bool painted, bool keep) {
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
     }
+    if (!keep && !m.photo && sun_before_) view_.sun = *std::exchange(sun_before_, {});
     if (in_scene()) {   // its layout is only that of the preview
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
         if (!keep) look_at(-1);
@@ -411,6 +412,27 @@ void App::look_at(int object) {
         c.fit(*renderer_.model(), -1, 0, object);
         if (object < 0) c.zoom = .93f;   // room for the names
     }
+    if (object < 0 && !back) as_photographed();
+}
+
+bool App::as_photographed() {
+    const auto* m = renderer_.model();
+    if (!m || !m->photo || view_.only >= 0 || view_.mode != Mode::Render) {
+        if (sun_before_) view_.sun = *std::exchange(sun_before_, {});
+        return false;
+    }
+    const auto& p = *m->photo;
+    auto& c = view_.camera;
+    c.target = {p.from[0], p.from[1], p.from[2]};
+    c.yaw = p.from[3] * DirectX::XM_PI / 180;
+    c.pitch = p.from[4] * DirectX::XM_PI / 180;
+    c.zoom = 1;
+    c.half_width = 1e-3f;
+    c.half_height = p.from[5] * .3152988f / 1.2f;   // Camera::away() of it is this distance again
+    if (!sun_before_) sun_before_ = view_.sun;
+    view_.sun_from = 0;
+    view_.sun = std::remainder(p.sun_turn, 360.f);
+    return true;
 }
 
 // ---- one piece of a map alone, from a file of its own (owner 2026-12-24: "melhora o preview pq eu sei que o high ta muito melhor q isso" - improve the preview, because I know that the high is
@@ -438,7 +460,9 @@ void App::show_look(const std::string& name) {
 }
 
 void App::show_mode(Mode mode) {
+    const bool other = (view_.mode == Mode::Render) != (mode == Mode::Render), photo = renderer_.model() && renderer_.model()->photo && view_.only < 0;
     view_.mode = mode;
+    if (other && photo && in_scene()) look_at(-1);   // each of the two has a place of its own to look from
     bring();   // of a piece alone Mode::Render shows the painted look
     wake();
 }

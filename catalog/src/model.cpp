@@ -137,6 +137,25 @@ std::optional<float> told(const nlohmann::json& all, const char* name) {   // a 
     return all[name].get<float>();
 }
 
+std::optional<Photo> photo_of(const nlohmann::json& all) {
+    if (!all.is_object() || !all.contains("photo") || !all["photo"].is_object()) return {};
+    const auto& j = all["photo"];
+    Photo p;
+    const auto row = [&](const char* name, std::initializer_list<float*> to) {   // numbers in a row
+        if (!j.contains(name)) return;
+        const auto& from = j[name];
+        if (!from.is_array() || from.size() != to.size() || !std::all_of(from.begin(), from.end(), [](const auto& v) { return v.is_number(); })) fail(std::string("asset.extras.photo: \"") + name + "\" is not complete");
+        auto v = from.begin();
+        for (float* t : to) *t = (v++)->template get<float>();
+    };
+    row("from", {&p.from[0], &p.from[1], &p.from[2], &p.from[3], &p.from[4], &p.from[5]});
+    row("sun", {&p.sun_height, &p.sun_turn});
+    row("mist", {&p.mist, &p.mist_height});
+    for (const auto& [name, to] : {std::pair{"haze", &p.haze}, {"cover", &p.cover}, {"exposure", &p.exposure}, {"lens", &p.lens}, {"corners", &p.corners}}) *to = told(j, name).value_or(*to);
+    if (p.from[5] <= 0 || p.mist_height <= 0 || p.exposure <= 0) fail("asset.extras.photo: a distance, a height or an exposure is not above zero");
+    return p;
+}
+
 void read_materials(const cgltf_data& data, Model& model) {
     model.images.resize(data.images_count);
     const auto map = [&](const cgltf_texture_view& view, Texel texel) {
@@ -161,6 +180,7 @@ void read_materials(const cgltf_data& data, Model& model) {
         out.skin = told(extras, "skin").value_or(0) > 0;
         out.hair = told(extras, "hair").value_or(0) > 0;
         out.eye = std::max(0.f, told(extras, "eye").value_or(0));
+        out.leaf = std::clamp(told(extras, "leaf").value_or(0), 0.f, 1.f);
         out.orm = map(pbr.metallic_roughness_texture, Texel::Data);
         out.ao = map(m.occlusion_texture, Texel::Data);
         out.normal = map(m.normal_texture, Texel::Normal);
@@ -513,6 +533,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     Model model;
     model.ground = told(extras_of(data->asset.extras), "ground");
     model.meadow = told(extras_of(data->asset.extras), "meadow").value_or(0) > 0;
+    model.photo = photo_of(extras_of(data->asset.extras));
     read_materials(*data, model);
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)

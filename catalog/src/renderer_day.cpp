@@ -1,6 +1,7 @@
 // Mode::Render: the model out of doors, with a sun and a sky that throw shadows (render.hlsl). What it needs on the card is made with its first picture and given back when it is left.
 #include "renderer_tools.hpp"
 
+#include "shaders/PSDayAir.h"
 #include "shaders/PSAverage.h"
 #include "shaders/PSDay.h"
 #include "shaders/PSDayCut.h"
@@ -26,7 +27,7 @@ using namespace DirectX;
 namespace catalog {
 namespace {
 
-constexpr int kSunSize = 4096, kSkySize = 1024, kUnderSize = 2048, kAirWide = 128, kAirHigh = 64, kGround = 1024;
+constexpr int kSunSize = 4096, kSunLarge = 8192, kSkySize = 1024, kUnderSize = 2048, kAirWide = 128, kAirHigh = 64, kGround = 1024;
 constexpr std::int64_t kAtOnce = 24'000'000;   // triangles for the maps of the sky in one picture: of a large scene they come over several, so that the window never stands still
 constexpr int kFirst = 8;                      // but never fewer sides than this in the first one
 
@@ -109,6 +110,7 @@ struct DayData {   // as cbuffer Day
     XMFLOAT3 ahead; float glow;
     XMFLOAT4 sun_map[4], under_map[4];
     XMFLOAT4 sky_map[4][32], sky_light[32];
+    XMFLOAT4 photo;
 };
 static_assert(sizeof(DayData) % 16 == 0);
 
@@ -271,6 +273,10 @@ void Renderer::enter_day(int width, int height) {
         D3D11_BLEND_DESC b{};
         b.RenderTarget[0] = {TRUE, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_INV_BLEND_FACTOR, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
         check(device_->CreateBlendState(&b, &sunny_.mix), "blend");
+        check(device_->CreatePixelShader(g_PSDayAir, sizeof(g_PSDayAir), nullptr, &sunny_.air), "shader PSDayAir");
+        b.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+        b.RenderTarget[0].DestBlend = D3D11_BLEND_SRC_ALPHA;
+        check(device_->CreateBlendState(&b, &sunny_.thin), "blend");
     }
     if (!day_) {
         full_ = {};   // the pictures of the studio make room; they are made again with its next one
@@ -278,13 +284,18 @@ void Renderer::enter_day(int width, int height) {
         enlarged_ = large_ = {};
         large_width_ = large_height_ = 0;
         auto day = std::make_unique<Day>();
-        day->sun = depths(kSunSize, 1);
         day->sky = depths(kSkySize, kSides);
         day->under = depths(kUnderSize, 1);
         day_ = std::move(day);
     }
     if (!day_->ground_asked) load_ground();
     auto& d = *day_;
+    if (const int wanted = model_.photo ? kSunLarge : kSunSize; d.sun_size != wanted) {   // a whole piece of country, and still the shadow of a leaf
+        d.sun = {};
+        d.sun = depths(wanted, 1);
+        d.sun_size = wanted;
+        d.sun_drawn = false;
+    }
     if (d.width == width && d.height == height) return;
     d.width = d.height = d.part_width = d.part_height = d.rounds = 0;
     d.light.Reset(); d.light_rtv.Reset(); d.light_srv.Reset(); d.depth.Reset(); d.depth_dsv.Reset(); d.depth_kept.Reset(); d.depth_srv.Reset();
@@ -340,7 +351,16 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     }
     pose(view);
 
-    const auto& air = kAir[static_cast<int>(view.weather)];
+    Air air = kAir[static_cast<int>(view.weather)];
+    const Photo* photo = model_.photo ? &*model_.photo : nullptr;
+    if (photo) {
+        air.exposure *= photo->exposure / kAir[0].exposure;
+        if (view.weather == Weather::Sun) {
+            air.height = photo->sun_height;
+            air.haze = photo->haze;
+            air.cover = photo->cover;
+        }
+    }
     const float high = air.height * XM_PI / 180, round = view.sun * XM_PI / 180 + view.sun_from;
     const XMVECTOR sun = XMVectorSet(std::sin(round) * std::cos(high), std::sin(high), std::cos(round) * std::cos(high), 0);
     const bool shines = air.power > 0;
@@ -366,10 +386,10 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
     context_->RSSetState(cull_none_.Get());
     const auto keep = [](const Fit& map, XMFLOAT4* u, XMFLOAT4* v, XMFLOAT4* d, XMFLOAT4* span) { *u = map.u; *v = map.v; *d = map.d; *span = map.span; };
-    const Fit sun_fit = fit(sun, day.box, kSunSize);
+    const Fit sun_fit = fit(sun, day.box, day.sun_size);
     keep(sun_fit, &c.sun_map[0], &c.sun_map[1], &c.sun_map[2], &c.sun_map[3]);
     if (shines && !day.sun_drawn) {
-        cast(sun_fit, day.sun.dsv[0].Get(), kSunSize);
+        cast(sun_fit, day.sun.dsv[0].Get(), day.sun_size);
         day.sun_drawn = true;
     }
     const Fit under_fit = fit(XMVectorSet(0, -1, 0, 0), day.box, kUnderSize);
@@ -395,7 +415,8 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
 
     // the light
     const XMVECTOR sunlight = shines ? let_through(kStands, sun, air.haze) * air.power : XMVectorZero(), cloud = shines ? sunlight * .20f + scattered(air, sun, XMVectorSet(0, 1, 0, 0)) * .5f : XMLoadFloat3(&air.closed);
-    if (day.air_of != static_cast<int>(view.weather)) {   // the sky as a picture: the same round the sun, wherever it stands
+    const int air_of = static_cast<int>(view.weather) + 8 * static_cast<int>(std::lround(air.height * 10)) + 16384 * static_cast<int>(std::lround(air.haze * 20));
+    if (day.air_of != air_of) {   // the sky as a picture: the same round the sun, wherever it stands
         std::vector<PackedVector::XMHALF4> sky(std::size_t(kAirWide) * kAirHigh);
         const XMVECTOR to = XMVectorSet(0, std::sin(high), std::cos(high), 0);
         for (int y = 0; y < kAirHigh; ++y) for (int x = 0; x < kAirWide; ++x) {
@@ -407,7 +428,7 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
         Com<ID3D11Texture2D> texture;
         check(device_->CreateTexture2D(&d, &from, &texture), "no memory for the sky");
         check(device_->CreateShaderResourceView(texture.Get(), nullptr, &day.air), "sky");
-        day.air_of = static_cast<int>(view.weather);
+        day.air_of = air_of;
     }
     XMVECTOR level = XMVectorZero();
     for (int i = 0; i < kSides; ++i) {
@@ -444,9 +465,18 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     c.middle_x = (box.lo.x + box.hi.x) / 2;
     c.middle_z = (box.lo.z + box.hi.z) / 2;
     const auto back = camera_direction(view.camera);
-    const XMVECTOR toward = XMLoadFloat3(&back), eye = XMLoadFloat3(&view.camera.target) + toward * away, up = to_world(view.camera, 0, 1, 0);
+    const XMVECTOR toward = XMLoadFloat3(&back), up = to_world(view.camera, 0, 1, 0);
+    XMVECTOR eye = XMLoadFloat3(&view.camera.target) + toward * away;
+    float lens_x = 0, lens_y = 0;   // each round looks through another place of the lens; what is as far away as the target stays where it is in the picture
+    if (photo && view.only < 0) {
+        const float r = std::sqrt((day.rounds + .5f) / kRounds) * std::min(photo->lens, away * .004f), x = r * std::cos(day.rounds * 2.3999632f), y = r * std::sin(day.rounds * 2.3999632f);
+        eye += to_world(view.camera, 1, 0, 0) * x + up * y;
+        lens_x = x / (away * half * aspect);
+        lens_y = y / (away * half);
+    }
+    if (photo) c.photo = {1, view.only < 0 ? photo->mist : 0, photo->mist_height, photo->corners};
     XMStoreFloat3(&c.eye, eye);
-    XMStoreFloat3(&c.ahead, -toward);
+    XMStoreFloat3(&c.ahead, -toward - to_world(view.camera, 1, 0, 0) * (half * aspect * lens_x) - up * (half * lens_y));
     XMStoreFloat3(&c.across, to_world(view.camera, 1, 0, 0) * half * aspect);
     XMStoreFloat3(&c.upward, up * half);
     const float near_ = away * .02f, far_ = away + std::max(reach * 400, 9000.f);
@@ -455,8 +485,8 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     put(context_.Get(), sunny_.constants.Get(), &c, 1);
     f = {};
     XMStoreFloat4x4(&f.view_proj, XMMatrixLookToRH(eye, -toward, up) * XMMatrixPerspectiveRH(2 * half * aspect * near_, 2 * half * near_, near_, far_));
-    if (day.rounds > 0) {   // each round looks through another part of the pixel
-        const float x = (halton(day.rounds, 2) - .5f) * 2 / width, y = (halton(day.rounds, 3) - .5f) * 2 / height;
+    if (day.rounds > 0 || photo) {   // each round looks through another part of the pixel
+        const float x = (day.rounds ? halton(day.rounds, 2) - .5f : 0) * 2 / width + lens_x, y = (day.rounds ? halton(day.rounds, 3) - .5f : 0) * 2 / height + lens_y;
         for (int i = 0; i < 4; ++i) {
             f.view_proj.m[i][0] += x * f.view_proj.m[i][3];
             f.view_proj.m[i][1] += y * f.view_proj.m[i][3];
@@ -525,6 +555,14 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     context_->VSSetShader(sunny_.sky.Get(), nullptr, 0);
     context_->PSSetShader(sunny_.behind.Get(), nullptr, 0);
     context_->Draw(3, 0);
+    if (c.photo.y > 0) {
+        context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), nullptr);
+        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+        context_->OMSetBlendState(sunny_.thin.Get(), nullptr, ~0u);
+        context_->PSSetShader(sunny_.air.Get(), nullptr, 0);
+        context_->Draw(3, 0);
+        context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+    }
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     context_->PSSetShaderResources(8, 11, nothing);
     context_->VSSetShaderResources(8, 11, nothing);

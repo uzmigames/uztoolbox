@@ -1002,6 +1002,29 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
         CHECK(apart(seen("neither.glb"), seen("bare.glb")) == 0);
     }
 
+    // a scene that is lit like a photograph, and leaves that light goes through
+    json shot{{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({12, -60})}, {"mist", json::array({.01, 3})}, {"lens", .01}};
+    write_told(work / "scene.glb", work / "photo.glb", {{"photo", shot}}, nullptr);
+    const auto photo = load_glb(work / "photo.glb").photo;
+    CHECK(photo && photo->from == (std::array{0.f, 1.f, 0.f, 30.f, 5.f, 8.f}) && about(photo->sun_height, 12) && about(photo->sun_turn, -60) && about(photo->mist, .01f) && about(photo->mist_height, 3));
+    CHECK(about(photo->lens, .01f) && photo->haze == Photo{}.haze && photo->corners == Photo{}.corners && !plain.photo);   // what is not said is as ever
+    const std::pair<const char*, json> wrong[] = {{"from", json::array({0, 1, 0, 30, 5})}, {"from", json::array({0, 1, 0, 30, 5, 0})}, {"sun", json::array({12, "low"})}, {"sun", 12}, {"mist", json::array({.01, 0})}, {"exposure", 0}};
+    for (const auto& [name, value] : wrong) {
+        auto torn = shot;
+        torn[name] = value;
+        write_told(work / "scene.glb", work / "torn.glb", {{"photo", torn}}, nullptr);
+        CHECK(throws([&] { load_glb(work / "torn.glb"); }));
+    }
+    write_told(work / "bare.glb", work / "taken.glb", {{"photo", json::object()}}, nullptr);
+    CHECK(apart(front(work / "taken.glb", Mode::Render, 0, Weather::Sun), front(work / "bare.glb", Mode::Render, 0, Weather::Sun)) > 0);
+    CHECK(apart(front(work / "taken.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);
+    write_told(work / "bare.glb", work / "leaf.glb", nullptr, {{"leaf", 1}});
+    write_told(work / "bare.glb", work / "thick.glb", nullptr, {{"leaf", 0}});
+    CHECK(load_glb(work / "leaf.glb").materials[0].leaf == 1 && load_glb(work / "thick.glb").materials[0].leaf == 0 && load_glb(work / "bare.glb").materials[0].leaf == 0);
+    CHECK(light(front(work / "leaf.glb", Mode::Render, 180, Weather::Sun)) > light(black) + 30);   // the sun behind it shines through
+    CHECK(apart(front(work / "thick.glb", Mode::Render, 180, Weather::Sun), black) == 0);
+    CHECK(apart(front(work / "leaf.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);
+
     json stone{{"colour", 1}, {"normal", 1}, {"orm", 1}, {"repeat", .5}, {"fine", .25}, {"normalStrength", 0}, {"fineStrength", 0}};
     write_glb(work / "flat.glb", {120, 110, 100}, false, Made::Stone);
     write_told(work / "flat.glb", work / "stone.glb", nullptr, {{"tiling", stone}});
@@ -1146,6 +1169,48 @@ void test_scene(const fs::path& work) {
     CHECK(photo() > 20000);
     app.show_object(app.find_object("Cell"));
     CHECK(photo() == 0);
+
+    // a scene that is lit like a photograph: in the mode Render it is seen from its own place, in its own sun and without names; the sun of before comes back with everything else
+    write_told(work / "scene.glb", cache / "glb/taken.glb", {{"photo", {{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({40, 25})}}}}, nullptr);
+    auto taken = props;
+    taken["glb"] = glb_of("taken");
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {listed("00-Body", glb_of("one"), 12, 2)}), entry("Environments/Cave", "Cave", 9, {level, taken}, true)}));
+    app.read_index();
+    app.show_mode(Mode::Textured);
+    app.view().sun = -40;
+    app.open("Environments/Cave/Props");
+    hand.settle();
+    const auto usual = app.view().camera;
+    const auto named = [&] {   // how much the picture changes where the name of the bell stands: letters on their dark ground, or only what lies there
+        hand.move(320, 840);
+        const auto& c = app.view().camera;
+        const auto& b = app.renderer().model()->objects[app.find_object("Bell")].box;
+        const float x = std::sin(c.yaw), z = std::cos(c.yaw);
+        const auto p = c.place({(b.lo.x + b.hi.x) / 2 + x * (b.hi.x - b.lo.x) / 2, b.lo.y, (b.lo.z + b.hi.z) / 2 + z * (b.hi.z - b.lo.z) / 2}, 976.f / 831);
+        const auto shown = hand.read();
+        int least = 999, most = 0;
+        for (int dy = 3; dy < 14; ++dy) for (int dx = -8; dx < 9; ++dx) { const auto s = at(shown, static_cast<int>(300 + p.x * 976) + dx, static_cast<int>(38 + p.y * 831) + dy); least = std::min(least, s.r + s.g + s.b); most = std::max(most, s.r + s.g + s.b); }
+        return most - least;
+    };
+    CHECK(app.in_scene() && app.view().sun == -40);
+    app.show_mode(Mode::Render);
+    hand.settle();
+    CHECK(about(app.view().camera.yaw, DirectX::XM_PI / 6) && about(app.view().camera.pitch, DirectX::XM_PI / 36) && about(app.view().sun, 25) && app.view().sun_from == 0);
+    const auto bell_there = [&] { const auto p = app.view().camera.place({2, 1, 0}, 976.f / 831); return ImVec2{300 + p.x * 976, 38 + p.y * 831}; }();
+    hand.move(320, 840);
+    const int none = signs(), bare = named();
+    hand.move(bell_there.x, bell_there.y);
+    CHECK(signs() > none + 100);   // what is pointed at says its name
+    app.show_mode(Mode::Textured);
+    hand.settle();
+    CHECK(app.view().camera == usual && app.view().sun == -40 && named() > 250 && bare < 120);   // no names over the photograph
+    app.show_mode(Mode::Render);
+    app.open("Demons/Beast");
+    hand.settle();
+    CHECK(app.view().sun == -40);
+    app.show_mode(Mode::Textured);
+    app.open("Environments/Cave/Level");
+    hand.settle();
 
     // small and enlarged only while it moves: what stands still was drawn in full
     CHECK(app.upscale() == 1 && !app.upscaled());

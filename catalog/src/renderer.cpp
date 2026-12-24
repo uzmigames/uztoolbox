@@ -366,6 +366,10 @@ void Renderer::draw_model(unsigned pass, const View& view) {
                 o.maps |= kEye;
                 o.line.x = m.eye;
             }
+            if (m.leaf > 0 && o.maps & MapColor && day) {
+                o.maps |= kLeaf;
+                o.line.x = m.leaf;
+            }
             if (const auto& t = m.tiling; t.repeat > 0 && o.maps && painted_) {
                 o.maps |= kTiled;
                 o.line = {t.repeat, t.fine, t.normal_strength, t.fine_strength};

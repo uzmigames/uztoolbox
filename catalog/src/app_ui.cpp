@@ -743,7 +743,9 @@ void App::object_names(ImVec2 at, ImVec2 size) {
     std::sort(order.rbegin(), order.rend());
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .76f);
     std::vector<ImRect> taken;
+    const bool photo = model.photo && view_.mode == Mode::Render;   // a picture to look at: only what is pointed at says its name
     for (const auto& [near_, i] : order) {
+        if (photo && i != pointed_ && !fresh_change(object_name(i))) continue;
         const auto& b = model.objects[i].box;
         const float x = (b.lo.x + b.hi.x) / 2, z = (b.lo.z + b.hi.z) / 2;
         const auto foot = place(x + toward_x * (b.hi.x - b.lo.x) / 2, b.lo.y, z + toward_z * (b.hi.z - b.lo.z) / 2);

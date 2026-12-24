@@ -114,7 +114,7 @@ private:
         Com<ID3D11DepthStencilView> depth_dsv, depth_kept;   // kept: it can be read while it is used
         Com<ID3D11ShaderResourceView> depth_srv;
         Com<ID3D11ShaderResourceView> air, ground_colour, ground_shape;   // the sky of this weather; our photographs of ground
-        int air_of = -1;
+        int air_of = -1, sun_size = 0;
         bool ground_asked = false;
         Target sum, halo, halo_temp, whole, part;   // the rounds so far; what shines beyond white; the finished picture, and the small one of what moves
         int part_width = 0, part_height = 0;
@@ -132,7 +132,8 @@ private:
         Com<ID3D11PixelShader> cut, lit, earth, blade, behind, average, glare, glare_wide, develop;
         Com<ID3D11Buffer> constants;
         Com<ID3D11SamplerState> outside;
-        Com<ID3D11BlendState> mix;
+        Com<ID3D11BlendState> mix, thin;   // thin: air over what lies behind it
+        Com<ID3D11PixelShader> air;
     };
     void enter_day(int width, int height);
     Depths depths(int size, int count);

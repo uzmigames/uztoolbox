@@ -232,6 +232,8 @@ private:
     bool model_changed_ = true;
     int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
     bool reveal_ = false;                        // the list goes to the object that was chosen in the picture
+    bool as_photographed();                      // a scene that says so (asset.extras.photo) is seen in the mode Render from its own place and in its own sun
+    std::optional<float> sun_before_;            // where the sun stood before
     Camera scene_camera_;                        // where the whole scene was seen from, to go back to it
     int alone_ = -1;                             // the object that was chosen; view_.only follows once it can be drawn
     std::string look_;                           // picked of its looks; empty: the state it is in
