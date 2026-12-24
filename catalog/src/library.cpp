@@ -83,8 +83,9 @@ Listed read_model(const json& j) {
     m.lods = j.value("lods", std::vector<std::string>{});
     if (const auto scene = j.find("scene"); scene != j.end())
         for (const auto& o : *scene) {
-            m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}, text(o, "state"), o.value("share", 0.f), {}});
+            m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}, text(o, "state"), o.value("share", 0.f), {}, text(o, "folder"), {}, text(o, "look")});
             if (const auto seen = o.find("pictures"); seen != o.end()) for (const auto& p : *seen) m.scene.back().pictures.push_back(read_shot(p));
+            if (const auto looks = o.find("looks"); looks != o.end()) for (const auto& l : *looks) m.scene.back().looks.push_back({text(l, "name"), text(l, "glb"), l.value("time", 0.)});
         }
     m.unit = j.value("unit", m.unit);
     if (const auto photo = j.find("photo"); photo != j.end()) m.photo = read_shot(*photo);

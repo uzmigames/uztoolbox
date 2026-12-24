@@ -672,7 +672,7 @@ void App::pick_object(ImVec2 at, ImVec2 size) {
     const bool still = io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold;
     const bool clicked = ImGui::IsItemDeactivated() && ImGui::IsMouseReleased(0) && still;
     int under = -1;
-    if (clicked || (ImGui::IsItemHovered() && !ImGui::IsItemActive())) {
+    if (clicked || (view_.only < 0 && ImGui::IsItemHovered() && !ImGui::IsItemActive())) {   // of a piece alone only a click matters: it may have millions of triangles
         DirectX::XMVECTOR from, direction;
         view_.camera.ray((io.MousePos.x - at.x) / size.x, (io.MousePos.y - at.y) / size.y, size.x / size.y, from, direction);
         under = hit(*renderer_.model(), from, direction, view_.only);
@@ -694,14 +694,32 @@ void App::object_names(ImVec2 at, ImVec2 size) {
     if (view_.only >= 0) {
         ImGui::SetCursorScreenPos({at.x + px(10), at.y + px(10)});
         if (ImGui::Button(("\xe2\x86\x90 all " + shown_.unit).c_str())) { show_object(-1); return; }
+        if (const auto of = object_counts(alone_); !of.looks.empty()) {
+            const auto* wanted = look();
+            std::vector<const char*> names;
+            int on = -1;
+            for (const auto& l : of.looks) {
+                if (wanted && l.name == wanted->name) on = static_cast<int>(names.size());
+                names.push_back(l.name.c_str());
+            }
+            ImGui::SameLine(0, px(12));
+            if (const int l = segments("look", names.data(), static_cast<int>(names.size()), on); l >= 0) show_look(of.looks[l].name);
+        }
         ImGui::SameLine(0, px(12));
         ImGui::AlignTextToFramePadding();
         ImGui::PushFont(bold(), 0);
-        ImGui::TextUnformatted(object_name(view_.only).c_str());
+        ImGui::TextUnformatted(object_name(alone_).c_str());
         ImGui::PopFont();
+        if (!bringing()) return;
+        ImGui::SameLine(0, px(12));
+        const auto lo = ImGui::GetCursorScreenPos();
+        const float line = ImGui::GetFrameHeight();
+        const auto* wanted = look();
+        work_sign(draw, {lo.x + line * .4f, lo.y + line / 2}, line * .22f, false);
+        draw->AddText({lo.x + line, lo.y + ImGui::GetStyle().FramePadding.y}, kAccent, wanted && making_ == wanted->key() && maker_.running() ? "its file is being made\xe2\x80\xa6" : "it is coming\xe2\x80\xa6");
         return;
     }
-    const auto told = std::to_string(model.objects.size()) + " " + shown_.unit + kDot + "click one to see it alone";
+    const auto told = coming_.empty() ? std::to_string(model.objects.size()) + " " + shown_.unit + kDot + "click one to see it alone" : "the other " + shown_.unit + " are coming\xe2\x80\xa6";
     const auto told_size = ImGui::CalcTextSize(told.c_str());
     draw->AddRectFilled({at.x + px(10), at.y + px(10)}, {at.x + px(26) + told_size.x, at.y + px(18) + told_size.y}, (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 190), px(4));
     draw->AddText({at.x + px(18), at.y + px(14)}, kDim, told.c_str());
@@ -757,12 +775,12 @@ void App::counts(ImVec2 at, float width) {
     const auto& model = *renderer_.model();
     const bool drawing = animating() || frames_ > 1;   // the last picture before a rest says so: nothing is drawn after it
     std::vector<std::string> lines;
-    const bool alone = view_.only >= 0;
+    const bool alone = view_.only >= 0, own = alone && on_own_file();   // its own file: nothing was left out, and it may be another state than the one of the scene
     const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices, {}};
     const auto here = static_cast<std::int64_t>(alone ? model.objects[view_.only].triangles : model.triangles());
-    lines.push_back(thousands(level_ || !of.triangles ? here : of.triangles) + " triangles");
-    if (!level_ && shown_.reduced) lines.back() += " (" + shortened(here) + " on screen)";
-    lines.push_back(thousands(level_ ? static_cast<std::int64_t>(level_points_) : of.vertices ? of.vertices : static_cast<std::int64_t>(model.vertices.size())) + " vertices");
+    lines.push_back(thousands(level_ || own || !of.triangles ? here : of.triangles) + " triangles");
+    if (!level_ && !own && shown_.reduced && here < of.triangles) lines.back() += " (" + shortened(here) + " on screen)";
+    lines.push_back(thousands(level_ ? static_cast<std::int64_t>(level_points_) : own ? static_cast<std::int64_t>(own_points_) : of.vertices ? of.vertices : static_cast<std::int64_t>(model.vertices.size())) + " vertices");
     lines.push_back(!drawing ? "idle" : pace_ > 0 ? std::to_string(std::lround(pace_)) + " fps" : "\xe2\x80\xa6 fps");
     if (const double ms = renderer_.frame_ms(); ms > 0) {
         char text[24];
@@ -972,7 +990,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
 
     const auto* model = renderer_.model();
     if (model) {
-        const bool scene = in_scene(), alone = view_.only >= 0;
+        const bool scene = in_scene(), alone = view_.only >= 0, own = alone && on_own_file();
         const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices, {}};
         const std::size_t here = alone ? model->objects[view_.only].triangles : model->triangles();
         title(alone ? of.name.c_str() : scene ? "Scene" : "Model");
@@ -990,14 +1008,14 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             const auto& b = alone ? model->objects[view_.only].box : model->box;
             if (level_) line("level of detail", "LOD" + std::to_string(level_));
             if (!of.state.empty()) line("step", of.state);
-            line("triangles", thousands(count(level_ ? 0 : of.triangles, here)));
-            line("vertices", thousands(level_ ? static_cast<std::int64_t>(level_points_) : count(of.vertices, model->vertices.size())));
+            line("triangles", thousands(count(level_ || own ? 0 : of.triangles, here)));
+            line("vertices", thousands(level_ ? static_cast<std::int64_t>(level_points_) : own ? static_cast<std::int64_t>(own_points_) : count(of.vertices, model->vertices.size())));
             if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
             if (shown_.objects > 1 && !alone) line(scene ? shown_.unit.c_str() : "objects", thousands(shown_.objects));
             if (!scene) line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
             if (model->bones()) line("bones", thousands(count(shown_.bones, model->bones())));
             if (!model->clips.empty()) line("animations", thousands(static_cast<std::int64_t>(model->clips.size())));
-            if (shown_.reduced && !level_) line("on screen", "reduced to " + shortened(static_cast<std::int64_t>(here)));
+            if (shown_.reduced && !level_ && !own && static_cast<std::int64_t>(here) < of.triangles) line("on screen", "reduced to " + shortened(static_cast<std::int64_t>(here)));
             ImGui::EndTable();
         }
         if (!alone && !shown_.photo.path.empty()) {   // the one of a single object is below its name in the list
@@ -1005,7 +1023,8 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             photo(shown_.photo);
         }
         title(scene ? "Maps" : "Textures");
-        if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
+        if (own && !renderer_.maps()) ImGui::TextDisabled("This look has none.");
+        else if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
         else {
             float x = 0;
             for (int i = 0; i < 5; ++i) {
@@ -1141,7 +1160,7 @@ void App::object_list() {
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
     const float height = ImGui::GetTextLineHeight() + px(7);
     auto* draw = GetWindowDrawList();
-    int chosen = view_.only, under = -1;
+    int chosen = alone_, under = -1;
     for (const int i : order) {
         const auto lo = ImGui::GetCursorScreenPos();
         const ImVec2 span{ImGui::GetContentRegionAvail().x, height};
@@ -1149,7 +1168,7 @@ void App::object_list() {
         if (ImGui::InvisibleButton("object", span)) chosen = i;
         ImGui::PopID();
         if (ImGui::IsItemHovered()) under = i;
-        if (i == view_.only || i == pointed_ || i == under) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, i == view_.only ? kSelected : kRaised);
+        if (i == alone_ || i == pointed_ || i == under) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, i == alone_ ? kSelected : kRaised);
         draw->AddLine({lo.x, lo.y + span.y - 1}, {lo.x + span.x, lo.y + span.y - 1}, kLine);
         auto of = object_counts(i);
         const auto* job = job_on(object_name(i));
@@ -1168,7 +1187,7 @@ void App::object_list() {
         }
         draw->AddText({lo.x + px(4) + mark, lo.y + px(3)}, kText, clipped(object_name(i), span.x - said - mark - px(16)).c_str());
         draw->AddText({lo.x + span.x - tail - px(4), lo.y + px(3)}, kDim, count.c_str());
-        if (i != view_.only) continue;
+        if (i != alone_) continue;
         if (!of.photo.path.empty()) photo(of.photo);
         piece_pictures(of.pictures);
         const float top = ImGui::GetWindowPos().y, end = ImGui::GetCursorScreenPos().y;
@@ -1177,7 +1196,7 @@ void App::object_list() {
     ImGui::PopStyleVar();
     reveal_ = false;
     listed_ = under;
-    if (chosen != view_.only) show_object(chosen);
+    if (chosen != alone_) show_object(chosen);
 }
 
 void App::process_column() {

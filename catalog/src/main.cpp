@@ -4,7 +4,7 @@
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv]
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME]
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME [--look High|Low|Painted]]
 //             [--shot NAME: the camera of a photograph; without --ui only its set] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --check                                    no window: opens every model of the list
@@ -41,7 +41,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -131,6 +131,12 @@ int screenshot(App& app, const Arguments& a) {
         const int object = app.find_object(a.get("object"));
         if (object < 0) throw std::runtime_error("no object called " + a.get("object"));
         app.show_object(object);
+        settle(app);
+        if (a.has("look")) {   // of a piece of a map: its High, its Low, Painted
+            app.show_look(a.get("look"));
+            settle(app);
+            if (!app.look() || app.look()->name != a.get("look") || !app.on_own_file()) throw std::runtime_error(app.status().empty() ? "this piece has no such look, or its file was not made yet (Pipeline/panel/piece_look.py)" : app.status());
+        }
     }
     auto& view = app.view();
     const auto* model = app.renderer().model();

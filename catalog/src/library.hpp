@@ -36,6 +36,12 @@ struct Step {   // of a creature that is being made, from its concept to its del
     bool done() const { return state == "done"; }
 };
 
+struct Look {     // a piece of a map from a file of its own, for when it is looked at alone: its whole high, its low, its painted low
+    std::string name, glb;   // the file may still have to be made
+    double time = 0;         // of a delivered file, which keeps its name when it is made again
+    std::string key() const { return glb + '@' + std::to_string(time); }
+};
+
 struct Counted {   // an object of a scene, as its source has it
     std::string name;
     std::int64_t triangles = 0, vertices = 0;
@@ -43,6 +49,9 @@ struct Counted {   // an object of a scene, as its source has it
     std::string state;              // of a piece of a map: the step it is in; empty: it has none
     float share = 0;                // how far that is on its way, 1: finished
     std::vector<Shot> pictures;     // of the piece alone: its concept, its substances, its high, its render
+    std::string folder;             // of the piece; its looks are made from what lies there
+    std::vector<Look> looks;        // in the order of the work
+    std::string look;               // the one to begin with: the state it is in
 };
 
 struct Listed {   // one model

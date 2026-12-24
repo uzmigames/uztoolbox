@@ -96,6 +96,15 @@ struct Model : Mesh {
 Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {}, bool pictures = true);
 // The mesh of a level of detail bound to the bones and materials of its model, by their names. Throws when a bone is missing.
 Mesh fit_level(Model&& level, const Model& model);
+// Where the objects of a scene stand: kept while one of them is shown from a file of its own.
+struct Stands {
+    std::vector<Object> objects;
+    std::vector<DirectX::XMFLOAT4X4> at;   // the node of each
+    Box box;                               // of the whole scene
+};
+Stands stands_of(const Model& scene);
+// The model of one object put where the scene has it, under the same number, beside the names and boxes of all others.
+void stand_in(Model& model, const Stands& scene, int object);
 // The object a ray meets first at rest, or -1. only >= 0: no other object counts.
 int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1);
 

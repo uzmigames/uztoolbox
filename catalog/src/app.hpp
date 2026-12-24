@@ -87,6 +87,10 @@ public:
     bool in_scene() const { return !shown_.scene.empty() && renderer_.model(); }   // many objects side by side, each an object of the model
     void show_object(int object);                // one object of the scene alone; -1: all of them
     int find_object(const std::string& name) const;   // -1: none
+    void show_look(const std::string& name);     // of the piece alone: "High", "Low", "Painted"; the one it is in goes on with the work
+    const Look* look() const;                    // the one that is wanted of it; null: no piece alone, or it has none of its own
+    bool on_own_file() const { return own_piece_ >= 0; }   // the piece is on the card from its own file, and nothing else of the scene
+    bool bringing() const;                       // another file will take the place of what is on the card
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
     const Library& library() const { return library_; }
@@ -94,7 +98,7 @@ public:
     bool texture_open() const { return window_open_; }
     const std::vector<Job>& jobs() const { return jobs_; }   // everything at work now, over all creatures and maps
     const std::deque<Change>& changes() const { return changes_; }   // the last ones, the newest first
-    bool turning() const { return !jobs_.empty() && !jobs_.front().waiting; }   // a sign turns: something is drawn a few times a second
+    bool turning() const { return bringing() || (!jobs_.empty() && !jobs_.front().waiting); }   // a sign turns: something is drawn a few times a second
     void go_to_job(Job job);                     // to its piece in a scene, else to its step
     bool idle() const { return !refresh_at_ && !build_after_; }   // no helper program is due
     bool helping() const { return lister_.running() || builder_.running() || !refreshed_; }   // a helper program works, or the first one is due
@@ -129,6 +133,10 @@ private:
     void follow(const Entry& entry, const Listed& model);   // the data shown; the tab and the step go along with the work
     void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
     void apply(Model&& model, bool painted, bool keep);
+    void clear_card();
+    void look_at(int object);                    // the camera, and what it leaves out
+    void bring();                                // the file of what is looked at, in place of the one on the card
+    void make_look(const Look& look);
     void run_helpers();
     void look_for_work();                        // reads the notes of what is being made
     std::vector<const Job*> jobs_of(const Entry& entry) const;
@@ -216,6 +224,15 @@ private:
     int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
     bool reveal_ = false;                        // the list goes to the object that was chosen in the picture
     Camera scene_camera_;                        // where the whole scene was seen from, to go back to it
+    int alone_ = -1;                             // the object that was chosen; view_.only follows once it can be drawn
+    std::string look_;                           // picked of its looks; empty: the state it is in
+    Stands stands_;                              // of the open scene
+    std::string own_;                            // the look on the card in place of the scene; empty: the scene is there
+    int own_piece_ = -1;                         // of which object it is
+    std::size_t own_points_ = 0;
+    std::string coming_;                         // what is being read for the card: the key of a look, or kScene
+    std::atomic<int> own_load_{0};
+    bool opening_ = false;                       // another model, or a newer scene, is being read
     int warm_ = 0;                               // pictures still to draw before the time of one is worth reading
     unsigned maps_off_ = 0;                      // kept while the owner moves between models
     int frames_ = 3;
@@ -278,7 +295,8 @@ private:
     std::atomic<int> source_load_{0};
 
     bool helpers_ = false;
-    Child lister_, builder_, photographer_;
+    Child lister_, builder_, photographer_, maker_;
+    std::string making_, making_file_;           // the look maker_ works on
     std::string photographing_;                  // the file it is working on
     std::vector<std::unique_ptr<FolderWatch>> watches_;
     ULONGLONG refresh_at_ = 0, refreshed_ = 0, build_after_ = 0;

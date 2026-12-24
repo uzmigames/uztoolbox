@@ -61,6 +61,7 @@ App::~App() {
     ++load_;
     ++source_load_;
     ++level_load_;
+    ++own_load_;
     ++shots_load_;
     ++set_load_;
     loads_.reset();
@@ -118,8 +119,16 @@ void App::read_index() {
     if (!now.model) return;
     const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
     const bool picture = now.model->glb.empty();
-    if (file != shown_file_ || (picture && now.model->time != shown_time_)) show(*now.entry, *now.model, true);
-    else follow(*now.entry, *now.model);
+    if (own_piece_ >= 0 && !opening_ && !picture) {   // a piece alone stays: the newer scene is read when it is left
+        follow(*now.entry, *now.model);
+        shown_file_ = file;
+        shown_time_ = now.model->time;
+    } else if (file != shown_file_ || (picture && now.model->time != shown_time_)) {
+        show(*now.entry, *now.model, true);
+    } else {
+        follow(*now.entry, *now.model);
+    }
+    bring();
     renew_set();
     wake();
 }
@@ -139,6 +148,7 @@ void App::open(const std::string& wanted) {
     const auto found = find(library_, wanted);
     if (found.model) area_ = found.entry->area;
     if (found.model && !wanted.empty()) fold(area_ + '/' + found.entry->group, false);   // what was asked for can be seen in the list
+    if (found.model && own_piece_ >= 0 && !opening_ && found.entry->id == entry_id_ && found.model->piece == piece_) return;   // it is open, one of its pieces alone
     // a variant is the same body in other colours: the camera, the clip and the moment stay, to compare them
     if (found.model) show(*found.entry, *found.model, found.entry->id == entry_id_ && same_mesh(found.model->piece, piece_));
     else if (!wanted.empty()) throw std::runtime_error("no model called " + wanted + " in the list");
@@ -224,6 +234,9 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     if (stage_) leave_set();
     follow(entry, model);
     ++level_load_;
+    ++own_load_;
+    coming_.clear();
+    opening_ = true;
     level_ = 0;
     shown_name_ = entry.name;
     shown_family_ = entry.family;
@@ -236,18 +249,14 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     wake();
     if (model.glb.empty() && !model.steps.empty()) status_.clear();   // its steps are shown, not one picture
     if (shown_file_.empty() || (model.glb.empty() && !model.steps.empty())) {
-        renderer_.close();
-        whole_ = {};
-        model_changed_ = true;
+        clear_card();
         return;
     }
     const auto file = root_ / wide(shown_file_);
     const auto failed = [this, request](const std::string& why) -> Worker::Apply {
         return [this, request, why] {
             if (load_ != request) return;
-            renderer_.close();
-            whole_ = {};
-            model_changed_ = true;
+            clear_card();
             status_ = "This model could not be opened. " + why;
         };
     };
@@ -258,11 +267,9 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
                 auto read = std::make_shared<Picture>(read_picture(file));
                 return [this, request, read, keep] {
                     if (load_ != request) return;
-                    renderer_.close();
-                    whole_ = {};
+                    clear_card();
                     whole_ = renderer_.upload(*read, Texel::Color, true);
                     if (!keep) whole_pan_ = {};
-                    model_changed_ = true;
                     status_.clear();
                 };
             } catch (const std::exception& e) {
@@ -285,18 +292,35 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     });
 }
 
+void App::clear_card() {
+    renderer_.close();
+    whole_ = {};
+    own_.clear();
+    own_piece_ = alone_ = -1;
+    opening_ = false;
+    model_changed_ = true;
+}
+
 void App::apply(Model&& model, bool painted, bool keep) {
     keep = keep && renderer_.model();
-    std::string clip, object;   // what the owner is looking at, carried over to a newer version of the same model
+    std::string clip, object, piece;   // what the owner is looking at, carried over to a newer version of the same model
     if (keep && view_.only >= 0) object = object_name(view_.only);
+    if (keep && alone_ >= 0) piece = object_name(alone_);
     if (keep && view_.clip >= 0) clip = renderer_.model()->clips[view_.clip].name;
     whole_ = {};
+    own_.clear();
+    own_piece_ = -1;
+    opening_ = false;
     renderer_.open(std::move(model), painted);
+    stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();
     model_changed_ = true;
     status_.clear();
     view_.only = pointed_ = listed_ = object.empty() ? -1 : find_object(object);
+    alone_ = piece.empty() ? -1 : find_object(piece);
+    if (!object.empty() && view_.only < 0) view_.camera = scene_camera_;   // it is not in the scene any more
+    if (alone_ != view_.only) look_at(alone_);
     const auto same = std::find_if(m.clips.begin(), m.clips.end(), [&](const Clip& c) { return c.name == clip; });
     if (keep && !clip.empty() && same != m.clips.end()) {
         view_.clip = static_cast<int>(same - m.clips.begin());
@@ -314,8 +338,9 @@ void App::apply(Model&& model, bool painted, bool keep) {
     }
     if (in_scene()) {   // its layout is only that of the preview
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
-        if (!keep) show_object(-1);
+        if (!keep) look_at(-1);
     }
+    bring();
     wake();
 }
 
@@ -328,11 +353,23 @@ int App::find_object(const std::string& name) const {
 Counted App::object_counts(int object) const {
     for (const auto& o : shown_.scene) if (o.name == object_name(object)) return o;
     const auto triangles = static_cast<std::int64_t>(renderer_.model()->objects[object].triangles);
-    return {object_name(object), triangles, triangles * 3, {}, {}, 0, {}};
+    return {object_name(object), triangles, triangles * 3, {}, {}, 0, {}, {}, {}, {}};
 }
 
 void App::show_object(int object) {
-    if (!in_scene() || object >= static_cast<int>(renderer_.model()->objects.size())) return;
+    if (!in_scene() || object >= static_cast<int>(renderer_.model()->objects.size()) || (opening_ && own_piece_ >= 0)) return;
+    if (object != alone_) {
+        look_.clear();
+        status_.clear();
+    }
+    alone_ = object;
+    // With one piece on the card no other can be drawn yet: it stays until that one is there. Back to all of them it stands in its place at once, and the others come.
+    if (own_piece_ < 0 || object < 0 || object == own_piece_) look_at(object);
+    bring();
+    wake();
+}
+
+void App::look_at(int object) {
     auto& c = view_.camera;
     const bool back = object < 0 && view_.only >= 0;
     if (object >= 0 && view_.only < 0) scene_camera_ = c;
@@ -346,7 +383,104 @@ void App::show_object(int object) {
         c.fit(*renderer_.model(), -1, 0, object);
         if (object < 0) c.zoom = .93f;   // room for the names
     }
+}
+
+// ---- one piece of a map alone, from a file of its own (owner 2026-12-24: "melhora o preview pq eu sei que o high ta muito melhor q isso" - improve the preview, because I know that the high is
+// much better than this). One model is on the card at a time, and the one before it stays there until the next can take its place.
+
+namespace { const std::string kScene = "scene"; }
+
+const Look* App::look() const {
+    if (alone_ < 0 || !in_scene() || alone_ >= static_cast<int>(renderer_.model()->objects.size())) return nullptr;
+    const auto of = std::find_if(shown_.scene.begin(), shown_.scene.end(), [&](const Counted& o) { return o.name == object_name(alone_); });
+    if (of == shown_.scene.end() || of->looks.empty()) return nullptr;
+    const Look* found = nullptr;
+    for (const auto& l : of->looks) if (l.name == look_ || (!found && l.name == of->look)) found = &l;
+    return found;
+}
+
+void App::show_look(const std::string& name) {
+    if (alone_ < 0) return;
+    look_ = name == object_counts(alone_).look ? "" : name;
+    bring();
     wake();
+}
+
+bool App::bringing() const {
+    if (!coming_.empty()) return true;
+    const auto* wanted = helpers_ ? look() : nullptr;
+    return wanted && wanted->key() != own_ && !failed_.contains(wanted->key());
+}
+
+void App::make_look(const Look& look) {
+    if (!helpers_ || maker_.running()) return;   // when it has done with the one before it, bring() asks again
+    making_ = look.key();
+    making_file_ = look.glb;
+    if (!maker_.start(L"python \"" + (root_ / "Pipeline/panel/piece_look.py").wstring() + L"\" \"" + wide(object_counts(alone_).folder).wstring() + L"\" " + wide(look.name).wstring(), root_,
+                      cache_ / "piece.log")) failed_.insert(making_);
+}
+
+void App::bring() {
+    if (opening_ || !in_scene()) return;   // apply() asks again
+    std::error_code none;
+    const auto* wanted = look();
+    const bool there = wanted && std::filesystem::exists(root_ / wide(wanted->glb), none);
+    if (wanted && !there && wanted->key() != own_ && !failed_.contains(wanted->key())) make_look(*wanted);
+    if (wanted && failed_.contains(wanted->key())) wanted = nullptr;   // then the copy in the scene has to do
+    std::string next;
+    if (wanted ? wanted->key() == own_ : own_piece_ < 0) next.clear();
+    else if (wanted && there) next = wanted->key();
+    else if (own_piece_ >= 0 && (!wanted || own_piece_ != alone_)) next = kScene;   // while its file is made, a piece is seen in the scene, or in the look it had
+    if (next == coming_) return;
+    const int request = ++own_load_;
+    coming_ = next;
+    if (next.empty()) return;
+    const auto file = root_ / wide(next == kScene ? shown_.glb : wanted->glb);
+    const auto what = next == kScene ? std::string("The scene") : "The look " + wanted->name + " of " + object_name(alone_);
+    const auto failed = [this, request, next, what](const std::string& why) {
+        if (own_load_ != request) return;
+        coming_.clear();
+        status_ = what + " could not be opened. " + why;
+        if (next == kScene) return;   // the piece stays: the next click tries again
+        failed_.insert(next);
+        bring();
+    };
+    loads_->post([this, request, next, file, failed, piece = alone_, stands = stands_]() -> Worker::Apply {
+        const auto stop = [this, request] { return own_load_ != request; };
+        if (stop()) return {};
+        try {
+            auto loaded = std::make_shared<Model>(load_glb(file, stop));
+            if (stop()) return {};
+            if (next != kScene) stand_in(*loaded, stands, piece);
+            return [this, request, next, piece, failed, loaded, points = next == kScene ? 0 : loaded->points()] {
+                if (own_load_ != request) return;
+                coming_.clear();
+                if (next == kScene) {
+                    const auto said = status_;   // why the look is not shown
+                    apply(std::move(*loaded), true, true);
+                    status_ = said;
+                    return;
+                }
+                try {
+                    renderer_.open(std::move(*loaded), true);
+                } catch (const std::exception& e) {   // no room on the card: the scene again, from the start
+                    failed_.insert(next);
+                    clear_card();
+                    if (const auto now = find(library_, open_id()); now.model) show(*now.entry, *now.model, false);
+                    status_ = e.what();
+                    return;
+                }
+                own_ = next;
+                own_piece_ = piece;
+                own_points_ = points;
+                model_changed_ = true;
+                status_.clear();
+                if (view_.only != alone_) look_at(alone_);
+            };
+        } catch (const std::exception& e) {
+            return [failed, why = std::string(e.what())] { failed(why); };
+        }
+    });
 }
 
 void App::show_level(int level) {
@@ -504,14 +638,14 @@ bool App::animating() const { return playing && view_.clip >= 0 && view_.mode !=
 
 std::vector<HANDLE> App::handles() const {
     std::vector<HANDLE> all{wake_event_};
-    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_}) if (child->running()) all.push_back(child->handle());
+    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_, &maker_}) if (child->running()) all.push_back(child->handle());
     for (const auto& w : watches_) all.push_back(w->handle());
     return all;
 }
 
 DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
-    if (turning()) at = std::min(at, turn_at_);
+    if (turning()) at = std::min(at, std::max<ULONGLONG>(turn_at_, 1));   // 0 would say that nothing is due
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
     if (!at) return INFINITE;
@@ -588,6 +722,16 @@ void App::run_helpers() {
         }
     }
     if (const auto code = composer_.finished()) scene_kept(*code);
+    if (const auto code = maker_.finished()) {
+        std::error_code none;
+        if (*code) status_ = "This look of the piece could not be made (Pipeline/panel/cache/piece.log).";
+        if (!std::filesystem::exists(root_ / wide(making_file_), none)) {   // or what it is made of is newer than the list
+            failed_.insert(making_);
+            refresh_at_ = 1;
+        }
+        bring();
+        wake();
+    }
     if (const auto code = photographer_.finished()) {
         if (*code) failed_.insert(photographing_);
         photographing_.clear();

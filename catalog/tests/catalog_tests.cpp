@@ -290,6 +290,10 @@ void test_model(const fs::path& work) {
     CHECK(about(rooms.objects[0].box.lo.x, -12.5f) && about(rooms.objects[0].box.hi.x, -7.5f) && about(rooms.objects[0].box.hi.y, 4) && about(rooms.objects[1].box.hi.y, 2));
     const auto into = [&](float x, float y, int only = -1) { return hit(rooms, DirectX::XMVectorSet(x, y, 9, 1), DirectX::XMVectorSet(0, 0, -1, 0), only); };
     CHECK(into(-12, 1) == 0 && into(-8, 3.5f) == 0 && into(-12, 3) == -1 && into(-11, 1) == -1 && into(0, 1) == 1 && into(0, 1, 0) == -1);
+    auto bell = load_glb(work / "red.glb");   // a file of its own, with bones and clips, in the place the scene has for it: twice as large, 2 m to the right
+    stand_in(bell, stands_of(scene), 1);
+    CHECK(about(bell.objects[1].box.lo.x, 1) && about(bell.objects[1].box.hi.x, 3) && about(bell.objects[1].box.hi.y, 4) && about(bell.box.lo.x, -2.5f) && bell.clips.empty());
+    CHECK(bell.objects.size() == 2 && bell.objects[0].name == "Altar" && bell.objects[1].name == "Bell" && bell.objects[1].triangles == 12 && bell.draws[0].object == 1 && about(pose_box(bell, -1, 0, DirectX::XMMatrixIdentity(), 1).hi.x, 3));
     int polls = 0;
     CHECK(load_glb(work / "red.glb", [&] { return ++polls > 1; }).draws.empty());   // a load that is no longer wanted
     std::ifstream in(work / "red.glb", std::ios::binary);
@@ -1006,6 +1010,127 @@ void test_map(const fs::path& work) {
     CHECK(count(old_face, 0, 298) == 0 && count(new_face, 0, 298) > 300);
 }
 
+// A piece of a map that is looked at alone: a file of its own takes the place of its copy in the scene, once it is made, and the scene comes back when the piece is left.
+void test_look(const fs::path& work) {
+    const auto root = work / "look";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::create_directories(cache / "pieces");
+    fs::create_directories(root / "Creatures");
+    fs::create_directories(root / "Environments");
+    for (const auto* name : {"scene", "newer"}) fs::copy_file(work / "scene.glb", cache / "glb" / (std::string(name) + ".glb"));
+    write(root / "Pipeline/panel/portal.py", "");
+    write(root / "Pipeline/panel/piece_look.py", R"(import pathlib, shutil, sys, time
+cache = pathlib.Path(__file__).parent / 'cache'
+with open(cache / 'asked.txt', 'a') as log:
+    log.write(' '.join(sys.argv[1:]) + ';')
+while not (cache / 'go.txt').is_file():
+    time.sleep(.02)
+if 'Bell' in sys.argv[1]:
+    sys.exit(1)
+shutil.copy(cache.parents[3] / 'blue.glb', cache / 'pieces/altar-high.glb')
+)");
+    auto pieces = listed("Props", glb_of("scene"), 36000, 0);
+    pieces["textures"] = json::array();
+    const auto look = [](const char* name, const std::string& file) { return json{{"name", name}, {"glb", "Pipeline/panel/cache/pieces/" + file + ".glb"}}; };
+    const auto list = [&](const json& altar, const char* first, const json& bell) {
+        pieces["scene"] = {{{"name", "Altar"}, {"triangles", 12000}, {"vertices", 7000}, {"state", "High"}, {"folder", "Environments/The Cave/Props/Altar"}, {"looks", altar}, {"look", first}},
+                           {{"name", "Bell"}, {"triangles", 24000}, {"vertices", 13000}, {"state", "High"}, {"folder", "Environments/The Cave/Props/Bell"}, {"looks", bell}, {"look", "High"}}};
+        write(cache / "catalog.json", index_of({entry("Environments/The Cave", "The Cave", 9, {pieces}, true)}));
+    };
+    list(json::array({look("High", "altar-high")}), "High", json::array({look("High", "bell-high")}));
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Environments/The Cave/Props");
+    app.start_helpers();
+    Hand hand(app);
+    const auto until = [&](auto&& done) {
+        for (const auto end = GetTickCount64() + 30000; !done() && GetTickCount64() < end;) {
+            const auto handles = app.handles();
+            WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, std::min<DWORD>(app.next_deadline(), 1000));
+            app.poll();
+            hand.frame();
+        }
+        return done();
+    };
+    CHECK(until([&] { return app.in_scene() && !app.helping(); }));
+    const auto whole = app.view().camera;
+    const auto middle = [&] { hand.frame(); hand.frame(); return at(hand.read(), 788, 434); };
+    const auto red = [](Pixel p) { return p.r > p.b + 40; };
+    const auto blue = [](Pixel p) { return p.b > p.r + 40; };
+    CHECK(app.look() == nullptr && !app.bringing());
+    app.show_object(0);
+    CHECK(app.object() == 0 && app.look() && app.look()->name == "High" && !app.on_own_file());
+    CHECK(app.bringing() && app.turning());
+    CHECK(app.next_deadline() <= 1000);
+    const auto near_ = app.view().camera;
+    CHECK(red(middle()));   // the copy of the scene, while the file is made
+    write(cache / "go.txt", "");
+    CHECK(until([&] { return app.on_own_file(); }) && app.view().camera == near_ && app.object() == 0 && !app.bringing() && app.status().empty());
+    CHECK(blue(middle()) && app.renderer().model()->triangles() == 12 && app.renderer().model()->objects[1].name == "Bell" && app.view().camera == near_);
+
+    fs::copy_file(work / "level.glb", cache / "pieces/altar-low.glb");   // it gets its low: that one is shown now, from the same place; the scene is a newer file too, and waits
+    const json two = json::array({look("High", "altar-high"), look("Low", "altar-low")});
+    pieces["glb"] = glb_of("newer");
+    list(two, "Low", json::array({look("High", "bell-high")}));
+    app.read_index();
+    hand.settle();
+    CHECK(app.on_own_file() && app.look()->name == "Low" && app.renderer().model()->triangles() == 8 && app.view().camera == near_ && !blue(middle()) && !red(middle()));
+    float button = 0;   // the buttons beside "all props": High is the first
+    for (float x = 330; x < 700 && !button; x += 6) {
+        hand.click(x, 60);
+        if (app.object() < 0) app.show_object(0);
+        else if (app.look()->name == "High") button = x;
+        hand.settle();
+    }
+    CHECK(button > 0 && app.object() == 0 && app.on_own_file() && app.renderer().model()->triangles() == 12);
+    const auto turned = app.view().camera;
+    list(json::array({look("High", "altar-high"), look("Low", "altar-lower")}), "Low", json::array({look("High", "bell-high")}));
+    app.read_index();
+    hand.settle();
+    CHECK(app.look()->name == "High" && app.renderer().model()->triangles() == 12 && app.view().camera == turned);   // the one that was picked stays
+    list(two, "Low", json::array({look("High", "bell-high")}));
+    app.read_index();
+    app.show_look("Low");
+    hand.settle();
+    CHECK(app.renderer().model()->triangles() == 8);
+
+    app.show_object(-1);
+    CHECK(app.object() == -1 && app.view().camera == whole && app.bringing());   // back at once; the others come
+    hand.settle();
+    CHECK(!app.on_own_file() && !app.bringing() && app.renderer().model()->triangles() == 24 && app.object() == -1 && app.view().camera == whole);
+
+    app.show_object(0);
+    hand.settle();
+    app.show_object(1);   // from one to another whose file cannot be made: the scene shows it
+    CHECK(app.object() == 0 && app.on_own_file());
+    CHECK(until([&] { return !app.on_own_file() && !app.bringing(); }) && app.object() == 1 && !app.status().empty() && red(middle()));
+    std::string asked;
+    std::getline(std::ifstream(cache / "asked.txt"), asked);
+    CHECK(asked == "Environments/The Cave/Props/Altar High;Environments/The Cave/Props/Bell High;");
+    fs::copy_file(work / "blue.glb", cache / "pieces/bell-newer.glb");   // it is made again: another file
+    list(two, "Low", json::array({look("High", "bell-newer")}));
+    app.read_index();
+    hand.settle();
+    CHECK(app.on_own_file() && app.object() == 1 && about(app.renderer().model()->objects[1].box.hi.x, 3) && about(app.renderer().model()->objects[1].box.hi.y, 4) && blue(middle()));
+    app.show_object(0);   // to another that has its file: this one stays until it can be drawn
+    CHECK(app.object() == 1 && app.bringing());
+    hand.settle();
+    CHECK(app.object() == 0 && app.renderer().model()->triangles() == 8 && about(app.renderer().model()->objects[0].box.lo.x, -2.5f));
+    write(cache / "pieces/altar-broken.glb", "half a file");
+    list(json::array({look("High", "altar-broken")}), "High", json::array({look("High", "bell-newer")}));
+    app.read_index();
+    hand.settle();
+    CHECK(!app.on_own_file() && !app.bringing() && app.object() == 0 && !app.status().empty() && red(middle()));
+    app.show_object(-1);
+    CHECK(app.view().camera == whole);
+    app.show_object(1);
+    hand.settle();
+    app.open("Environments/The Cave/Props");   // the row of the list on the left, pressed again
+    hand.settle();
+    CHECK(app.on_own_file() && app.object() == 1);
+}
+
 // The biomes in the list: their titles close and open them, a filter looks into all of them, and the closed ones are kept.
 void test_groups(const fs::path& work) {
     const auto root = work / "biomes";
@@ -1646,7 +1771,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

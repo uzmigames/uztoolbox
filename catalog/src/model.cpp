@@ -6,15 +6,14 @@
 #pragma warning(pop)
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <fstream>
 #include <future>
 #include <memory>
 #include <limits>
-#include <set>
 #include <stdexcept>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -292,9 +291,10 @@ std::size_t Mesh::triangles() const {
 }
 
 std::size_t Mesh::points() const {
-    std::set<std::tuple<float, float, float>> apart;
-    for (const auto& v : vertices) apart.emplace(v.position.x, v.position.y, v.position.z);
-    return apart.size();
+    std::vector<std::array<float, 3>> apart(vertices.size());
+    std::transform(vertices.begin(), vertices.end(), apart.begin(), [](const Vertex& v) { return std::array{v.position.x, v.position.y, v.position.z}; });
+    std::sort(apart.begin(), apart.end());
+    return static_cast<std::size_t>(std::unique(apart.begin(), apart.end()) - apart.begin());
 }
 
 int Model::bones() const {
@@ -388,6 +388,31 @@ Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX tur
     Box box;
     XMStoreFloat3(&box.lo, lo); XMStoreFloat3(&box.hi, hi);
     return box;
+}
+
+Stands stands_of(const Model& scene) {
+    Stands out{scene.objects, std::vector<XMFLOAT4X4>(scene.objects.size()), scene.box};
+    std::vector<XMFLOAT4X4> world;
+    pose_nodes(scene, -1, 0, world);
+    for (const auto& d : scene.draws) out.at[d.object] = world[d.node];
+    return out;
+}
+
+void stand_in(Model& model, const Stands& scene, int object) {
+    XMVECTOR s, r, t;
+    if (!XMMatrixDecompose(&s, &r, &t, XMLoadFloat4x4(&scene.at[object]))) fail("an object that cannot be put in its place");
+    Node place;
+    place.name = scene.objects[object].name;
+    XMStoreFloat3(&place.rest.s, s); XMStoreFloat4(&place.rest.r, r); XMStoreFloat3(&place.rest.t, t);
+    for (auto& n : model.nodes) ++n.parent;   // -1, no parent, becomes 0: the place
+    model.nodes.insert(model.nodes.begin(), std::move(place));
+    for (auto& skin : model.skins) for (auto& joint : skin.joints) ++joint;
+    for (auto& d : model.draws) { ++d.node; d.object = object; }
+    model.clips.clear();
+    const Object own{scene.objects[object].name, pose_box(model, -1, 0), model.triangles()};
+    model.objects = scene.objects;
+    model.objects[object] = own;
+    model.box = scene.box;
 }
 
 int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int only) {
