@@ -51,6 +51,13 @@ void App::leave_set() {
     renderer_.context()->Flush();
 }
 
+void App::renew_set() {   // the open set was laid out again by somebody else: the new one comes, seen from where the camera is
+    std::error_code none;
+    if (opened_.empty() || set_file_ != opened_ || !composing_.empty() || !stage_ || !stage_->is_open()) return;
+    const auto time = std::filesystem::last_write_time(root_ / wide(opened_), none);
+    if (!none && time != opened_time_) open_set(opened_, [this](const Set&) { return lens_; });
+}
+
 void App::go_to(int photograph) {
     if (photograph < 0 || photograph >= static_cast<int>(shown_.photographs.size())) return;
     shot_ = photograph;
@@ -73,6 +80,8 @@ void App::open_set(const std::string& set_file, std::function<Lens(const Set&)> 
     loads_->post([this, request, aim, set_file, file = root_ / wide(set_file), glb = root_ / wide(shown_.glb), have = stage_->loaded(), root = root_]() -> Worker::Apply {
         if (set_load_ != request) return {};
         try {
+            std::error_code none;
+            const auto time = std::filesystem::last_write_time(file, none);
             auto set = std::make_shared<Set>(read_set(file, root, glb));
             auto pictures = std::make_shared<std::map<std::string, Picture>>();
             std::vector<std::pair<std::string, std::future<Picture>>> reading;
@@ -80,13 +89,14 @@ void App::open_set(const std::string& set_file, std::function<Lens(const Set&)> 
                 if (!have.contains(t.file) && std::none_of(reading.begin(), reading.end(), [&](const auto& r) { return r.first == t.file; }))
                     reading.emplace_back(t.file, std::async(std::launch::async, [from = root / wide(t.file)] { return read_picture(from); }));
             for (auto& [name, picture] : reading) (*pictures)[name] = picture.get();
-            return [this, request, aim, set_file, set, pictures] {
+            return [this, request, aim, set_file, set, pictures, time] {
                 if (set_load_ != request || !stage_) return;
                 const bool first = !stage_->is_open();
                 const Lens to = aim(*set);
                 end_scene();
                 stage_->open(std::move(*set), std::move(*pictures));
                 opened_ = set_file;
+                opened_time_ = time;
                 begin_scene();
                 set_changed_ = true;
                 if (first) { lens_ = to_ = to; flying_ = 1; wake(); }

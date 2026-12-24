@@ -387,7 +387,7 @@ void test_studio(const fs::path& work) {
 
 void test_background(const fs::path& work) {
     CHECK(FolderWatch::matters(L"Demons\\Lasher\\preview.png") && FolderWatch::matters(L"a/T_Body_BaseColor.png") && FolderWatch::matters(L"x\\Low.BLEND"));
-    CHECK(FolderWatch::matters(L"Beast\\Concept\\Beast-01-Front.PNG") && FolderWatch::matters(L"Beast/Stages/01-source/a2/review/front.png") && FolderWatch::matters(L"Beast\\Final\\final-manifest.json"));
+    CHECK(FolderWatch::matters(L"Beast\\Concept\\Beast-01-Front.PNG") && FolderWatch::matters(L"Beast/Stages/01-source/a2/review/front.png") && FolderWatch::matters(L"Beast\\Final\\final-manifest.json") && FolderWatch::matters(L"Beast\\Screenshots\\01-roar.png"));
     CHECK(FolderWatch::matters(L"Cave\\Project\\arena\\kit\\SM_Rock_0.npz") && FolderWatch::matters(L"Cave\\catalog.json") && FolderWatch::matters(L"Cave\\Project\\dungeon.json"));
     CHECK(FolderWatch::matters(L"Cave\\Project\\kit\\SM_Prop_Bell.npz") && !FolderWatch::matters(L"Cave\\Temp\\other.npz"));
     CHECK(!FolderWatch::matters(L"a\\render_0012.png") && !FolderWatch::matters(L"a\\notes.md") && !FolderWatch::matters(L"a\\low.blend1"));

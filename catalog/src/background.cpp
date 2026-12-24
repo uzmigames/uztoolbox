@@ -133,7 +133,7 @@ bool FolderWatch::matters(const std::wstring& file) {
     const std::wstring name = path.substr(path.find_last_of(L'\\') + 1);
     const auto ends = [&](const wchar_t* tail) { return name.ends_with(tail); };
     if (ends(L".blend") || ends(L".glb") || (name.starts_with(L"sm_") && ends(L".npz"))) return true;
-    if ((ends(L".png") || ends(L".jpg")) && (path.find(L"\\concept\\") != path.npos || path.find(L"\\review\\") != path.npos)) return true;   // what a step shows
+    if ((ends(L".png") || ends(L".jpg")) && (path.find(L"\\concept\\") != path.npos || path.find(L"\\review\\") != path.npos || path.find(L"\\screenshots\\") != path.npos)) return true;   // what a step shows
     if (ends(L".png"))
         return name == L"preview.png" || ends(L"_basecolor.png") || ends(L"_normal.png") || ends(L"_orm.png") || ends(L"_ao.png") ||
                ends(L"_emissive.png") || ends(L"_opacity.png");

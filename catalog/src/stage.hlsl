@@ -235,7 +235,7 @@ Skin skin_of(Mid i, Part p) {
         s.glow = melt_colour(i.b.b) * .5;
     } else if (kind == EMBER) {
         s.colour = 0;
-        s.glow = melt_colour(i.a.r) * 14 * p.tune.x;
+        s.glow = melt_colour(i.a.r) * lerp(1, float3(1, 1.6, 2.4), i.a.g) * 14 * p.tune.x;      // open fire is more golden: FIRE of stage.py
     } else {
         s.rough = 1;
     }

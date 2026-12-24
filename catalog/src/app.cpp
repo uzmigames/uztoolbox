@@ -112,6 +112,7 @@ void App::read_index() {
     const bool picture = now.model->glb.empty();
     if (file != shown_file_ || (picture && now.model->time != shown_time_)) show(*now.entry, *now.model, true);
     else follow(*now.entry, *now.model);
+    renew_set();
     wake();
 }
 

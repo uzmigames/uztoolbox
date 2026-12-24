@@ -151,6 +151,7 @@ private:
     bool compose(const std::wstring& how);
     void scene_kept(unsigned long code);
     void leave_set();
+    void renew_set();
     void fly(const Lens& to);
     void gallery(ImVec2 at, ImVec2 size, const std::vector<Shot>& pictures);   // all at once, as large as they fit
     void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
@@ -232,6 +233,7 @@ private:
     std::optional<Lens> taken_;                  // the picture is to be taken from here
     Scene as_read_;
     std::map<std::string, Scene> unsaved_;       // by set: changes that were not kept yet
+    std::filesystem::file_time_type opened_time_{};
     std::string opened_, composing_, choose_next_, open_lamp_;   // the set on the card; the one that is laid out again
     Child composer_;
     ID3D11ShaderResourceView* set_picture_ = nullptr;
