@@ -250,5 +250,7 @@ float4 picture(float2 uv) {
     return float4(mask.x + mask.y + mask.z > 1.5 ? t.rgb : dot(t.rgb, mask).xxx, 1);
 }
 float4 PSPicture(Flat i) : SV_Target { return picture(i.uv) * baseColor; }
+Texture2DMS<float> depths : register(t7);
+float PSDepth(Flat i) : SV_Target { return depths.Load(int2(lineColor.xy), 0); }   // of one place of a picture
 struct UiVertex { float4 clip : SV_Position; float4 color : COLOR0; float2 uv : TEXCOORD0; };
 float4 PSPictureUi(UiVertex i) : SV_Target { return picture(i.uv) * i.color; }

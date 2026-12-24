@@ -18,8 +18,6 @@ namespace {
 
 constexpr ImU32 kLine = IM_COL32(0x43, 0x44, 0x48, 255), kAccent = IM_COL32(0xd6, 0xc9, 0xa6, 255), kDim = IM_COL32(0x99, 0x9a, 0x9d, 255),
                 kText = IM_COL32(0xe5, 0xe4, 0xe0, 255), kRaised = IM_COL32(0x36, 0x37, 0x3a, 255);
-constexpr float kFlight = .9f;   // seconds
-
 Lens lens_of(const std::array<float, 10>& v) { return {{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6], v[7], v[8], v[9]}; }
 std::array<float, 10> numbers(const Lens& l) { return {l.at.x, l.at.y, l.at.z, l.target.x, l.target.y, l.target.z, l.mm, l.stop, l.focus, l.light}; }
 
@@ -260,30 +258,8 @@ void App::screenshots_column() {
         ImGui::PopFont();
     };
     title("Screenshots");
-    auto* draw = GetWindowDrawList();
-    const float gap = px(8), wide_ = std::floor((ImGui::GetContentRegionAvail().x - gap) / 2), tall = std::floor(wide_ * 9 / 16), line = ImGui::GetTextLineHeight();
-    const auto start = ImGui::GetCursorPos();
-    int wanted = -1, open = -1;
-    for (std::size_t i = 0; i < shown_.photographs.size(); ++i) {
-        const auto& s = shown_.photographs[i];
-        ImGui::SetCursorPos({start.x + (i % 2) * (wide_ + gap), start.y + static_cast<float>(i / 2) * (tall + line + px(12))});
-        const auto lo = ImGui::GetCursorScreenPos();
-        const ImVec2 hi{lo.x + wide_, lo.y + tall};
-        ImGui::PushID(s.path.c_str());
-        if (ImGui::InvisibleButton("photograph", {wide_, tall + line + px(4)})) (s.set.empty() ? open : wanted) = static_cast<int>(i);
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) open = static_cast<int>(i);
-        ImGui::PopID();
-        const auto* t = thumbnail(s, 512);
-        if (t->texture.picture) picture(draw, t->texture, lo, hi, {0, 0}, {1, 1}, {1, 1, 1, 1});
-        else draw->AddRectFilled(lo, hi, kRaised);
-        const bool on = static_cast<int>(i) == shot_;
-        draw->AddRect({lo.x - 1, lo.y - 1}, {hi.x + 1, hi.y + 1}, on || ImGui::IsItemHovered() ? kAccent : kLine, 0, on ? px(2) : 1.f);
-        std::string name = s.name;
-        while (name.size() > 1 && ImGui::CalcTextSize(name.c_str()).x > wide_) name.pop_back();
-        draw->AddText({lo.x, hi.y + px(2)}, on ? kText : kDim, name.c_str());
-    }
-    const auto rows = static_cast<float>((shown_.photographs.size() + 1) / 2);
-    ImGui::SetCursorPos({start.x, start.y + rows * (tall + line + px(12))});
+    auto [wanted, open] = strip({shown_.photographs.begin(), shown_.photographs.end()}, shot_);
+    if (wanted >= 0 && shown_.photographs[wanted].set.empty()) open = std::exchange(wanted, -1);
     if (wanted >= 0) go_to(wanted);
     if (shot_ >= 0 && shot_ < static_cast<int>(shown_.photographs.size())) {
         const auto& s = shown_.photographs[shot_];
@@ -298,6 +274,34 @@ void App::screenshots_column() {
     }
     if (open >= 0) open_shot(shown_.photographs[open]);
     ImGui::Dummy({1, px(8)});
+}
+
+App::Picked App::strip(const std::vector<Shot>& shots, int chosen) {
+    auto* draw = GetWindowDrawList();
+    const float gap = px(8), wide_ = std::floor((ImGui::GetContentRegionAvail().x - gap) / 2), tall = std::floor(wide_ * 9 / 16), line = ImGui::GetTextLineHeight();
+    const auto start = ImGui::GetCursorPos();
+    Picked out;
+    for (std::size_t i = 0; i < shots.size(); ++i) {
+        const auto& s = shots[i];
+        ImGui::SetCursorPos({start.x + (i % 2) * (wide_ + gap), start.y + static_cast<float>(i / 2) * (tall + line + px(12))});
+        const auto lo = ImGui::GetCursorScreenPos();
+        const ImVec2 hi{lo.x + wide_, lo.y + tall};
+        ImGui::PushID(s.path.c_str());
+        if (ImGui::InvisibleButton("photograph", {wide_, tall + line + px(4)})) out.wanted = static_cast<int>(i);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) out.open = static_cast<int>(i);
+        ImGui::PopID();
+        const auto* t = thumbnail(s, 512);
+        if (t->texture.picture) picture(draw, t->texture, lo, hi, {0, 0}, {1, 1}, {1, 1, 1, 1});
+        else draw->AddRectFilled(lo, hi, kRaised);
+        const bool on = static_cast<int>(i) == chosen;
+        draw->AddRect({lo.x - 1, lo.y - 1}, {hi.x + 1, hi.y + 1}, on || ImGui::IsItemHovered() ? kAccent : kLine, 0, on ? px(2) : 1.f);
+        std::string name = s.name;
+        while (name.size() > 1 && ImGui::CalcTextSize(name.c_str()).x > wide_) name.pop_back();
+        draw->AddText({lo.x, hi.y + px(2)}, on ? kText : kDim, name.c_str());
+    }
+    const auto rows = static_cast<float>((shots.size() + 1) / 2);
+    ImGui::SetCursorPos({start.x, start.y + rows * (tall + line + px(12))});
+    return out;
 }
 
 }  // namespace catalog

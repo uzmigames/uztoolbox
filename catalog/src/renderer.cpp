@@ -11,6 +11,7 @@
 #include "shaders/PSMomentsV.h"
 #include "shaders/PSPicture.h"
 #include "shaders/PSPictureUi.h"
+#include "shaders/PSDepth.h"
 #include "shaders/PSRcas.h"
 #include "shaders/VSDepth.h"
 #include "shaders/VSFloor.h"
@@ -106,7 +107,7 @@ Renderer::Renderer() {
     SHADER(Vertex, vs_floor_, VSFloor); SHADER(Vertex, vs_line_, VSLine); SHADER(Vertex, vs_uv_, VSUv); SHADER(Vertex, vs_picture_, VSPicture);
     SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
     SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
-    SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi);
+    SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi); SHADER(Pixel, ps_depth_, PSDepth);
     SHADER(Pixel, ps_easu_, PSEasu); SHADER(Pixel, ps_rcas_, PSRcas);
 #undef SHADER
     const D3D11_INPUT_ELEMENT_DESC mesh[] = {
@@ -721,6 +722,27 @@ Picture Renderer::read_back(ID3D11Texture2D* texture) {
     for (UINT y = 0; y < d.Height; ++y) std::memcpy(out.rgba.data() + std::size_t{y} * d.Width * 4, static_cast<const std::uint8_t*>(at.pData) + std::size_t{y} * at.RowPitch, d.Width * 4);
     context_->Unmap(copy.Get(), 0);
     return out;
+}
+
+std::optional<float> Renderer::distance_at(float x, float y) {
+    if (!day_ || !day_->depth_srv || day_->rounds == 0 || x < 0 || y < 0 || x >= 1 || y >= 1) return {};
+    const Target one = target(1, 1, DXGI_FORMAT_R32_FLOAT);
+    ObjectData o;
+    o.line = {std::floor(x * day_->view_width), std::floor(y * day_->view_height), 0, 0};
+    put(context_.Get(), object_.Get(), &o, 1);
+    context_->PSSetConstantBuffers(1, 1, object_.GetAddressOf());
+    fill(ps_depth_.Get(), one, day_->depth_srv.Get(), 1, 1);
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R32_FLOAT, 1, 1, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ);
+    Com<ID3D11Texture2D> copy;
+    check(device_->CreateTexture2D(&d, nullptr, &copy), "read back");
+    context_->CopyResource(copy.Get(), one.texture.Get());
+    D3D11_MAPPED_SUBRESOURCE at{};
+    check(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at), "read back");
+    const float depth = *static_cast<const float*>(at.pData), near_ = day_->planes.x, far_ = day_->planes.y;
+    context_->Unmap(copy.Get(), 0);
+    if (depth >= 1) return {};
+    return near_ * far_ / (far_ - depth * (far_ - near_));
 }
 
 std::uint64_t Renderer::video_memory() const {

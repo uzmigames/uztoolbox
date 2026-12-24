@@ -20,7 +20,7 @@ set(SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 file(MAKE_DIRECTORY "${SHADER_DIR}")
 set(SHADER_HEADERS)
 foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
-        PSLit PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi)
+        PSLit PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
@@ -37,7 +37,7 @@ foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
         DEPENDS src/stage.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
-foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSDayAir PSAverage PSGlare PSGlareWide PSDevelop)
+foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
@@ -45,8 +45,8 @@ foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky
         DEPENDS src/render.hlsl src/shaders.hlsl src/tiling.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
-foreach(entry VSDay PSDay PSDayCut PSDayAir PSDevelop)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h" APPEND DEPENDS src/leaf.hlsli src/air.hlsli)
+foreach(entry VSDay PSDay PSDayCut)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h" APPEND DEPENDS src/leaf.hlsli)
 endforeach()
 foreach(entry VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSBehind PSNear PSShow)
     string(SUBSTRING ${entry} 0 1 stage)
@@ -54,6 +54,14 @@ foreach(entry VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSB
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/arena.hlsl"
         DEPENDS src/arena.hlsl src/skin.hlsli VERBATIM)
+    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
+endforeach()
+foreach(entry VSPlant VSEarth VSBehind HSEarth DSEarth PSCut PSCutOne PSLeaf PSHard PSEarth PSClouds PSPanorama PSSides PSBeams PSCount PSGather PSBloom PSBloomWide PSFilm CSMatter CSShine CSFollow)
+    string(SUBSTRING ${entry} 0 1 stage)
+    string(TOLOWER ${stage} stage)
+    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
+        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/photo.hlsl"
+        DEPENDS src/photo.hlsl src/shaders.hlsl src/tiling.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
 foreach(entry PSEasu PSRcas)
@@ -78,14 +86,14 @@ target_include_directories(catalog_lua SYSTEM PUBLIC third_party/lua)
 target_compile_options(catalog_lua PRIVATE /W0 /TP)
 
 set(MESHOPT ../third_party/meshoptimizer)
-add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
     src/arena.cpp src/blockout.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
 target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32 xaudio2 PRIVATE catalog_lua)
 
-add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/background.cpp src/moves_room.cpp)
+add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/background.cpp src/moves_room.cpp)
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32 shell32 xinput)
 
 add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)

@@ -10,10 +10,13 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -137,10 +140,7 @@ std::optional<float> told(const nlohmann::json& all, const char* name) {   // a 
     return all[name].get<float>();
 }
 
-std::optional<Photo> photo_of(const nlohmann::json& all) {
-    if (!all.is_object() || !all.contains("photo") || !all["photo"].is_object()) return {};
-    const auto& j = all["photo"];
-    Photo p;
+Photo light_of(const nlohmann::json& j, Photo p) {   // the numbers of a photo laid over others
     const auto row = [&](const char* name, std::initializer_list<float*> to) {   // numbers in a row
         if (!j.contains(name)) return;
         const auto& from = j[name];
@@ -150,10 +150,32 @@ std::optional<Photo> photo_of(const nlohmann::json& all) {
     };
     row("from", {&p.from[0], &p.from[1], &p.from[2], &p.from[3], &p.from[4], &p.from[5]});
     row("sun", {&p.sun_height, &p.sun_turn});
-    row("mist", {&p.mist, &p.mist_height});
-    for (const auto& [name, to] : {std::pair{"haze", &p.haze}, {"cover", &p.cover}, {"exposure", &p.exposure}, {"lens", &p.lens}, {"corners", &p.corners}}) *to = told(j, name).value_or(*to);
-    if (p.from[5] <= 0 || p.mist_height <= 0 || p.exposure <= 0) fail("asset.extras.photo: a distance, a height or an exposure is not above zero");
+    for (const auto& [name, to] : {std::pair{"sunlight", &p.sunlight}, {"warm", &p.warm}, {"fill", &p.fill}, {"sky", &p.sky}, {"shown", &p.shown}, {"clouds", &p.clouds}, {"drift", &p.drift}, {"air", &p.air}, {"dust", &p.dust},
+                                   {"exposure", &p.exposure}, {"lens", &p.lens}, {"corners", &p.corners}}) *to = told(j, name).value_or(*to);
+    if (p.from[5] <= 0 || p.exposure <= 0) fail("asset.extras.photo: a distance or an exposure is not above zero");
     return p;
+}
+
+void read_photo(const cgltf_data& data, const nlohmann::json& all, Model& model) {
+    if (!all.is_object() || !all.contains("photo") || !all["photo"].is_object()) return;
+    const auto& j = all["photo"];
+    const auto& p = model.photo.emplace(light_of(j, {}));
+    model.room = std::max(1.f, told(j, "room").value_or(model.room));
+    model.pictures = j.value("pictures", "");
+    if (j.contains("film")) {   // {"view": a block of the file, "side", "low", "span"}
+        const auto& f = j["film"];
+        const auto number = [&](const char* name) { return told(f, name).value_or(-1); };
+        const auto side = static_cast<int>(number("side"));
+        const auto view = number("view");
+        if (side < 2 || side > 128 || number("span") <= 0 || view < 0 || view >= static_cast<float>(data.buffer_views_count)) fail("asset.extras.photo: the film is not complete");
+        const auto& block = data.buffer_views[static_cast<cgltf_size>(view)];
+        const auto cells = std::size_t(side) * side * side * 4;
+        if (block.size != cells * 2) fail("asset.extras.photo: the film has another size");
+        model.film = {side, number("low"), number("span"), std::vector<std::uint16_t>(cells)};
+        std::memcpy(model.film.cells.data(), static_cast<const char*>(block.buffer->data) + block.offset, block.size);
+    }
+    if (j.contains("views")) model.views = views_of(j["views"].dump(), p);
+    if (model.views.empty()) model.views.push_back({"The scene", "", "sun", p});
 }
 
 void read_materials(const cgltf_data& data, Model& model) {
@@ -181,11 +203,20 @@ void read_materials(const cgltf_data& data, Model& model) {
         out.hair = told(extras, "hair").value_or(0) > 0;
         out.eye = std::max(0.f, told(extras, "eye").value_or(0));
         out.leaf = std::clamp(told(extras, "leaf").value_or(0), 0.f, 1.f);
+        out.earth = told(extras, "earth").value_or(-1);
         out.orm = map(pbr.metallic_roughness_texture, Texel::Data);
         out.ao = map(m.occlusion_texture, Texel::Data);
         out.normal = map(m.normal_texture, Texel::Normal);
         out.base = map(pbr.base_color_texture, Texel::Color);
         out.glow = map(m.emissive_texture, Texel::Color);
+        if (extras.is_object() && extras.contains("through")) {
+            const auto& t = extras["through"];
+            if (!t.is_array() || t.size() != 2 || !t[0].is_number_unsigned() || !t[1].is_number() || t[0].get<std::size_t>() >= data.textures_count) fail("extras.through of a material is not a texture and a number");
+            cgltf_texture_view view{};
+            view.texture = &data.textures[t[0].get<std::size_t>()];
+            out.through = map(view, Texel::Color);
+            out.through_by = t[1].get<float>();
+        }
         if (const auto stone = extras.is_object() ? extras.value("tiling", nlohmann::json()) : nlohmann::json(); stone.is_object()) {
             const auto number = [&](const char* name) { return told(stone, name).value_or(-1); };
             const auto picture = [&](const char* name, Texel texel) {
@@ -500,6 +531,67 @@ int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int
     return found;
 }
 
+// Earth whose stones stand up keeps its height along the edge of its mesh, where the next piece of ground begins: such a corner has a 1 in its last joint, whose weight is nothing.
+static void mark_edges(Model& model) {
+    for (const auto& d : model.draws) {
+        if (model.materials[d.material].earth <= 0 || d.skin >= 0) continue;
+        using Spot = std::array<float, 3>;
+        const auto spot = [&](std::uint32_t i) { const auto& p = model.vertices[d.base_vertex + model.indices[d.first_index + i]].position; return Spot{p.x, p.y, p.z}; };
+        std::map<std::pair<Spot, Spot>, int> sides;
+        const auto side = [&](std::uint32_t i, std::uint32_t k) { const Spot a = spot(i + k), b = spot(i + (k + 1) % 3); return a < b ? std::pair{a, b} : std::pair{b, a}; };
+        for (std::uint32_t i = 0; i < d.index_count; i += 3) for (std::uint32_t k = 0; k < 3; ++k) ++sides[side(i, k)];
+        std::set<Spot> edge;
+        for (const auto& [at, times] : sides) if (times == 1) edge.insert({at.first, at.second});
+        for (std::uint32_t i = 0; i < d.index_count; ++i) if (edge.contains(spot(i))) model.vertices[d.base_vertex + model.indices[d.first_index + i]].joints[3] = 1;
+    }
+}
+
+std::vector<Seen> views_of(const std::string& list, const Photo& scene) {
+    const auto rows = nlohmann::json::parse(list, nullptr, false);
+    if (!rows.is_array()) fail("the views of a scene are not a list");
+    std::vector<Seen> out;
+    for (const auto& v : rows) {
+        const auto text = [&](const char* name, const char* otherwise) { return v.contains(name) && v[name].is_string() ? v[name].template get<std::string>() : std::string(otherwise); };
+        if (!v.is_object() || text("name", "").empty() || !v.contains("from")) fail("a view without a name or a place");
+        Seen s{text("name", ""), text("picture", ""), text("weather", "sun"), light_of(v, scene)};
+        s.mm = told(v, "mm").value_or(s.mm);
+        s.stop = told(v, "stop").value_or(s.stop);
+        if (s.mm < 8 || s.mm > 400 || s.stop < 1 || s.stop > 64) fail("the view \"" + s.name + "\" has a lens that does not exist");
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+std::vector<XMFLOAT3> walked_on(const Model& scene) {
+    std::vector<XMFLOAT4X4> world;
+    pose_nodes(scene, -1, 0, world);
+    std::vector<XMFLOAT3> out;
+    for (const auto& d : scene.draws) {
+        const auto& b = scene.objects[d.object].box;
+        const float across = std::max(b.hi.x - b.lo.x, b.hi.z - b.lo.z);
+        if (d.skin >= 0 || d.instances > 1 || across < 6 || b.hi.y - b.lo.y > across * .35f) continue;   // a plant, a wall, a house
+        const XMMATRIX node = XMLoadFloat4x4(&world[d.node]), to = d.placed ? XMLoadFloat4x4(&scene.places[d.first_place]) * node : node;
+        for (std::uint32_t k = 0; k < d.index_count; ++k)
+            XMStoreFloat3(&out.emplace_back(), XMVector3Transform(XMLoadFloat3(&scene.vertices[d.base_vertex + scene.indices[d.first_index + k]].position), to));
+    }
+    return out;
+}
+
+std::optional<float> height_at(const std::vector<XMFLOAT3>& corners, float x, float z) {
+    std::optional<float> found;
+    for (std::size_t i = 0; i + 2 < corners.size(); i += 3) {
+        const auto &a = corners[i], &b = corners[i + 1], &c = corners[i + 2];
+        if ((a.x < x && b.x < x && c.x < x) || (a.x > x && b.x > x && c.x > x) || (a.z < z && b.z < z && c.z < z) || (a.z > z && b.z > z && c.z > z)) continue;
+        const float area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+        if (std::abs(area) < 1e-9f) continue;
+        const float u = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / area, v = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / area;
+        if (u < -1e-4f || v < -1e-4f || u + v > 1.0001f) continue;
+        const float y = a.y + u * (b.y - a.y) + v * (c.y - a.y);
+        if (!found || y > *found) found = y;
+    }
+    return found;
+}
+
 Mesh fit_level(Model&& level, const Model& model) {
     const auto bone = [&](int node) {
         const auto& name = level.nodes[node].name;
@@ -533,11 +625,11 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     Model model;
     model.ground = told(extras_of(data->asset.extras), "ground");
     model.meadow = told(extras_of(data->asset.extras), "meadow").value_or(0) > 0;
-    model.photo = photo_of(extras_of(data->asset.extras));
+    read_photo(*data, extras_of(data->asset.extras), model);
     read_materials(*data, model);
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)
-        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.tiling.colour, m.tiling.normal, m.tiling.orm})
+        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.through, m.tiling.colour, m.tiling.normal, m.tiling.orm})
             if (at >= 0 && with_pictures) used[at] = 1;
     std::vector<std::future<Picture>> pictures(data->images_count);   // decoding is most of the time: one thread each
     for (cgltf_size i = 0; i < data->images_count; ++i) {
@@ -592,6 +684,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
         }
     }
     if (model.draws.empty()) fail("no mesh in the file");
+    mark_edges(model);
     if (stopped()) return {};
     read_clips(*data, place, model);
     model.box = pose_box(model, -1, 0);

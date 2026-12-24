@@ -34,7 +34,7 @@ float Lens::distance() const { return XMVectorGetX(XMVector3Length(XMLoadFloat3(
 void Lens::hold() {
     const float round = std::hypot(at.x, at.y);
     if (round > room) { at.x *= room / round; at.y *= room / round; }
-    at.z = std::clamp(at.z, kGround, room);
+    at.z = std::clamp(at.z, low, std::max(low, room));
 }
 
 void Lens::turn(float yaw, float pitch) {
@@ -51,7 +51,7 @@ void Lens::move(float right, float up) {
     const XMVECTOR by = side * (right * tall) + XMVector3Cross(side, ahead) * (up * tall);
     XMFLOAT3 new_target;
     XMStoreFloat3(&new_target, to + by);
-    if (std::hypot(new_target.x, new_target.y) > room || new_target.z < -.2f || new_target.z > room) return;
+    if (std::hypot(new_target.x, new_target.y) > room || new_target.z < low - .25f || new_target.z > room) return;
     target = new_target;
     XMStoreFloat3(&at, eye + by);
     hold();
@@ -62,6 +62,20 @@ void Lens::closer(float factor) {
     at = {target.x + (at.x - target.x) * k, target.y + (at.y - target.y) * k, target.z + (at.z - target.z) * k};
     focus = std::max(.1f, focus + now - was);   // what was sharp stays sharp
     hold();
+}
+
+void Lens::look(float yaw, float pitch) {
+    const float x = target.x - at.x, y = target.y - at.y, z = target.z - at.z, reach = distance();
+    const float a = std::atan2(y, x) + yaw, e = std::clamp(std::asin(std::clamp(z / reach, -1.f, 1.f)) + pitch, -1.5f, 1.5f);
+    target = {at.x + reach * std::cos(a) * std::cos(e), at.y + reach * std::sin(a) * std::cos(e), at.z + reach * std::sin(e)};
+}
+
+void Lens::walk(float ahead, float side, float up) {
+    const float a = std::atan2(target.y - at.y, target.x - at.x), x = std::cos(a) * ahead + std::sin(a) * side, y = std::sin(a) * ahead - std::cos(a) * side;
+    if (std::hypot(at.x + x, at.y + y) <= std::max(room, std::hypot(at.x, at.y))) { at.x += x; at.y += y; target.x += x; target.y += y; }
+    up = std::clamp(at.z + up, low, std::max(low, room)) - at.z;
+    at.z += up;
+    target.z += up;
 }
 
 bool Lens::operator==(const Lens& o) const { return !std::memcmp(this, &o, sizeof o); }
@@ -84,6 +98,7 @@ Lens between(const Lens& a, const Lens& b, float t) {
     out.focus = mix(a.focus, b.focus);
     out.light = mix(a.light, b.light);
     out.room = b.room;
+    out.low = b.low;
     return t >= 1 ? b : out;
 }
 

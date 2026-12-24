@@ -16,10 +16,13 @@ struct Lens {   // metres, Z up
     float mm = 50, stop = 8, focus = 3;   // of a frame 36 mm wide; focus: metres from the camera
     float light = 0;                      // stops over the light of the picture
     float room = 7.5f;                    // how far from the middle of the set it may go
+    float low = .05f;                     // the eye stays above this
     float distance() const;
     void turn(float yaw, float pitch);    // round the target, in radians; never upside down, never below the ground
     void move(float right, float up);     // both ends, by parts of the height of the frame
     void closer(float factor);              // the distance to the target times this
+    void look(float yaw, float pitch);    // the eye stays where it is and looks elsewhere, in radians
+    void walk(float ahead, float side, float up);   // metres along the ground, both ends
     void hold();                          // back inside the room
     bool operator==(const Lens& o) const;
 };

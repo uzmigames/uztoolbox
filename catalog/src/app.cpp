@@ -221,6 +221,7 @@ void App::remember(const std::filesystem::path& file) {
 void App::follow(const Entry& entry, const Listed& model) {
     const bool same = entry_id_ == entry.id && piece_ == model.piece, painted = shown_.painted && !being_painted(shown_), on_current = step_ == current_step(shown_);
     const std::string looking_at = same && step_ >= 0 ? shown_.steps[step_].id : "";
+    const bool brother = entry_id_ == entry.id;
     entry_id_ = entry.id;
     finished_ = finished(entry);
     piece_ = model.piece;
@@ -229,13 +230,24 @@ void App::follow(const Entry& entry, const Listed& model) {
     shown_ = model;
     if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
     const bool finished_paint = model.painted && !being_painted(model);
-    if (!same) tab_ = finished_paint || model.steps.empty() ? Tab::Model : Tab::Process;
+    if (!same) {
+        if (!(tab_ == Tab::Render && brother)) tab_ = usual_tab(model);   // from one scene of a map to the next: begin_photo() sees whether it is lit like a photograph too
+    }
     else if (finished_paint && !painted) tab_ = Tab::Model;   // once it is painted, the model says more than its steps
     int step = current_step(shown_);
     if (same && !on_current)   // an older step the owner went back to stays
         for (int i = 0; i < static_cast<int>(shown_.steps.size()); ++i) if (shown_.steps[i].id == looking_at) step = i;
     if (!same || step < 0 || shown_.steps[step].id != looking_at) show_step(step);
     step_ = step;
+}
+
+void App::show_tab(Tab tab) {
+    tab_ = tab;
+    if (photographed()) {
+        scene_tab_ = tab;
+        if (tab == Tab::Render && alone_ >= 0) show_object(-1);   // it is the whole scene that was photographed
+    }
+    wake();
 }
 
 void App::show_step(int step) {
@@ -312,6 +324,9 @@ void App::clear_card() {
     whole_ = {};
     own_.clear();
     own_piece_ = alone_ = -1;
+    views_.clear();
+    ground_.clear();
+    if (tab_ == Tab::Render) tab_ = usual_tab(shown_);
     opening_ = false;
     model_changed_ = true;
 }
@@ -363,11 +378,11 @@ void App::apply(Model&& model, bool painted, bool keep) {
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
     }
-    if (!keep && !m.photo && sun_before_) view_.sun = *std::exchange(sun_before_, {});
     if (in_scene()) {   // its layout is only that of the preview
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
         if (!keep) look_at(-1);
     }
+    begin_photo(keep);
     bring();
     wake();
 }
@@ -412,27 +427,6 @@ void App::look_at(int object) {
         c.fit(*renderer_.model(), -1, 0, object);
         if (object < 0) c.zoom = .93f;   // room for the names
     }
-    if (object < 0 && !back) as_photographed();
-}
-
-bool App::as_photographed() {
-    const auto* m = renderer_.model();
-    if (!m || !m->photo || view_.only >= 0 || view_.mode != Mode::Render) {
-        if (sun_before_) view_.sun = *std::exchange(sun_before_, {});
-        return false;
-    }
-    const auto& p = *m->photo;
-    auto& c = view_.camera;
-    c.target = {p.from[0], p.from[1], p.from[2]};
-    c.yaw = p.from[3] * DirectX::XM_PI / 180;
-    c.pitch = p.from[4] * DirectX::XM_PI / 180;
-    c.zoom = 1;
-    c.half_width = 1e-3f;
-    c.half_height = p.from[5] * .3152988f / 1.2f;   // Camera::away() of it is this distance again
-    if (!sun_before_) sun_before_ = view_.sun;
-    view_.sun_from = 0;
-    view_.sun = std::remainder(p.sun_turn, 360.f);
-    return true;
 }
 
 // ---- one piece of a map alone, from a file of its own (owner 2026-12-24: "melhora o preview pq eu sei que o high ta muito melhor q isso" - improve the preview, because I know that the high is
@@ -460,15 +454,14 @@ void App::show_look(const std::string& name) {
 }
 
 void App::show_mode(Mode mode) {
-    const bool other = (view_.mode == Mode::Render) != (mode == Mode::Render), photo = renderer_.model() && renderer_.model()->photo && view_.only < 0;
+    if (mode == Mode::Render && photographed()) return show_tab(Tab::Render);   // it has its own place for that
     view_.mode = mode;
-    if (other && photo && in_scene()) look_at(-1);   // each of the two has a place of its own to look from
     bring();   // of a piece alone Mode::Render shows the painted look
     wake();
 }
 
 bool App::can_render() const {
-    if (!renderer_.model()) return false;
+    if (!renderer_.model() || photographed()) return false;   // the tab Render does it
     if (alone_ >= 0 && in_scene())
         if (const auto of = object_counts(alone_); !of.looks.empty()) return std::any_of(of.looks.begin(), of.looks.end(), [](const Look& l) { return l.name == kPainted; });
     return renderer_.maps() != 0;
@@ -722,6 +715,7 @@ DWORD App::next_deadline() const {
 }
 
 void App::poll() {
+    fit_screen();
     if (loads_->run_finished() | pictures_->run_finished()) wake();
     const auto now = GetTickCount64();
     if (now >= look_at_) look_for_work();
@@ -755,6 +749,7 @@ void App::run_helpers() {
         } else {
             if (*code) failed_.insert(tile_glb_);
             tiles_.erase(tile_path_);
+            shots_.erase(tile_path_);
         }
         wake();
     }
@@ -774,6 +769,17 @@ void App::run_helpers() {
             listing_ = lister_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --index", root_, cache_ / "catalog.log");
             if (!listing_) status_ = "Python was not found: the list is the one of the last run.";
         } else {   // a model without a picture gets one drawn by this same program, out of sight; also while files are written for hours and a new list is always due
+            for (int i = 0; in_render() && !lister_.running() && i < static_cast<int>(views_.size()); ++i) {   // so does a view that was never photographed; again after a change of the scene or of this program
+                if (!views_[i].picture.empty()) continue;
+                const auto file = root_ / wide(shot_of(i).path);
+                if (failed_.contains(file.string()) || stamp(file) > std::max(stamp(own_path()), stamp(root_ / wide(shown_.glb)))) continue;
+                std::error_code none;
+                std::filesystem::create_directories(file.parent_path(), none);
+                tile_glb_ = tile_path_ = file.string();
+                listing_ = false;
+                if (!lister_.start(L"\"" + own_path() + L"\" --root \"" + root_.wstring() + L"\" --model \"" + wide(open_id()).wstring() + L"\" --tab render --shot \"" + wide(views_[i].name).wstring() +
+                                   L"\" --screenshot \"" + file.wstring() + L"\" --size 512x288", root_, cache_ / "tile.log")) failed_.insert(tile_glb_);
+            }
             for (const auto& e : library_.entries)
                 for (const auto& m : e.models) {
                     if (lister_.running() || m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
@@ -1134,6 +1140,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
         } else if (!app.animating() && !app.turning()) {
             unseen = IsIconic(shell.window);
         }
+        if (hidden && born && !phase && app.in_render()) { app.lens().turn(.01f, 0); app.wake(); }   // what moves there is the camera
         const bool draw = !unseen && (app.wants_frame() || app.animating());
         if (unseen) app.sounds().hush();   // nothing is heard of what nobody sees
         DWORD wait = app.next_deadline();

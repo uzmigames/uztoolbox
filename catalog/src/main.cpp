@@ -6,8 +6,8 @@
 //             [--light sun|evening|overcast] [--sun DEGREES round the model]    of the mode render
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
 //             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
-//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME [--look High|Low|Painted|Render]]
-//             [--shot NAME: the camera of a photograph; without --ui only its set] [--edit PIECE: its controls, with that piece chosen]
+//             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots|render] [--step ID] [--object NAME [--look High|Low|Painted|Render]]
+//             [--shot NAME: the camera of a photograph; without --ui only its set, or its scene] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
 //   UzCatalog --screenshot out.png --moves CLIP [--time S] [--root-motion] [--skeleton] [--eye yaw,pitch,metres] [--size]    the animations of the players: the program with that clip
 //   UzCatalog --screenshot out.png --moves game [--keys "w 1.5, w+d 1 90, - 1"] [--set stay=.1,looks=1] [--film N] [--size of one picture]   the game plays these keys (seconds; degrees a second of
@@ -85,7 +85,7 @@ template <class T> T choose(const std::string& value, const std::vector<std::pai
     throw std::runtime_error("unknown value " + value);
 }
 
-Tab tab_of(const Arguments& a) { return choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}}); }
+Tab tab_of(const Arguments& a) { return choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}, {"render", Tab::Render}}); }
 
 void settle(App& app) {   // windowless: until every load is on the card
     while (!app.settled()) { Sleep(1); app.poll(); }
@@ -152,7 +152,13 @@ int screenshot(App& app, const Arguments& a) {
     app.open(a.get("model"));
     settle(app);
     if (a.has("tab")) app.show_tab(tab_of(a));
-    if (a.has("shot")) {
+    if (a.has("shot") && app.photographed()) {   // a scene that is lit like a photograph
+        const int view = app.find_view(a.get("shot"));
+        if (view < 0) throw std::runtime_error("no photograph called " + a.get("shot"));
+        app.show_tab(Tab::Render);
+        app.look_from(view);
+        app.arrive();
+    } else if (a.has("shot")) {
         const int shot = app.find_photograph(a.get("shot"));
         if (shot < 0) throw std::runtime_error("no photograph called " + a.get("shot"));
         app.show_tab(Tab::Screenshots);
@@ -203,11 +209,13 @@ int screenshot(App& app, const Arguments& a) {
     settle(app);   // of a piece alone it shows another look
     if (view.mode == Mode::Render && !app.can_render()) throw std::runtime_error("this model is not painted yet");
     view.weather = choose<Weather>(a.get("light", "sun"), {{"sun", Weather::Sun}, {"evening", Weather::Evening}, {"overcast", Weather::Overcast}});
-    if (a.has("sun")) view.sun = std::stof(a.get("sun"));
+    if (a.has("light")) app.weather() = view.weather;
+    if (a.has("sun")) view.sun = app.light().sun_turn = std::stof(a.get("sun"));
     const auto from_where = [&] {   // --eye yaw,pitch,zoom[,x,y,z]: degrees; the last three move the point that is looked at, in metres
         if (a.has("from")) {   // --from x,y,z,yaw,pitch,metres: the point that is looked at, the way the eye lies from it in degrees, and how far; for photographs out of doors
             float x, y, z, yaw, pitch, away;
             if (std::sscanf(a.get("from").c_str(), "%f,%f,%f,%f,%f,%f", &x, &y, &z, &yaw, &pitch, &away) != 6 || away <= 0) throw std::runtime_error("--from takes x,y,z,yaw,pitch,metres");
+            if (app.in_render()) return app.stand_at({x, y, z, yaw, pitch, away});
             auto& c = view.camera;
             c.target = {x, y, z};
             c.yaw = yaw * 3.14159265f / 180;
@@ -248,14 +256,14 @@ int screenshot(App& app, const Arguments& a) {
     auto& r = app.renderer();
     const auto file = wide(a.get("screenshot"));
     if (!a.has("ui")) {
-        View shot = view;
+        View shot = app.in_render() ? app.scene_view(static_cast<float>(width) / height) : view;
         shot.maps = MapAll & ~app.maps_off();
         const float scale = choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}});
         const auto start = ticks();
         int pictures = 0;
         do { r.draw(shot, width, height, scale); ++pictures; } while (r.unfinished());   // out of doors it takes some to be done
         const auto done = r.read_back(r.drawn());
-        if (view.mode == Mode::Render) std::printf("%d pictures in %.1f ms\n", pictures, milliseconds(start));
+        if (shot.mode == Mode::Render) std::printf("%d pictures in %.1f ms\n", pictures, milliseconds(start));
         write_png(file, done);
         return 0;
     }

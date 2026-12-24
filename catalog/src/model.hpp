@@ -35,12 +35,28 @@ struct Tiling {   // extras.tiling of a material: stone that repeats, laid over 
     float normal_strength = 0, fine_strength = 0;
 };
 
-struct Photo {   // asset.extras.photo: a scene that is lit and seen like a photograph in the mode Render (air.hlsli); every other model is drawn as ever
+struct Photo {   // asset.extras.photo: a scene that is lit and seen like a photograph in the mode Render (photo.hlsl); every other model is drawn as ever. The numbers of the light are those of Cycles
     std::array<float, 6> from{0, 1, 0, 0, 5, 10};   // the point that is looked at, metres; the way the eye lies from it, degrees; how far
     float sun_height = 20, sun_turn = -110;         // of the weather "sun", degrees; the turn is counted as the eye's
-    float haze = 2.5f, cover = .4f, exposure = 1;   // dust and damp high up in the air; clouds; of the picture
-    float mist = .005f, mist_height = 4;            // what a metre of the air at the ground takes of the light; metres to where a third of it is left
-    float lens = .02f, corners = .35f;              // half the width of the lens, metres: what the eye does not rest on is soft; how dark the corners are
+    float sunlight = 2.3f, warm = 1.5f;             // how strong, 1: 6.5 watts a square metre; how red it gets as it sinks
+    float fill = .4f, sky = .8f, shown = .5f;       // a wide white sheet behind the visitor; how strong the sky is; how much of that the lens takes, as through a graduated filter
+    float clouds = .7f, drift = 3.1f;               // how much of the sky they take; how far the wind has carried them
+    float air = .0008f, dust = .3f;                 // what a metre of the damp air throws another way; what hangs high up in it
+    float exposure = 1, lens = .005f, corners = .42f;   // of the picture; half the width of the lens, metres: what the eye does not rest on is soft; how dark the corners are
+    bool operator==(const Photo&) const = default;
+};
+
+struct Film {   // asset.extras.photo.film: what light becomes in the picture, a cube of colours (four numbers of 16 bits each, red first) over the logarithm of the light
+    int side = 0;    // 0: there is none, and the curve of photo.hlsl is taken
+    float low = -10, span = 16;   // stops
+    std::vector<std::uint16_t> cells;
+};
+
+struct Seen {   // a row of asset.extras.photo.views: from where the scene was photographed, or is worth looking at
+    std::string name, picture;   // its photograph, a file in Model::pictures; empty: there is none
+    std::string weather = "sun"; // or evening, overcast
+    Photo photo;                 // that of the scene, with the numbers of this row laid over it; the point that is looked at is in focus
+    float mm = 32.1f, stop = 8;  // of a frame 36 mm wide
 };
 
 struct Material {
@@ -53,7 +69,9 @@ struct Material {
     bool hair = false;   // {"hair": 1}: strands, whose tangents run from root to tip (hair.hlsli)
     float eye = 0;       // {"eye": metres}: an eye whose pictures are seen from the front and so wide (eye.hlsli); 0: none
     float leaf = 0;      // {"leaf": 0 to 1}: thin, so much of the light goes through (leaf.hlsli)
-    int base = -1, normal = -1, orm = -1, ao = -1, glow = -1;   // into Model::images
+    float earth = -1;    // {"earth": metres}: ground whose stones stand so high; its height lies in the red of the ORM (photo.hlsl). below 0: none
+    float through_by = 1;   // {"through": [texture, times]}: so many times the colour in Material::through
+    int base = -1, normal = -1, orm = -1, ao = -1, glow = -1, through = -1;   // into Model::images; through: the colour of the light that has gone through a leaf (photo.hlsl)
     Tiling tiling;
 };
 
@@ -111,6 +129,10 @@ struct Model : Mesh {
     float stands_on(const Box& what) const { return ground && *ground > what.lo.y && *ground < what.hi.y ? *ground : what.lo.y; }   // the ground under a thing of it
     bool meadow = false;           // asset.extras.meadow of a loose file: grass grows on the ground of the mode Render; a model of the list has it from its biome
     std::optional<Photo> photo;
+    Film film;                     // of the photo
+    std::vector<Seen> views;       // of the photo: at least one
+    std::string pictures;          // the folder of its photographs, seen from the project
+    float room = 40;               // metres from the middle of the scene to where a visitor may go
     int bones() const;          // joints of every skin
     int start_clip() const;     // the first idle, else the first clip; -1 without clips
 };
@@ -132,6 +154,11 @@ Stands stands_of(const Model& scene);
 void stand_in(Model& model, const Stands& scene, int object);
 // The object a ray meets first at rest, or -1. only >= 0: no other object counts.
 int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1);
+// The rows of a list of views, a JSON text: what a row does not say is as in `scene`. Throws like load_glb.
+std::vector<Seen> views_of(const std::string& list, const Photo& scene);
+// What a visitor of the scene walks on: the triangles of its flat, wide objects, three corners each; and how high it lies at a place, if anything does there.
+std::vector<DirectX::XMFLOAT3> walked_on(const Model& scene);
+std::optional<float> height_at(const std::vector<DirectX::XMFLOAT3>& corners, float x, float z);
 
 // World matrices of the nodes at a clip's time (clip -1: at rest), then the skinning palette as rows of 3x4 matrices.
 void pose_nodes(const Model& model, int clip, float time, std::vector<DirectX::XMFLOAT4X4>& world);

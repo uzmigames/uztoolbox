@@ -9,7 +9,7 @@
 namespace catalog {
 
 inline constexpr int kSamples = 4, kVertex = 40, kPart = 64;
-inline constexpr float kFrame = 36, kGround = .05f, kClosest = .25f;   // millimetres; metres
+inline constexpr float kFrame = 36, kClosest = .25f;   // millimetres; metres
 inline constexpr const char* kKinds[] = {"model", "prop", "rock basalt", "rock stone", "crust", "melt", "standin", "ember", "ash"};   // as in stage.hlsl
 
 struct FrameData {

@@ -18,7 +18,9 @@
 
 namespace catalog {
 
-enum class Tab { Model, Process, Screenshots };
+enum class Tab { Model, Process, Screenshots, Render };
+
+inline constexpr float kFlight = .9f;   // seconds the camera is on its way to where a photograph was taken
 
 inline constexpr int kFps = 60;   // of every preview, at most (owner 2026-12-23: 30 was tried the same day and refused)
 
@@ -55,7 +57,7 @@ public:
     void open_texture(const std::string& kind, int channel);
     void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
-    void show_tab(Tab tab) { tab_ = tab; wake(); }
+    void show_tab(Tab tab);
     bool in_screenshots() const { return tab_ == Tab::Screenshots && shown_.staged; }
     bool in_set() const { return in_screenshots() && stage_ && stage_->is_open(); }   // the set of a photograph is on the card
     void go_to(int photograph);                  // the camera flies to where it was taken, on its set
@@ -63,7 +65,7 @@ public:
     int find_photograph(const std::string& name) const;   // by its title or its file; -1: none
     Stage* stage() { return stage_.get(); }
     Lens& lens() { return lens_; }
-    void arrive() { if (flying_ < 1) { flying_ = 1; lens_ = to_; } }   // without the flight
+    void arrive() { if (flying_ < 1) { flying_ = 1; lens_ = to_; light_ = light_to_; } }   // without the flight
     void light_set();                            // all the light of a live set now, and not from picture to picture
     // ---- changing the set (app_edit.cpp)
     void edit_scene(bool on) { editing_ = on; if (!on && stage_) choose_piece(-1); wake(); }
@@ -74,6 +76,22 @@ public:
     nlohmann::json scene_change() const;         // what differs from the file; an empty object: nothing
     void scene_changed();                        // after a change of the pieces, creatures or lamps of the set
     void keep_scene(const nlohmann::json& more = {});   // into scene.json, and the set is laid out again
+
+    // ---- a scene that is lit like a photograph: its own tab (app_render.cpp)
+    bool photographed() const { return !views_.empty() && renderer_.model(); }
+    bool in_render() const { return tab_ == Tab::Render && photographed() && own_piece_ < 0; }
+    const std::vector<Seen>& views() const { return views_; }   // from where it can be seen: those of the scene, then those that were kept here
+    int find_view(const std::string& name) const;
+    void look_from(int view);                    // the camera flies there, and the light goes over to the one of that photograph
+    int looking_from() const { return seen_; }
+    void stand_at(const std::array<float, 6>& from);   // as Photo::from
+    Photo& light() { return light_; }
+    Weather& weather() { return weather_; }
+    View scene_view(float aspect) const;
+    void keep_picture();                         // of what is seen, in 4K, beside the photographs
+    void full_screen(bool on);
+    bool in_full() const { return full_; }
+    bool panel() const { return panel_; }        // the controls beside the picture
 
     void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
@@ -169,6 +187,23 @@ private:
     void screenshots_view(ImVec2 at, ImVec2 size);
     void screenshots_column();
     void lens_bar();
+    struct Picked { int wanted = -1, open = -1; };
+    Picked strip(const std::vector<Shot>& shots, int chosen);   // small pictures in two columns: a click wants one, a double click opens it
+    static Tab usual_tab(const Listed& model) { return (model.painted && !being_painted(model)) || model.steps.empty() ? Tab::Model : Tab::Process; }
+    void begin_photo(bool keep);
+    void hold_lens();
+    void focus_on(float x, float y);
+    void fit_screen();
+    void in_hand() { if (flying_ < 1) light_ = light_to_; flying_ = 1; walked_away_ = true; }   // the viewer moves the camera or the light of the tab Render: no flight goes on
+    void render_keys();
+    void render_view(ImVec2 at, ImVec2 size);
+    void render_bar();
+    void render_column();
+    Shot shot_of(int view) const;
+    void compare_with(const Shot& shot);
+    std::filesystem::path pictures_folder() const;
+    std::string shown_path(const std::filesystem::path& file) const;   // as the project calls it
+    void draw_model(const View& now, ImVec2 at, ImVec2 size, bool in_hand);   // the picture of the model on the card, drawn anew only when it has to be
     void open_set(const std::string& file, std::function<Lens(const Set&)> aim);
     void edit_column();
     bool edit_mouse(ImVec2 lo, int w, int h);
@@ -232,8 +267,6 @@ private:
     bool model_changed_ = true;
     int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
     bool reveal_ = false;                        // the list goes to the object that was chosen in the picture
-    bool as_photographed();                      // a scene that says so (asset.extras.photo) is seen in the mode Render from its own place and in its own sun
-    std::optional<float> sun_before_;            // where the sun stood before
     Camera scene_camera_;                        // where the whole scene was seen from, to go back to it
     int alone_ = -1;                             // the object that was chosen; view_.only follows once it can be drawn
     std::string look_;                           // picked of its looks; empty: the state it is in
@@ -250,6 +283,20 @@ private:
     std::chrono::steady_clock::time_point frame_at_{}, pace_from_{};
     int pace_frames_ = 0;
     float pace_ = 0;                             // pictures a second in the last half second; 0: not known yet
+
+    std::vector<Seen> views_;                    // of the open scene; empty: it is not lit like a photograph
+    std::vector<DirectX::XMFLOAT3> ground_;      // what one walks on in it
+    int seen_ = -1;                              // the view the camera was sent to
+    bool walked_away_ = false;                   // and it, or the light, was changed since
+    Photo light_, light_from_, light_to_;        // on the way as the lens
+    Weather weather_ = Weather::Sun;
+    Tab scene_tab_ = Tab::Render;                // the next scene like this one opens on it
+    ImVec2 focus_mark_{-1, -1};
+    bool panel_ = true, full_ = false, covers_ = false, comparing_ = false;
+    int keeping_ = 0;                            // pictures of the interface until one is kept: it is said before
+    Texture compared_;
+    std::string compared_file_;
+    WINDOWPLACEMENT framed_{};
 
     std::unique_ptr<Stage> stage_;               // only while the screenshots are looked at
     std::string set_file_;                       // what stage_ shows, or is about to

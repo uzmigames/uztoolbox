@@ -150,22 +150,30 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
     write(file, "glTF" + word(2) + word(28 + head.size() + bytes.size()) + word(head.size()) + "JSON" + head + word(bytes.size()) + std::string("BIN\0", 4) + bytes);
 }
 
-// The same file with something of ours written into the extras of the whole and of its material.
-void write_told(const fs::path& from, const fs::path& to, const json& whole, const json& material) {
+// The same file with something in it changed; `block`: more bytes at its end, a last bufferView of their own.
+void write_changed(const fs::path& from, const fs::path& to, const std::function<void(json&)>& change, const std::string& block = {}) {
     std::ifstream in(from, std::ios::binary);
     std::string all((std::istreambuf_iterator<char>(in)), {});
     std::uint32_t size = 0;
     std::memcpy(&size, &all[12], 4);
     auto doc = json::parse(all.substr(20, size));
-    doc["asset"]["extras"] = whole;
-    doc["materials"][0]["extras"] = material;
+    const auto held = all.size() - size - 28;
+    if (!block.empty()) doc["bufferViews"].push_back({{"buffer", 0}, {"byteOffset", held}, {"byteLength", block.size()}});
+    doc["buffers"][0]["byteLength"] = held + block.size();
+    change(doc);
     auto head = doc.dump();
     while (head.size() % 4) head += ' ';
     all.replace(20, size, head);
-    const std::uint32_t sizes[] = {static_cast<std::uint32_t>(all.size()), static_cast<std::uint32_t>(head.size())};
+    all += block;
+    const std::uint32_t sizes[] = {static_cast<std::uint32_t>(all.size()), static_cast<std::uint32_t>(head.size()), static_cast<std::uint32_t>(held + block.size())};
     std::memcpy(&all[8], &sizes[0], 4);
     std::memcpy(&all[12], &sizes[1], 4);
+    std::memcpy(&all[20 + head.size()], &sizes[2], 4);
     write(to, all);
+}
+// The same file with something of ours written into the extras of the whole and of its material.
+void write_told(const fs::path& from, const fs::path& to, const json& whole, const json& material) {
+    write_changed(from, to, [&](json& doc) { doc["asset"]["extras"] = whole; doc["materials"][0]["extras"] = material; });
 }
 
 struct Pixel { int r, g, b; };
@@ -1003,21 +1011,36 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
     }
 
     // a scene that is lit like a photograph, and leaves that light goes through
-    json shot{{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({12, -60})}, {"mist", json::array({.01, 3})}, {"lens", .01}};
+    json shot{{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({12, -60})}, {"air", .01}, {"lens", .01}};
     write_told(work / "scene.glb", work / "photo.glb", {{"photo", shot}}, nullptr);
     const auto photo = load_glb(work / "photo.glb").photo;
-    CHECK(photo && photo->from == (std::array{0.f, 1.f, 0.f, 30.f, 5.f, 8.f}) && about(photo->sun_height, 12) && about(photo->sun_turn, -60) && about(photo->mist, .01f) && about(photo->mist_height, 3));
-    CHECK(about(photo->lens, .01f) && photo->haze == Photo{}.haze && photo->corners == Photo{}.corners && !plain.photo);   // what is not said is as ever
-    const std::pair<const char*, json> wrong[] = {{"from", json::array({0, 1, 0, 30, 5})}, {"from", json::array({0, 1, 0, 30, 5, 0})}, {"sun", json::array({12, "low"})}, {"sun", 12}, {"mist", json::array({.01, 0})}, {"exposure", 0}};
+    CHECK(photo && photo->from == (std::array{0.f, 1.f, 0.f, 30.f, 5.f, 8.f}) && about(photo->sun_height, 12) && about(photo->sun_turn, -60) && about(photo->air, .01f));
+    CHECK(about(photo->lens, .01f) && photo->sky == Photo{}.sky && photo->corners == Photo{}.corners && !plain.photo);   // what is not said is as ever
+    const std::pair<const char*, json> wrong[] = {{"from", json::array({0, 1, 0, 30, 5})}, {"from", json::array({0, 1, 0, 30, 5, 0})}, {"sun", json::array({12, "low"})}, {"sun", 12}, {"exposure", 0}, {"views", 3},
+                                                  {"views", json::array({{{"name", "nowhere"}}})}, {"views", json::array({{{"from", json::array({0, 1, 0, 30, 5, 8})}}})},
+                                                  {"views", json::array({{{"name", "blind"}, {"from", json::array({0, 1, 0, 30, 5, 8})}, {"stop", 0}}})}};
     for (const auto& [name, value] : wrong) {
         auto torn = shot;
         torn[name] = value;
         write_told(work / "scene.glb", work / "torn.glb", {{"photo", torn}}, nullptr);
         CHECK(throws([&] { load_glb(work / "torn.glb"); }));
     }
-    write_told(work / "bare.glb", work / "taken.glb", {{"photo", json::object()}}, nullptr);
-    CHECK(apart(front(work / "taken.glb", Mode::Render, 0, Weather::Sun), front(work / "bare.glb", Mode::Render, 0, Weather::Sun)) > 0);
-    CHECK(apart(front(work / "taken.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);
+    const auto alone = load_glb(work / "photo.glb");   // its views: one at least, and each has the numbers of the scene where it says nothing else
+    CHECK(alone.views.size() == 1 && alone.views[0].photo == *alone.photo && alone.views[0].picture.empty() && plain.views.empty());
+    shot["pictures"] = "shots";
+    shot["room"] = 9;
+    shot["views"] = json::array({{{"name", "Near"}, {"from", json::array({1, 1, 0, 0, 5, 3})}, {"sun", json::array({30, 10})}, {"mm", 85}, {"stop", 2}, {"picture", "near.png"}, {"weather", "evening"}}, {{"name", "Far"}, {"from", json::array({0, 1, 0, 0, 5, 9})}}});
+    write_told(work / "scene.glb", work / "views.glb", {{"photo", shot}}, nullptr);
+    const auto many = load_glb(work / "views.glb");
+    CHECK(many.pictures == "shots" && about(many.room, 9) && many.views.size() == 2 && many.views[0].name == "Near" && many.views[0].picture == "near.png" && many.views[0].weather == "evening");
+    CHECK(about(many.views[0].mm, 85) && about(many.views[0].stop, 2) && about(many.views[0].photo.sun_height, 30) && about(many.views[0].photo.from[5], 3) && about(many.views[0].photo.air, .01f));
+    CHECK(about(many.views[1].photo.sun_height, 12) && about(many.views[1].photo.from[5], 9) && many.views[1].weather == "sun");
+
+    // the ground of a scene: what is wide and flat, and how high it lies
+    const std::vector<DirectX::XMFLOAT3> slope{{0, 0, 0}, {10, 0, 0}, {0, 5, 10}, {0, 9, 0}, {1, 9, 0}, {0, 9, 1}};
+    CHECK(about(height_at(slope, 1, 4).value_or(-1), 2) && about(height_at(slope, .2f, .2f).value_or(-1), 9) && !height_at(slope, 9, 9));   // the higher one, where two lie over each other
+    CHECK(walked_on(plain).empty());   // two blocks
+
     write_told(work / "bare.glb", work / "leaf.glb", nullptr, {{"leaf", 1}});
     write_told(work / "bare.glb", work / "thick.glb", nullptr, {{"leaf", 0}});
     CHECK(load_glb(work / "leaf.glb").materials[0].leaf == 1 && load_glb(work / "thick.glb").materials[0].leaf == 0 && load_glb(work / "bare.glb").materials[0].leaf == 0);
@@ -1047,6 +1070,84 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
         CHECK(bare[0] < 12 && laid[0] > 60);   // the squares of the stone on a sheet of one colour
         CHECK(std::abs(bare[1] - laid[1]) < 40);
     }
+}
+
+void test_photo(const fs::path& work) {   // a scene that is lit like a photograph: what its file brings with it, and its picture
+    const auto from = work / "scene.glb";
+    const auto last = [](const json& doc) { return doc["bufferViews"].size() - 1; };
+
+    // the film: a cube of colours in a block of the file
+    std::string cube;
+    for (int i = 0; i < 8; ++i) for (const std::uint16_t c : {std::uint16_t(200 * 257), std::uint16_t(40 * 257), std::uint16_t(90 * 257), std::uint16_t(65535)}) cube.append(reinterpret_cast<const char*>(&c), 2);
+    const auto film = [&](const fs::path& to, const char* name, json value) {
+        write_changed(from, to, [&](json& doc) {
+            json f{{"view", last(doc)}, {"side", 2}, {"low", -10}, {"span", 16}};
+            if (name) f[name] = value;
+            doc["asset"]["extras"] = {{"photo", {{"film", f}, {"corners", 0}}}};
+        }, cube);
+    };
+    film(work / "film.glb", nullptr, {});
+    const auto one = load_glb(work / "film.glb");
+    CHECK(one.photo && one.film.side == 2 && about(one.film.low, -10) && about(one.film.span, 16) && one.film.cells.size() == 32 && one.film.cells[0] == 200 * 257);
+    const std::pair<const char*, json> wrong[] = {{"side", 1}, {"side", 3}, {"side", 999}, {"view", 999}, {"view", -1}, {"view", "x"}, {"span", 0}};
+    for (const auto& [name, value] : wrong) {
+        film(work / "torn.glb", name, value);
+        CHECK(throws([&] { load_glb(work / "torn.glb"); }));
+    }
+    const auto taken = side_of(work / "film.glb", Mode::Render, 1);   // whatever the light is, this film knows one colour
+    for (const int x : {10, 60, 100, 140, 190}) CHECK(apart(at(taken, x, 100), {200, 40, 90}) <= 6);
+
+    // the light that has gone through a leaf has a colour of its own; ground whose stones stand up keeps its height where its mesh ends
+    write_told(from, work / "through.glb", nullptr, {{"leaf", 1}, {"through", json::array({0, 1.25})}, {"earth", .04}});
+    const auto leaf = load_glb(work / "through.glb");
+    CHECK(leaf.materials[0].through == leaf.materials[0].base && leaf.materials[0].base >= 0 && about(leaf.materials[0].through_by, 1.25f) && about(leaf.materials[0].earth, .04f));
+    for (const json& value : {json::array({9, 1}), json::array({"x", 1}), json::array({0}), json(3)}) {
+        write_told(from, work / "torn.glb", nullptr, {{"through", value}});
+        CHECK(throws([&] { load_glb(work / "torn.glb"); }));
+    }
+    const auto open = [](const Model& m) { return std::ranges::count_if(m.vertices, [](const Vertex& v) { return v.joints[3] == 1; }); };
+    CHECK(open(load_glb(from)) == 0 && open(leaf) == 0);   // a block has no edge that only one of its sides has
+    write_changed(from, work / "lid.glb", [](json& doc) {   // the same without its last side
+        doc["materials"][0]["extras"] = {{"earth", .04}};
+        auto& sides = doc["accessors"][doc["meshes"][0]["primitives"][0]["indices"].get<int>()]["count"];
+        sides = sides.get<int>() - 6;
+    });
+    CHECK(open(load_glb(work / "lid.glb")) == 16);   // of each of the two blocks four corners, each in two of the sides that are left
+
+    // its picture: a light of its own out of doors, for a scene in which nothing has bones; in the studio it is as ever
+    write_told(from, work / "lit.glb", {{"photo", json::object()}}, nullptr);
+    write_told(work / "bare.glb", work / "alive.glb", {{"photo", json::object()}}, nullptr);
+    const auto farthest = [&](const char* a, const char* b, Mode mode) {
+        const auto one_ = side_of(work / a, mode, 1), other = side_of(work / b, mode, 1);
+        int most = 0;
+        for (int y = 0; y < 200; ++y) for (int x = 0; x < 200; ++x) most = std::max(most, apart(at(one_, x, y), at(other, x, y)));
+        return most;
+    };
+    CHECK(farthest("lit.glb", "scene.glb", Mode::Render) > 60 && farthest("lit.glb", "scene.glb", Mode::Textured) == 0 && farthest("alive.glb", "bare.glb", Mode::Render) == 0);
+
+    // it comes to an end, it is the same the next time, and nothing in it is without a number
+    Renderer r;
+    r.open(load_glb(work / "lit.glb"), true);
+    View v;
+    v.camera.frame(r.model()->box, Side::Front);
+    v.mode = Mode::Render;
+    r.stand(v);
+    const auto rest = [&] { int n = 0; do r.draw(v, 200, 200); while (r.unfinished() && ++n < 300); return n; };
+    const int pictures = rest();
+    CHECK(pictures > 8 && pictures < 300);
+    const auto first = r.read_back(r.drawn());
+    CHECK(rest() == 0);   // nothing has changed: nothing more is drawn
+    v.camera.yaw += .5f;
+    r.draw(v, 200, 200);
+    CHECK(r.unfinished());
+    v.camera.yaw -= .5f;
+    rest();
+    const auto again = r.read_back(r.drawn());
+    int most = 0;
+    for (std::size_t i = 0; i < first.rgba.size(); ++i) most = std::max(most, std::abs(first.rgba[i] - again.rgba[i]));
+    CHECK(most <= 12);
+    write_changed(work / "lit.glb", work / "folded.glb", [&](json& doc) { doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["NORMAL"].get<int>()]["bufferView"] = last(doc); }, std::string(24 * 12, '\0'));
+    CHECK(farthest("lit.glb", "folded.glb", Mode::Render) <= 30);   // cloth that lies flat upon itself has corners without a normal: that of the face stands in, which is the same on a block
 }
 
 void test_pulled(const fs::path& work) {   // a scale of its own for each axis: the light falls on the piece as on one that was made that wide
@@ -1170,47 +1271,144 @@ void test_scene(const fs::path& work) {
     app.show_object(app.find_object("Cell"));
     CHECK(photo() == 0);
 
-    // a scene that is lit like a photograph: in the mode Render it is seen from its own place, in its own sun and without names; the sun of before comes back with everything else
-    write_told(work / "scene.glb", cache / "glb/taken.glb", {{"photo", {{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({40, 25})}}}}, nullptr);
-    auto taken = props;
+    // a scene that is lit like a photograph: a tab of its own, which it opens on; the rest of the program keeps its camera, its sun and its mode
+    fs::create_directories(root / "shots");
+    write_png(root / "shots/bell.png", blue);
+    json lit{{"from", json::array({0, 1, 0, 30, 5, 8})}, {"sun", json::array({40, 25})}, {"pictures", "shots"}, {"room", 12}};
+    lit["views"] = json::array({{{"name", "Bell"}, {"from", json::array({2, 1, 0, 0, 0, 8})}, {"sun", json::array({40, 25})}, {"mm", 28}, {"stop", 2.8}, {"picture", "bell.png"}}, {{"name", "Both"}, {"from", json::array({0, 1, 0, 30, 5, 10})}, {"sun", json::array({20, 65})}, {"mm", 50}}});
+    write_told(work / "scene.glb", cache / "glb/taken.glb", {{"photo", lit}}, nullptr);
+    fs::copy_file(cache / "glb/taken.glb", cache / "glb/brother.glb");
+    auto taken = props, brother = props;
     taken["glb"] = glb_of("taken");
-    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {listed("00-Body", glb_of("one"), 12, 2)}), entry("Environments/Cave", "Cave", 9, {level, taken}, true)}));
+    brother["glb"] = glb_of("brother");
+    brother["piece"] = brother["name"] = "Brother";
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {listed("00-Body", glb_of("one"), 12, 2)}), entry("Environments/Cave", "Cave", 9, {level, taken, brother}, true)}));
     app.read_index();
     app.show_mode(Mode::Textured);
-    app.view().sun = -40;
     app.open("Environments/Cave/Props");
     hand.settle();
-    const auto usual = app.view().camera;
-    const auto named = [&] {   // how much the picture changes where the name of the bell stands: letters on their dark ground, or only what lies there
-        hand.move(320, 840);
-        const auto& c = app.view().camera;
-        const auto& b = app.renderer().model()->objects[app.find_object("Bell")].box;
-        const float x = std::sin(c.yaw), z = std::cos(c.yaw);
-        const auto p = c.place({(b.lo.x + b.hi.x) / 2 + x * (b.hi.x - b.lo.x) / 2, b.lo.y, (b.lo.z + b.hi.z) / 2 + z * (b.hi.z - b.lo.z) / 2}, 976.f / 831);
-        const auto shown = hand.read();
-        int least = 999, most = 0;
-        for (int dy = 3; dy < 14; ++dy) for (int dx = -8; dx < 9; ++dx) { const auto s = at(shown, static_cast<int>(300 + p.x * 976) + dx, static_cast<int>(38 + p.y * 831) + dy); least = std::min(least, s.r + s.g + s.b); most = std::max(most, s.r + s.g + s.b); }
-        return most - least;
-    };
-    CHECK(app.in_scene() && app.view().sun == -40);
-    app.show_mode(Mode::Render);
-    hand.settle();
-    CHECK(about(app.view().camera.yaw, DirectX::XM_PI / 6) && about(app.view().camera.pitch, DirectX::XM_PI / 36) && about(app.view().sun, 25) && app.view().sun_from == 0);
-    const auto bell_there = [&] { const auto p = app.view().camera.place({2, 1, 0}, 976.f / 831); return ImVec2{300 + p.x * 976, 38 + p.y * 831}; }();
+    app.view().sun = -40;
+    const auto usual = app.view();
+    CHECK(app.in_render() && app.views().size() == 2 && app.looking_from() == 0 && app.view().mode == Mode::Textured && !app.can_render() && app.status().empty());
+    const auto taken_from = app.scene_view(16 / 9.f);
+    CHECK(taken_from.mode == Mode::Render && about(taken_from.camera.away(16 / 9.f), 8) && about(taken_from.camera.field, 18.f / 28 * 9 / 16) && about(taken_from.camera.target.x, 2) && about(taken_from.camera.target.y, 1) && about(taken_from.camera.yaw, 0));
+    CHECK(about(taken_from.sun, 25) && taken_from.sun_from == 0 && taken_from.photo && about(taken_from.photo->sun_height, 40) && about(taken_from.photo->lens, .005f));
+    CHECK(about(app.scene_view(1).camera.field, 18.f / 28));   // in a narrow window there is more above and below, never less at the sides
+    const auto arrived = [&] { for (int i = 0; i < 80; ++i) hand.frame(); };
+    const auto lens = [&]() -> Lens& { return app.lens(); };
+    const auto same = [](const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-3f; };
     hand.move(320, 840);
-    const int none = signs(), bare = named();
-    hand.move(bell_there.x, bell_there.y);
-    CHECK(signs() > none + 100);   // what is pointed at says its name
-    app.show_mode(Mode::Textured);
+    CHECK(signs() < 200 && seen({788, 460}).r > 60);   // the bell in the middle, and no name on it
+
+    // the camera: turned round what is in focus, looked about with, walked with, and never under the ground
+    const auto stood = lens();
+    hand.drag(0, 788, 500, 868, 500);
+    CHECK(!same(lens().at, stood.at) && same(lens().target, stood.target) && about(lens().distance(), 8));
+    app.look_from(0);
+    app.arrive();
+    hand.drag(1, 788, 500, 868, 480);
+    CHECK(same(lens().at, stood.at) && !same(lens().target, stood.target));
+    app.look_from(0);
+    app.arrive();
+    const auto walk = [&](ImGuiKey k, int frames) { ImGui::GetIO().AddKeyEvent(k, true); for (int i = 0; i < frames; ++i) hand.frame(); ImGui::GetIO().AddKeyEvent(k, false); hand.frame(); };
+    walk(ImGuiKey_W, 60);
+    CHECK(lens().at.y > stood.at.y + 1 && lens().at.y < stood.at.y + 4 && about(lens().at.x, stood.at.x) && about(lens().at.z, stood.at.z) && about(lens().distance(), 8));
+    walk(ImGuiKey_Q, 200);
+    CHECK(about(lens().at.z, lens().low));
+    for (int i = 0; i < 4; ++i) hand.drag(0, 788, 700, 788, 100);
+    CHECK(lens().at.z >= lens().low - 1e-4f);
+    for (int i = 0; i < 20; ++i) walk(ImGuiKey_S, 60);
+    CHECK(std::hypot(lens().at.x, lens().at.y) <= 12.01f);
+
+    // a click on a photograph flies there, and its sun comes with it; a click in the picture sets the focus, and the camera stays
+    hand.click(1360, 120);
+    CHECK(app.looking_from() == 0);
+    arrived();
+    CHECK(same(lens().at, stood.at) && about(app.light().sun_turn, 25));
+    hand.click(1520, 120);
+    CHECK(app.looking_from() == 1 && !about(app.light().sun_turn, 65));
+    arrived();
+    CHECK(about(app.light().sun_turn, 65) && about(app.light().sun_height, 20) && about(lens().mm, 50) && about(lens().focus, 10));
+    app.look_from(0);
+    app.arrive();
     hand.settle();
-    CHECK(app.view().camera == usual && app.view().sun == -40 && named() > 250 && bare < 120);   // no names over the photograph
-    app.show_mode(Mode::Render);
+    const float front_of_it = 8 - app.renderer().model()->objects[app.find_object("Bell")].box.hi.z;
+    hand.click(788, 454);
+    arrived();
+    CHECK(std::abs(lens().focus - front_of_it) < .05f && same(lens().at, stood.at) && std::abs(lens().distance() - front_of_it) < .05f);
+
+    // "compare", held down: the photograph lies over the picture, which comes back when it is let go
+    app.look_from(0);
+    app.arrive();
+    hand.settle();
+    const auto live = seen({788, 460});
+    hand.move(1459, 217);
+    hand.button(0, true);
+    hand.settle();
+    hand.frame();
+    const auto laid_over = seen({788, 460});
+    hand.button(0, false);
+    hand.settle();
+    CHECK(apart(laid_over, live) > 60 && apart(laid_over, at(blue, 8, 4)) < 12 && apart(seen({788, 460}), live) < 12);
+
+    // the controls away with one key, the whole screen with another
+    const auto edge = [&] { return seen({1590, 700}); };
+    const auto of_the_panel = edge();
+    CHECK(app.panel() && of_the_panel.r < 60 && std::abs(of_the_panel.r - of_the_panel.b) < 12);
+    hand.key(ImGuiKey_H);
+    CHECK(!app.panel() && apart(edge(), of_the_panel) > 60);
+    hand.key(ImGuiKey_H);
+    hand.key(ImGuiKey_F);
+    hand.frame();
+    CHECK(app.in_full() && apart(seen({100, 400}), of_the_panel) > 60);
+    hand.key(ImGuiKey_Escape);
+    hand.frame();
+    CHECK(!app.in_full() && app.panel() && apart(edge(), of_the_panel) < 12);
+
+    app.look_from(0);
+    app.arrive();
+    app.light().sun_turn = -33;   // what the command line does: another sun, then another place
+    app.stand_at({2, 1, 0, 0, 0, 6});
+    CHECK(about(app.light().sun_turn, -33) && about(lens().at.y, -6) && about(lens().focus, 6));
+    app.look_from(0);
+    app.arrive();
+
+    // a picture is kept beside the photographs, in 4K, and is one of the views from then on
+    app.weather() = Weather::Evening;
+    app.keep_picture();
+    hand.settle();
+    CHECK(app.status().empty() && app.views().size() == 3 && app.looking_from() == 2 && fs::exists(root / "shots" / app.views()[2].picture));
+    const auto four = read_picture(root / "shots" / app.views()[2].picture);
+    CHECK(four.width == 3840 && four.height == 2160 && at(four, 1920, 1080).r > 60);
+    const auto place_kept = lens();
+
+    // the other tabs and scenes are as they were
+    app.show_tab(Tab::Model);
+    hand.settle();
+    CHECK(!app.in_render() && app.view().camera == usual.camera && app.view().sun == -40 && app.view().mode == Mode::Textured && app.mode() == Mode::Textured);
+    hand.move(320, 840);
+    CHECK(signs() == 0);
+    app.open("Environments/Cave/Brother");
+    hand.settle();
+    CHECK(!app.in_render() && app.photographed());   // the owner has just been on another tab
+    app.show_mode(Mode::Render);   // it is a tab here
+    CHECK(app.in_render() && app.view().mode == Mode::Textured && app.views().size() == 2);
+    app.open("Environments/Cave/Props");
+    hand.settle();
+    CHECK(app.in_render() && app.views().size() == 3 && app.looking_from() == 0);
+    app.look_from(app.find_view("My view 1"));
+    app.arrive();
+    CHECK(same(lens().at, place_kept.at) && std::abs(lens().focus - place_kept.focus) < .01f && app.weather() == Weather::Evening);
+    app.show_tab(Tab::Model);
     app.open("Demons/Beast");
     hand.settle();
-    CHECK(app.view().sun == -40);
-    app.show_mode(Mode::Textured);
+    CHECK(!app.in_render() && !app.photographed() && app.view().sun == -40 && app.can_render());
+    app.open("Environments/Cave/Props");
+    hand.settle();
+    CHECK(app.in_render());
     app.open("Environments/Cave/Level");
     hand.settle();
+    CHECK(!app.in_render() && app.view().sun == -40);
 
     // small and enlarged only while it moves: what stands still was drawn in full
     CHECK(app.upscale() == 1 && !app.upscaled());
@@ -2310,7 +2508,7 @@ int main(int count, char** list) {
     write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
-    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"pulled", test_pulled},
+    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
                                                                       {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}};
     for (const auto& [name, run] : tests) {
         const int before = failures;

@@ -113,6 +113,15 @@ constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow};
 
 void App::ui() {
     if (stage_ && !(in_screenshots() && in_area())) leave_set();   // its memory is given back
+    if (keeping_ > 0 && --keeping_ == 0) keep_picture();
+    else if (keeping_) wake();
+    const bool render = in_render() && in_area() && !in_moves();
+    if (!render) {
+        full_ = comparing_ = false;
+        keeping_ = 0;
+        compared_ = {};
+        compared_file_.clear();
+    }
     if (!window_open_ && source_.texture) {
         source_ = {};
         renderer_.context()->ClearState();
@@ -120,8 +129,18 @@ void App::ui() {
     }
     if (!(renderer_.model() && in_area() && !in_screenshots() && (!in_process() || on_model())) && renderer_.leave_day()) model_changed_ = true;   // so are the shadows of a model that is not looked at
     const auto screen = ImGui::GetIO().DisplaySize;
-    const float left = std::round(px(300)), right = std::round(px(340)), bar = std::round(ImGui::GetFrameHeight() + px(12));
+    const float left = std::round(px(300)), right = render && !panel_ ? 0 : std::round(px(340)), bar = std::round(ImGui::GetFrameHeight() + px(12));
     const float width = std::max(px(120), screen.x - left - right), top = bar;
+    if (render && full_) {   // nothing but the picture, and the controls over it
+        if (panel_) {
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 205));
+            data_column({screen.x - right, 0}, {right, screen.y});
+            ImGui::PopStyleColor();
+        }
+        middle({0, 0}, screen);
+        if (window_open_) texture_window();
+        return;
+    }
     tab_bar(screen.x, top);
     list_column({0, top}, {left, screen.y - top});
     if (in_moves()) {
@@ -133,7 +152,7 @@ void App::ui() {
         nothing_here({left, top}, {screen.x - left, screen.y - top});
         return;
     }
-    data_column({screen.x - right, top}, {right, screen.y - top});
+    if (right > 0) data_column({screen.x - right, top}, {right, screen.y - top});
     const bool model = renderer_.model() != nullptr && !in_process() && !in_screenshots(), clips = model && !renderer_.model()->clips.empty();
     toolbar({left, top}, width, bar);
     middle({left, top + bar}, {width, screen.y - top - bar * (clips ? 2 : 1)});
@@ -465,10 +484,20 @@ void App::toolbar(ImVec2 at, float width, float height) {
     column("toolbar", at, {width, height}, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::SetCursorPosY((height - ImGui::GetFrameHeight()) / 2);
     GetWindowDrawList()->AddLine({at.x, at.y + height - 1}, {at.x + width, at.y + height - 1}, kLine);
-    if (!shown_.steps.empty() && !shown_.glb.empty()) {
-        static const char* const tabs[] = {"model", "process", "screenshots"};   // as Tab
-        if (const int t = segments("tab", tabs, shown_.staged ? 3 : 2, in_screenshots() ? 2 : in_process()); t >= 0) show_tab(static_cast<Tab>(t));
+    if ((!shown_.steps.empty() && !shown_.glb.empty()) || photographed()) {
+        std::vector<Tab> tabs{Tab::Model};
+        std::vector<const char*> names{"model"};
+        if (!shown_.steps.empty()) { tabs.push_back(Tab::Process); names.push_back("process"); }
+        if (shown_.staged) { tabs.push_back(Tab::Screenshots); names.push_back("screenshots"); }
+        if (photographed()) { tabs.push_back(Tab::Render); names.push_back("render"); }
+        const auto on = std::find(tabs.begin(), tabs.end(), in_screenshots() ? Tab::Screenshots : in_render() ? Tab::Render : in_process() ? Tab::Process : Tab::Model) - tabs.begin();
+        if (const int t = segments("tab", names.data(), static_cast<int>(names.size()), static_cast<int>(on)); t >= 0) show_tab(tabs[t]);
         ImGui::SameLine(0, px(18));
+    }
+    if (in_render()) {
+        render_bar();
+        ImGui::End();
+        return;
     }
     if (in_screenshots()) {
         lens_bar();
@@ -594,7 +623,8 @@ void App::middle(ImVec2 at, ImVec2 size) {
         ImGui::End();
         return;
     }
-    if (renderer_.model()) {
+    if (in_render()) render_view(at, size);
+    else if (renderer_.model()) {
         ImGui::SetNextItemAllowOverlap();   // the levels of detail lie on it
         ImGui::InvisibleButton("model", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
         const auto& io = ImGui::GetIO();
@@ -632,43 +662,52 @@ void App::middle(ImVec2 at, ImVec2 size) {
         now.camera = view_.camera;
         now.mode = mode();
         renderer_.stand(now);
-        const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
-        const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
-        const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging
-        const bool held = drawn_scale_ < 1 && ImGui::IsItemActive();   // a hand that rests for a moment is still turning the model
-        const float scale = solid && !model_changed_ && !resized && (moved || held) ? kUpscales[upscale_].scale : 1;
-        if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
-        if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
-            try {
-                drawn_ = renderer_.draw(now, w, h, scale);
-            } catch (const std::runtime_error&) {   // the card is full, a generator may be at work on it: the studio needs much less
-                if (now.mode != Mode::Render) throw;
-                renderer_.leave_day();
-                show_mode(now.mode = Mode::Textured);
-                renderer_.stand(now);
-                status_ = "The video card has no room for the render mode now.";
-                drawn_ = renderer_.draw(now, w, h, scale);
-            }
-            drawn_scale_ = scale;
-            if (renderer_.unfinished()) wake();   // out of doors a view at rest gets better over some pictures
-            if (scale < 1 && !animating()) wake();   // the next picture finds out whether it still moves; a clip brings its own
-            drawn_view_ = now;
-            drawn_width_ = w;
-            drawn_height_ = h;
-            model_changed_ = false;
-            if (warm_ > 0 && warm_--) wake();
-        }
-        GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(drawn_), at, {at.x + w, at.y + h});
+        draw_model(now, at, size, ImGui::IsItemActive());
         if (in_scene()) object_names(at, size);
         counts(at, size.x);
     } else if (whole_.picture) {
         const float edge = px(14);
         pan_picture("whole", {at.x + edge, at.y + edge}, {size.x - edge * 2, size.y - edge * 2}, whole_, whole_pan_, {1, 1, 1, 1});
     }
-    std::string note = status_;
+    std::string note = keeping_ ? "the picture is being made in 4K\xe2\x80\xa6" : status_;
     if (note.empty() && builder_.running() && building_key_ == shown_.key && !shown_.key.empty()) note = "a new version is being prepared\xe2\x80\xa6";
-    if (!note.empty()) GetWindowDrawList()->AddText({at.x + px(12), at.y + px(in_scene() ? 42.f : 8.f)}, kAccent, note.c_str());
+    if (!note.empty()) GetWindowDrawList()->AddText({at.x + px(12), at.y + px(in_scene() && !in_render() ? 42.f : 8.f)}, kAccent, note.c_str());
     ImGui::End();
+}
+
+void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
+    View now = asked;
+    const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
+    const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
+    const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging
+    const bool held = drawn_scale_ < 1 && in_hand;   // a hand that rests for a moment is still turning the model
+    const float scale = solid && !model_changed_ && !resized && (moved || held) ? kUpscales[upscale_].scale : 1;
+    if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
+    if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
+        try {
+            drawn_ = renderer_.draw(now, w, h, scale);
+        } catch (const std::runtime_error&) {   // the card is full, a generator may be at work on it: the studio needs much less
+            if (now.mode != Mode::Render) throw;
+            renderer_.leave_day();
+            if (in_render()) {
+                tab_ = Tab::Model;
+                now = view_;
+            } else show_mode(Mode::Textured);
+            now.mode = mode();
+            renderer_.stand(now);
+            status_ = "The video card has no room for the render mode now.";
+            drawn_ = renderer_.draw(now, w, h, scale);
+        }
+        drawn_scale_ = scale;
+        if (renderer_.unfinished()) wake();   // out of doors a view at rest gets better over some pictures
+        if (scale < 1 && !animating()) wake();   // the next picture finds out whether it still moves; a clip brings its own
+        drawn_view_ = now;
+        drawn_width_ = w;
+        drawn_height_ = h;
+        model_changed_ = false;
+        if (warm_ > 0 && warm_--) wake();
+    }
+    GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(drawn_), at, {at.x + w, at.y + h});
 }
 
 // The middle is the last thing used here: its hover and its clicks are those of the scene.
@@ -743,9 +782,7 @@ void App::object_names(ImVec2 at, ImVec2 size) {
     std::sort(order.rbegin(), order.rend());
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .76f);
     std::vector<ImRect> taken;
-    const bool photo = model.photo && view_.mode == Mode::Render;   // a picture to look at: only what is pointed at says its name
     for (const auto& [near_, i] : order) {
-        if (photo && i != pointed_ && !fresh_change(object_name(i))) continue;
         const auto& b = model.objects[i].box;
         const float x = (b.lo.x + b.hi.x) / 2, z = (b.lo.z + b.hi.z) / 2;
         const auto foot = place(x + toward_x * (b.hi.x - b.lo.x) / 2, b.lo.y, z + toward_z * (b.hi.z - b.lo.z) / 2);
@@ -992,8 +1029,8 @@ void App::data_column(ImVec2 at, ImVec2 size) {
     if (finished_) finished_badge(GetWindowDrawList(), name_at.x + name_room, name_at.y, name_line);
     if (!shown_.label.empty()) ImGui::SetItemTooltip("%s", shown_.label.c_str());
     ImGui::TextDisabled("%s", ((several_ ? shown_.name + kDot : std::string()) + shown_family_ + (shown_.time > 0 ? kDot + when(shown_.time) : std::string())).c_str());
-    if (in_process() || in_screenshots()) {
-        in_process() ? process_column() : screenshots_column();
+    if (in_process() || in_screenshots() || in_render()) {
+        in_render() ? render_column() : in_process() ? process_column() : screenshots_column();
         ImGui::End();
         return;
     }

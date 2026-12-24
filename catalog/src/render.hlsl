@@ -24,7 +24,6 @@ cbuffer Day : register(b2) {
     float4 sunU, sunV, sunD, sunSpan;      // world to the place in the map; metres behind its front. Span: one over its width and height, its depth, one texel, in metres
     float4 underU, underV, underD, underSpan;   // the same map, seen from below: how high over the ground the lowest thing hangs
     float4 skyU[SKY], skyV[SKY], skyD[SKY], skySpan[SKY], skyLight[SKY];
-    float4 photo;                          // of a scene that is lit like a photograph: air.hlsli
 };
 Texture2D<float> sunMap : register(t8);
 Texture2DArray<float> skyMap : register(t9);
@@ -90,12 +89,12 @@ float2 sun_looked(float3 at, float3 flat_, float around, float softest) {   // a
     const float2 uv = float2(dot(sunU, from), dot(sunV, from));
     const float deep = dot(sunD, from);
     const float2 rise = -float2(dot(sunU.xyz, flat_) / sunSpan.x, dot(sunV.xyz, flat_) / sunSpan.y) / max(facing, .1);   // of the surface itself, a metre to the side
-    const float widest = clamp(sunWidth * (photo.x > 0 ? min(sunSpan.z, 30) : sunSpan.z), 2 * texel, 160 * texel);   // of a whole country: what lies near must not be missed for what lies far
+    const float widest = clamp(sunWidth * sunSpan.z, 2 * texel, 160 * texel);
     float height = 0, found = 0;
     [loop] for (uint k = 0; k < 10; ++k) {
         float2 o;
         sincos(k * 2.3999632 + around * 2 * PI, o.y, o.x);
-        o *= pow(abs(k + (photo.x > 0 ? 0 : .5)) / 10, .8) * widest;
+        o *= pow((k + .5) / 10, .8) * widest;
         const float d = sunMap.SampleLevel(outside, uv + o * sunSpan.xy, 0), h = deep - d * sunSpan.z;
         if (d < 1 && h > max(0, dot(rise, o)) + texel && h * sunWidth * 1.4 + 2 * texel >= length(o)) { height += h; ++found; }
     }
@@ -547,7 +546,6 @@ float4 PSSky(Behind i) : SV_Target {
     return float4(c, 1);
 }
 
-#include "air.hlsli"
 
 // ---- from the light to the picture
 
@@ -590,6 +588,5 @@ float4 PSDevelop(Flat i) : SV_Target {   // lineColor: the size of this picture 
     float3 c = light_of(averaged.Load(int3(i.clip.xy, 0)).rgb);
     c += .10 * halo.SampleLevel(bilinear, min(i.uv * lineColor.xy, lineColor.zw), 0).rgb;
     const float grain = frac(52.9829189 * frac(dot(i.clip.xy, float2(.06711056, .00583715)))) - .5;   // no steps in the sky
-    [branch] if (photo.x > 0) return float4(photographed((c + .12 * halo.SampleLevel(bilinear, min(i.uv * lineColor.xy, lineColor.zw), 0).rgb) * exposure, i.uv) + grain / 255, 1);
     return float4(developed(c * exposure) + grain / 255, 1);
 }
