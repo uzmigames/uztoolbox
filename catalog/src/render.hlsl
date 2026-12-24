@@ -1,5 +1,6 @@
 // The mode "render" of the catalogue (owner 2026-12-24: "pra eu ve com iluminacoa e a porra toda, sombra, etc" - so that I see it with lighting, shadows and everything): the model out of
-// doors. A sun with a soft shadow; a sky whose light is stopped by what stands in its way, from 32 sides; the light that the ground throws back; the curve of AgX.
+// doors. A sun with a soft shadow; the sky of a real atmosphere, whose light is stopped by what stands in its way, from 32 sides; the light that ground and walls throw back, found in the
+// picture itself; a ground of our own photographs with grass on it; clouds and hills far behind; the curve of AgX.
 // The studio of shaders.hlsl is what the maps are judged by, and stays as it is. This one is for looking. Metres, Y up, linear light.
 #include "shaders.hlsl"
 
@@ -8,15 +9,19 @@ cbuffer Day : register(b2) {
     float3 eye;         float sunWidth;    // the tangent of half the angle the sun is wide
     float3 sunWay;      float turn;        // to the sun; which picture of the same view this is
     float3 sunLight;    float skies;       // on a surface that faces it; how many sides of the sky are drawn so far
-    float3 zenith;      float ground;      // the height of the ground
-    float3 horizon;     float reach;       // half the diagonal of the model
-    float3 glare;       float glarePower;  // of the sky around the sun
+    float2 size;        float hazeFar;     // of the picture; metres to where the haze has taken most of a thing
+    float ground;                          // its height
+    float2 planes;      float meadow;      // the nearest and farthest that is drawn; 1: grass, 0: trodden earth
+    float reach;                           // half the diagonal of the model
+    float cover;        float pictures;    // how much of the sky the clouds take; 1: there are photographs of the ground
+    float before;       float nothing_;    // pictures of this view so far
     float3 earth;       float ownGround;   // the colour of the ground; 1: the scene has a ground of its own, ours lies below it
     float3 openSky;     float exposure;    // what the whole sky throws on level ground
     float3 across;      float middleX;     // of the picture, as long as half of it is wide one metre before the eye; the middle of the model
     float3 upward;      float middleZ;
     float3 ahead;       float glow;        // how bright what shines by itself is
     float4 sunU, sunV, sunD, sunSpan;      // world to the place in the map; metres behind its front. Span: one over its width and height, its depth, one texel, in metres
+    float4 underU, underV, underD, underSpan;   // the same map, seen from below: how high over the ground the lowest thing hangs
     float4 skyU[SKY], skyV[SKY], skyD[SKY], skySpan[SKY], skyLight[SKY];
 };
 Texture2D<float> sunMap : register(t8);
@@ -24,14 +29,40 @@ Texture2DArray<float> skyMap : register(t9);
 Texture2DMS<float4, 4> drawn : register(t10);
 Texture2D<float4> averaged : register(t11);
 Texture2D<float4> halo : register(t12);
+Texture2DMS<float, 4> depthSeen : register(t13);
+Texture2D<float4> lastPicture : register(t14);   // as PSAverage leaves it
+Texture2D<float4> skyPicture : register(t15);    // across: 0 to 180 degrees round from the sun; down: the root of the height
+Texture2DArray<float4> groundColour : register(t16);   // grass, earth, gravel
+Texture2DArray<float4> groundShape : register(t17);    // slope to the two sides, height, roughness
+Texture2D<float> underMap : register(t18);
 SamplerState outside : register(s2);       // the nearest texel; beyond the edge nothing stands in the way
 
 float most(float3 c) { return max(c.r, max(c.g, c.b)); }
 
-float3 sky_at(float3 d, float blur) {      // as sky_at of renderer_day.cpp; blur: a rough surface mirrors it softly
-    const float power = glarePower / (1 + glarePower * blur * blur);
-    const float up = saturate(d.y) * (1 - .3 * blur) + .15 * blur;
-    return lerp(horizon, zenith, up * up / (up + .15) * 1.15) + glare * (power + 1) / (glarePower + 1) * pow(saturate(dot(d, sunWay)), power);
+float3 light_of(float3 held) { return held / max(1 - most(held), 5e-4); }
+float3 sky_at(float3 d, float blur) {      // blur: a rough surface mirrors it softly
+    const float2 flat_ = d.xz / max(length(d.xz), 1e-4), sun = sunWay.xz / max(length(sunWay.xz), 1e-4);
+    const float2 uv = float2(acos(clamp(dot(flat_, sun), -.9999, .9999)) / PI, sqrt(saturate(d.y)));
+    return lerp(skyPicture.SampleLevel(bilinear, (uv * float2(127, 63) + .5) / float2(128, 64), 0).rgb, openSky / PI, saturate(blur * blur * .8));
+}
+
+float speck(float2 p) {   // Dave Hoskins: hash without sine
+    float3 q = frac(p.xyx * .1031);
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.x + q.y) * q.z);
+}
+float patches(float2 p) {   // smooth, 0 to 1
+    const float2 c = floor(p), f = p - c, w = f * f * (3 - 2 * f);
+    return lerp(lerp(speck(c), speck(c + float2(1, 0)), w.x), lerp(speck(c + float2(0, 1)), speck(c + 1), w.x), w.y);
+}
+float many(float2 p, uint often) {   // patches of patches, 0 to 1
+    float sum = 0, share = .5;
+    [loop] for (uint k = 0; k < often; ++k) {
+        sum += patches(p) * share;
+        p = float2(p.x * .8 - p.y * .6, p.x * .6 + p.y * .8) * 2.03 + 17.3;
+        share *= .5;
+    }
+    return sum;
 }
 
 // Three numbers of 0 to 1 for a pixel, new ones in every picture of the same view. The four pixels of a quad share the range out evenly, and `quad_mean` brings together what they found.
@@ -123,32 +154,92 @@ float3 open_sky(float3 n) {
     return sum;
 }
 
-// The light the ground throws back: four ways down from the surface, and whether the sun and the sky reach the ground there. `open`: how much of its surroundings is free.
-float3 thrown_back(float3 at, float3 n, float3 u, float open) {
-    const float3 lit = earth * (sunLight * sunWay.y + openSky) / PI;
-    if (ownGround > 0) return lit * (.5 - .5 * n.y) * lerp(.15, .8, open);   // what lies there is not known: the colour of our own
+// The light that comes from what stands around, and the finer shade: a few ways out of the surface are followed through the depth of the picture. What a way meets gives its light, as the
+// last picture of the same view shows it, so that light goes on from wall to wall. A way that meets nothing and leads down ends on the ground.
+struct Around { float3 light; float free; };   // thrown back at the surface; how much of its nearest surroundings is open
+float away_of(float z) { return planes.x * planes.y / max(planes.y - z * (planes.y - planes.x), 1e-6); }
+float3 ground_light(float3 at, float3 d, float2 e, uint k) {
+    const float fall = max(0, at.y - ground) / max(-d.y, .02);
+    const float4 g = float4(at.x + d.x * fall, ground, at.z + d.z * fall, 1);
+    const float s = sunMap.SampleLevel(outside, float2(dot(sunU, g), dot(sunV, g)), 0);
+    const float sunny = s < 1 && dot(sunD, g) - s * sunSpan.z > sunSpan.w * 3 ? 0 : 1;
+    float seen = 0, all = 0;
+    [unroll] for (uint j = 0; j < 2; ++j) {
+        const uint i = (uint)(e.y * 97 + j * 13 + k * 7) % max(1u, (uint)skies);
+        const float h = skyMap.SampleLevel(outside, float3(dot(skyU[i], g), dot(skyV[i], g), i), 0);
+        all -= skyD[i].y;
+        seen -= h < 1 && dot(skyD[i], g) - h * skySpan[i].z > skySpan[i].w * 3 ? 0 : skyD[i].y;
+    }
+    return earth * (sunLight * sunWay.y * sunny + openSky * seen / all) / PI;
+}
+static const uint WAYS = 3, STEPS = 10;
+Around around(float3 at, float3 flat_, float3 n, float3 u, float open) {
+    const float nearest = skySpan[0].w * 10, longest = clamp(reach * .35, nearest * 2, 6);
+    const float3 guess = earth * (sunLight * sunWay.y * .35 + openSky) / PI * .7;   // of the first picture, which has no last one
+    const float3 start = at + flat_ * (.0008 * length(eye - at) + skySpan[0].w * .02);
     float3 sum = 0;
-    [loop] for (uint k = 0; k < 4; ++k) {
-        const float2 e = frac(u.xy + k * float2(.7548777, .5698403));
+    float shut = 0;
+    [loop] for (uint k = 0; k < WAYS; ++k) {
+        const float3 e = frac(u + k * float3(.7548777, .5698403, .6180340));
         float3 d;
         d.y = 1 - 2 * e.x;
         sincos(e.y * 2 * PI, d.z, d.x);
         d.xz *= sqrt(saturate(1 - d.y * d.y));
         d = normalize(n * 1.001 + d);
-        if (d.y > -.02) continue;
-        const float4 g = float4((at + d * max(0, at.y - ground) / -d.y).x, ground, (at + d * max(0, at.y - ground) / -d.y).z, 1);
-        const float s = sunMap.SampleLevel(outside, float2(dot(sunU, g), dot(sunV, g)), 0);
-        const float sunny = s < 1 && dot(sunD, g) - s * sunSpan.z > sunSpan.w * 3 ? 0 : 1;
-        float seen = 0, all = 0;
-        [unroll] for (uint j = 0; j < 2; ++j) {
-            const uint i = (uint)(e.y * 97 + j * 13 + k * 7) % max(1u, (uint)skies);
-            const float h = skyMap.SampleLevel(outside, float3(dot(skyU[i], g), dot(skyV[i], g), i), 0);
-            all -= skyD[i].y;
-            seen -= h < 1 && dot(skyD[i], g) - h * skySpan[i].z > skySpan[i].w * 3 ? 0 : skyD[i].y;
+        bool met = false;
+        [loop] for (uint i = 0; i < STEPS && !met; ++i) {
+            const float x = (i + .15 + .85 * e.z) / STEPS, t = longest * x * x * x;
+            const float4 q = mul(float4(start + d * t, 1), viewProj);
+            if (q.w <= planes.x) break;
+            const float2 at_ = float2(q.x, -q.y) / q.w * .5 + .5;
+            if (any(at_ <= 0) || any(at_ >= 1)) break;
+            const float behind = q.w - away_of(depthSeen.Load((int2)(at_ * size), 0));
+            if (behind > t * .04 + q.w * .0006 && behind < t * .6 + nearest * .15) {
+                met = true;
+                shut += 1 - smoothstep(nearest * .5, nearest, t);
+                float3 there = guess;
+                [branch] if (before > 0) there = min(light_of(lastPicture.Load(int3(at_ * size, 0)).rgb), 8);
+                sum += there;
+            }
         }
-        sum += earth * (sunLight * sunWay.y * sunny + openSky * seen / all) / PI;
+        if (!met && d.y < -.02) sum += ownGround > 0 ? earth * (sunLight * sunWay.y + openSky) / PI * lerp(.1, .7, open) : ground_light(at, d, e.xy, k);
     }
-    return sum / 4 * lerp(.35, 1, open);
+    Around o;
+    o.light = sum / WAYS;
+    o.free = 1 - shut / WAYS;
+    return o;
+}
+float3 hazed(float3 light, float3 at) {   // the air between, from where the model ends
+    const float3 way = at - eye;
+    const float far = max(0, length(way) - planes.x * 50 - reach);
+    return lerp(sky_at(normalize(float3(way.x, .02 * length(way), way.z)), 0), light, exp(-pow(max(far / hazeFar, 1e-6), 1.3)));
+}
+
+// ---- photographs of ground
+
+float3 muted(float3 c, float keep) { return lerp(dot(c, float3(.2126, .7152, .0722)), c, keep); }
+// A photograph laid out without its repetition showing: two places of it, chosen patch by patch (Inigo Quilez, "texture repetition").
+struct Bit { float3 colour; float4 shape; };
+Bit photograph(uint which, float2 p, float2 dx, float2 dy, float patch_) {
+    const float index = patch_ * 8, i = floor(index), f = smoothstep(.2, .8, index - i);
+    const float2 a = sin(float2(3, 7) * i), b = sin(float2(3, 7) * (i + 1));
+    Bit o;
+    o.colour = lerp(groundColour.SampleGrad(aniso, float3(p + a, which), dx, dy).rgb, groundColour.SampleGrad(aniso, float3(p + b, which), dx, dy).rgb, f);
+    o.shape = lerp(groundShape.SampleGrad(aniso, float3(p + a, which), dx, dy), groundShape.SampleGrad(aniso, float3(p + b, which), dx, dy), f);
+    return o;
+}
+// The ground of a whole country has few texels for a metre. Seen from near, the grain comes from the photographs, and the map keeps its tones.
+void grained(float3 at, float texel, float2 dx, float2 dy, inout float3 colour, inout float3 n, inout float rough) {
+    const float coarse = smoothstep(.006, .016, texel) * smoothstep(.55, .8, n.y) * smoothstep(.35, .6, rough);
+    if (coarse <= 0) return;
+    const float green = saturate((colour.g - colour.r * .95) / max(max(colour.g, colour.r), 1e-3) * 7 + .5), patch_ = patches(at.xz * .23);
+    const Bit grass = photograph(0, at.xz / 2.5, dx / 2.5, dy / 2.5, patch_), soil = photograph(1, at.xz / 2.2 + .37, dx / 2.2, dy / 2.2, patch_);
+    const float g = saturate((green - .5) * 2 + (grass.shape.z - soil.shape.z) + .5);
+    const float3 whole = lerp(soil.colour / groundColour.SampleLevel(aniso, float3(.5, .5, 1), 12).rgb, grass.colour / groundColour.SampleLevel(aniso, float3(.5, .5, 0), 12).rgb, g);
+    const float4 shape = lerp(soil.shape, grass.shape, g);
+    colour *= lerp(1, clamp(whole, .25, 2.4), coarse * .9);
+    n = normalize(n + float3(shape.x * 2 - 1, 0, shape.y * 2 - 1) * coarse);
+    rough = lerp(rough, shape.w, coarse * .6);
 }
 
 // ---- the model
@@ -185,6 +276,8 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float rough = roughness, metal = metallic, hollow = 1;
     if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) hollow = aoMap.Sample(aniso, i.uv).r;
+    const float3 atX = ddx(i.at), atY = ddy(i.at);
+    [branch] if (pictures > 0 && ownGround > 0 && (maps & MAP_COLOR)) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
     const float3 bendX = ddx(n), bendY = ddy(n);   // relief finer than a pixel makes a surface rougher, not full of sparks (Tokuyoshi and Kaplanyan 2019)
     rough = max(rough, .06);
     rough = sqrt(sqrt(saturate(rough * rough * rough * rough + min(.5 * (dot(bendX, bendX) + dot(bendY, bendY)), .18))));
@@ -196,8 +289,10 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     const Seen sky = sky_around(i.at, smooth_, n, r, rough, u);
     const float4 parts = quad_mean(float4(sky.sky, sky.mirror), i.clip.xy);
     const float open = dot(parts.rgb, 1. / 3);
-    const float3 back = quad_mean(float4(thrown_back(i.at, n, u.yzx, open), 0), i.clip.xy).rgb;
-    float3 light = diffuse * hollow * (open_sky(n) * parts.rgb / PI + back);
+    const Around near_ = around(i.at, smooth_, n, u.yzx, open);
+    const float4 back = quad_mean(float4(near_.light, near_.free), i.clip.xy);
+    hollow = min(hollow, lerp(1, back.a, .85));
+    float3 light = diffuse * (hollow * open_sky(n) * parts.rgb / PI + lerp(hollow, 1, .5) * back.rgb);
 
     // what a mirror sees: the sky, or the ground below it
     const float4 k = rough * float4(-1, -.0275, -.572, .022) + float4(1, .0425, 1.04, -.04);   // Karis: the reflectance of GGX, scale and offset of f0
@@ -216,7 +311,7 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     }
     float3 shine = emissive * glow;
     if (maps & MAP_EMISSIVE) shine *= emissiveMap.Sample(aniso, i.uv).rgb;
-    return float4(min(max(light + shine, 0), 2000), 1);
+    return float4(min(max(hazed(light + shine, i.at), 0), 2000), 1);
 }
 
 // ---- the ground and the sky behind it
@@ -224,18 +319,10 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
 struct Lies { float4 clip : SV_Position; float3 at : POSITION0; };
 Lies VSGround(uint id : SV_VertexID) {
     Lies o;
-    o.at = float3(middleX + ((id & 1) * 2. - 1) * reach * 150, ground, middleZ + ((id >> 1) * 2. - 1) * reach * 150);
+    const float wide = max(reach * 150, 6000);
+    o.at = float3(middleX + ((id & 1) * 2. - 1) * wide, ground, middleZ + ((id >> 1) * 2. - 1) * wide);
     o.clip = mul(float4(o.at, 1), viewProj);
     return o;
-}
-float speck(float2 p) {   // Dave Hoskins: hash without sine
-    float3 q = frac(p.xyx * .1031);
-    q += dot(q, q.yzx + 33.33);
-    return frac((q.x + q.y) * q.z);
-}
-float patches(float2 p) {   // smooth, 0 to 1
-    const float2 c = floor(p), f = p - c, w = f * f * (3 - 2 * f);
-    return lerp(lerp(speck(c), speck(c + float2(1, 0)), w.x), lerp(speck(c + float2(0, 1)), speck(c + 1), w.x), w.y);
 }
 float bare(float2 p, float pixel) {   // bare earth, about -1 to 1: patches, clods and grains, each kind half as large as the one before; what is finer than a pixel is left out
     float tone = 0, often = 1.3, share = .5;
@@ -247,17 +334,119 @@ float bare(float2 p, float pixel) {   // bare earth, about -1 to 1: patches, clo
     }
     return tone;
 }
+
+float hangs(float2 p) {   // how high over the ground the lowest thing is, metres
+    const float4 g = float4(p.x, ground, p.y, 1);
+    const float d = underMap.SampleLevel(outside, float2(dot(underU, g), dot(underV, g)), 0);
+    return d < 1 ? d * underSpan.z - dot(underD, g) : 1000;
+}
+float trodden(float2 p) {   // 0 to 1: beside what stands on the ground nothing grows, and people walk there
+    float sum = 0;
+    [unroll] for (uint k = 0; k < 8; ++k) {
+        float2 o;
+        sincos(k * 2.3999632, o.y, o.x);
+        sum += hangs(p + o * (.25 + .22 * k) * clamp(reach * .12, .1, 1.5)) < .5;
+    }
+    return sum / 8;
+}
+float grows(float2 p) {   // 0 bare earth, 1 thick grass
+    const float wild = many(p * .11, 3) / .875, fine = many(p * .9 + 40, 3) / .875;
+    return meadow * saturate((wild * .75 + fine * .45 - .29 - .85 * trodden(p)) * 5);
+}
+
+float3 grass_tint(float broad) { return lerp(float3(1.12, .98, .80), float3(.74, .86, .72), saturate(broad * 1.8 - .4)); }
+
 float4 PSGround(Lies i) : SV_Target {
     const float2 p = i.at.xz / reach;
-    const float pixel = max(length(ddx(p)), length(ddy(p))), step_ = max(.004, pixel);
-    const float tone = bare(p, pixel), rises = (tone - bare(p + normalize(sunWay.xz) * step_, pixel)) / step_;   // towards the sun: that side is lit
-    const float3 colour = earth * (1 + .36 * tone) * lerp(float3(.96, 1, 1.06), float3(1.05, 1, .92), saturate(tone * .8 + .5));
-    const float3 up = float3(0, 1, 0), u = chance(i.clip.xy);
+    const float pixel = max(length(ddx(p)), length(ddy(p)));
+    float3 colour, n = float3(0, 1, 0);
+    float rough = 1, deep = 1;
+    [branch] if (pictures > 0) {
+        const float2 q = i.at.xz / 2.5, dx = ddx(q), dy = ddy(q);
+        const float patch_ = patches(i.at.xz * .23), green = grows(i.at.xz), stones = saturate(many(i.at.xz * .31 + 9, 3) * 4 - 1.6);
+        const Bit grass = photograph(0, q, dx, dy, patch_), soil = photograph(1, q * 1.13 + .37, dx * 1.13, dy * 1.13, patch_), grit = photograph(2, q, dx, dy, patch_);
+        const float g1 = saturate((stones - .5 + (grit.shape.z - soil.shape.z)) * 4 + .5);
+        const float3 bed = muted(lerp(soil.colour, grit.colour, g1), .72);
+        const float4 bedShape = lerp(soil.shape, grit.shape, g1);
+        const float g0 = saturate((green - .5) * 2.2 + (grass.shape.z - bedShape.z) + .5);   // the blades stand out of the earth where both meet
+        const float4 shape = lerp(bedShape, grass.shape, g0);
+        const float broad = many(i.at.xz * .037 + 3, 4) / .94;
+        colour = lerp(bed * 1.3, muted(grass.colour, .66) * grass_tint(broad), g0) * lerp(.72, 1.28, broad) * lerp(1, lerp(.74, 1.2, many(i.at.xz * 1.3 + 21, 3) / .875), .8 * g0);
+        n = normalize(float3((shape.xy * 2 - 1) * 1.3, 1).xzy);
+        rough = shape.w;
+        deep = lerp(.45, 1, saturate(shape.z * 1.6));
+    } else {
+        const float step_ = max(.004, pixel), tone = bare(p, pixel), rises = (tone - bare(p + normalize(sunWay.xz) * step_, pixel)) / step_;   // towards the sun: that side is lit
+        colour = earth * (1 + .36 * tone) * lerp(float3(.96, 1, 1.06), float3(1.05, 1, .92), saturate(tone * .8 + .5));
+        n.xz = normalize(sunWay.xz) * clamp(rises * .012, -.22, .22);
+    }
+    const float3 up = float3(0, 1, 0), u = chance(i.clip.xy), v = normalize(eye - i.at);
     const float4 sky = quad_mean(float4(sky_around(i.at, up, up, up, 1, u).sky, any(sunLight > 0) ? sun_seen(i.at, up, u.x) : 0), i.clip.xy);
-    const float3 light = colour / PI * (openSky * sky.rgb + sunLight * max(sunWay.y + clamp(rises * .012, -.22, .22), 0) * sky.a);
-    const float3 way = normalize(i.at - eye);
-    const float far = length(i.at.xz - float2(middleX, middleZ)) / reach;
-    return float4(lerp(light, sky_at(normalize(float3(way.x, 1e-3, way.z)), 0), 1 - exp(-far * far / 90)), 1);   // into the haze of the horizon
+    const Around near_ = around(i.at, up, n, u.yzx, dot(sky.rgb, 1. / 3));
+    const float4 back = quad_mean(float4(near_.light, near_.free), i.clip.xy);
+    float3 light = colour * (deep * back.a * openSky * sky.rgb / PI + back.rgb + sunLight * max(dot(n, sunWay), 0) * sky.a * lerp(.75, 1, deep) / PI);
+    const float edge = pow(1 - saturate(dot(n, v)), 5) * (1 - rough) * (1 - rough);
+    light += sky_at(reflect(-v, n), rough) * edge * sky.rgb;
+    return float4(hazed(light, i.at), 1);
+}
+
+// Grass: blades without a buffer. Every call draws the cells of one ring round the eye; a ring farther out has cells twice as large and blades twice as wide. A cell always gets the same
+// blade, so that nothing moves when the eye does. lineColor: the first cell, cells in a row, the size of a cell; baseColor.x: where the ring before ends.
+struct Blade { float4 clip : SV_Position; float3 at : POSITION0; float3 normal : NORMAL; float3 colour : COLOR0; float2 seen : TEXCOORD0; };
+Blade VSGrass(uint id : SV_VertexID, uint which : SV_InstanceID) {
+    Blade o = (Blade)0;
+    const uint row = (uint)lineColor.z;
+    const float cell = lineColor.w;
+    const float2 c = lineColor.xy + float2(which % row, which / row);
+    const float r0 = speck(c + 11.7), r1 = speck(c + 101.3), r2 = speck(c * 1.7 + 53.1), r3 = speck(c * 2.3 + 7.9);
+    const float2 p = (c + float2(r0, r1)) * cell;
+    const float3 root = float3(p.x, ground, p.y), to = eye - root;
+    const float4 middle = mul(float4(root, 1), viewProj);
+    o.clip = float4(0, 0, -1, 1);   // nothing, unless it is seen and something grows there
+    const float2 off = abs(p - eye.xz);
+    if (max(off.x, off.y) < baseColor.x || middle.w <= planes.x || any(abs(middle.xy) > middle.w * 1.08 + .3)) return o;
+    const float green = grows(p), wild = many(p * .5 + 71, 2) / .75;
+    const float high = lerp(.035, .15, r2 * r2) * lerp(.55, 1.5, wild) * lerp(.5, 1, green);
+    if (r3 > green * 1.1 - .05 || hangs(p) < high + .02 || hangs(p + .06) < .02 || hangs(p - .06) < .02) return o;
+    const float t = (id >> 1) / 3., side = id == 6 ? 0 : (id & 1) * 2. - 1, pixel = 2 * middle.w / (size.y * length(float3(viewProj._12, viewProj._22, viewProj._32)));
+    float2 lean, across_;
+    sincos(r0 * 2 * PI + 3 * wild, lean.y, lean.x);
+    const float2 square = normalize(float2(-to.z, to.x) + 1e-4);
+    across_ = normalize(lerp(float2(-lean.y, lean.x), square, .55) + 1e-3);
+    const float bend = lerp(.15, .9, r1), wide = max(lerp(.10, .22, r2) * min(cell, .10) + .0016, pixel * .55) * (1 - pow(t, 1.6) * .85);
+    float3 at = root;
+    at.xz += across_ * side * wide * .5 + lean * bend * high * t * t;
+    at.y += high * t * (1 - .35 * bend * t);
+    o.at = at;
+    o.clip = mul(float4(at, 1), viewProj);
+    o.normal = normalize(float3(lean.x * -.35, 1, lean.y * -.35) + float3(across_.y, 0, -across_.x) * .35 * (r3 * 2 - 1));
+    const float broad = many(p * .037 + 3, 4) / .94;
+    float3 tone = muted(groundColour.SampleLevel(aniso, float3(p / 2.5, 0), 5).rgb, .66) * grass_tint(broad) * lerp(.72, 1.28, broad);
+    tone = lerp(tone, tone.g * float3(1.60, 1.22, .76), step(.86, r1) * .8 + .12 * wild);   // some dry ones
+    o.colour = tone * lerp(.75, 1.45, r2) * lerp(.30, 1.35, t);
+    float open = 0, all = 0;   // the sky and the sun at its foot
+    const float4 g = float4(root + float3(0, high * .5, 0), 1);
+    [loop] for (uint i = 0; i < 8 && i < (uint)skies; ++i) {
+        const float h = skyMap.SampleLevel(outside, float3(dot(skyU[i], g), dot(skyV[i], g), i), 0);
+        all -= skyD[i].y;
+        open -= h < 1 && dot(skyD[i], g) - h * skySpan[i].z > skySpan[i].w * 2 ? 0 : skyD[i].y;
+    }
+    float sunny = 0;
+    [unroll] for (uint k = 0; k < 4; ++k) {
+        float2 w;
+        sincos(k * PI / 2 + r0 * 6, w.y, w.x);
+        const float s = sunMap.SampleLevel(outside, float2(dot(sunU, g), dot(sunV, g)) + w * sunSpan.xy * sunSpan.w * 2.5, 0);
+        sunny += s < 1 && dot(sunD, g) - s * sunSpan.z > sunSpan.w * 2 ? 0 : .25;
+    }
+    o.seen = float2(sunny, open / max(all, 1e-3)) * lerp(.35, 1, t);   // the others stand round its foot
+    return o;
+}
+float4 PSGrass(Blade i) : SV_Target {
+    const float3 n = normalize(i.normal), v = normalize(eye - i.at);
+    const float through = pow(saturate(dot(-v, sunWay)), 3) * .9;   // a blade against the sun shines
+    float3 light = i.colour * (sunLight * (saturate(dot(n, sunWay) * .8 + .2) + through) * i.seen.x + openSky * i.seen.y) / PI;
+    light += earth * sunLight * sunWay.y * i.seen.x * i.colour * .3;
+    return float4(hazed(light, i.at), 1);
 }
 
 struct Behind { float4 clip : SV_Position; float2 at : TEXCOORD0; };
@@ -267,11 +456,32 @@ Behind VSSky(uint id : SV_VertexID) {
     o.clip = float4(o.at, 1, 1);   // behind everything
     return o;
 }
+float cloud(float2 p) {
+    const float2 bent = p + (float2(many(p * .7 + 5, 3), many(p * .7 + 31, 3)) - .45) * 1.1;
+    return saturate((many(bent, 6) - lerp(.66, .22, cover)) * lerp(3.4, 2.2, cover));
+}
 float4 PSSky(Behind i) : SV_Target {
     const float3 d = normalize(ahead + across * i.at.x + upward * i.at.y);
-    float3 c = sky_at(float3(d.x, max(d.y, 0), d.z), 0) * (d.y < 0 ? 1 / (1 - 1.2 * d.y) : 1);
+    const float3 low = sky_at(normalize(float3(d.x, .02, d.z)), 0);
+    if (d.y < 0) return float4(low, 1);
+    float3 c = sky_at(d, 0);
     const float off = length(cross(d, sunWay));
     if (dot(d, sunWay) > 0) c += sunLight * 6 * smoothstep(sunWidth * 1.15, sunWidth * .85, off);
+    if (cover > 0) {   // clouds as one sheet, lit from the side of the sun
+        const float2 p = d.xz / (d.y + .16) * 1.5 + 4, toward = normalize(sunWay.xz + 1e-4) * .16;
+        const float thick = cloud(p), shade = saturate(thick * .9 + (cloud(p + toward) + cloud(p + toward * 2.2)) * .45 - .15);
+        const float rim = pow(saturate(dot(d, sunWay)), 12);
+        const float3 bright = sunLight * lerp(.21, .5, rim) + openSky * .20, dark = openSky * .17 + sunLight * .035;
+        c = lerp(c, lerp(lerp(bright, dark, shade), low, exp(-d.y * 9) * .85), smoothstep(0, .35, thick) * smoothstep(.0, .06, d.y));
+    }
+    const float turn_ = atan2(d.x, d.z), fine = max(fwidth(d.y), 1e-5);
+    [unroll] for (int k = 0; k < 3; ++k) {   // hills with woods on them, the farthest first
+        const float often = 3.1 + k * 2.3, seed = 13.7 * k;
+        const float2 round = float2(sin(turn_), cos(turn_)) * often + seed;
+        const float ridge = (.062 - .017 * k) * (.35 + 1.1 * many(round, 4)) + .0022 * (k + 1) * (many(round * 60, 2) - .3);
+        const float3 wood = lerp(float3(.030, .036, .030), float3(.045, .050, .030), meadow) * (sunLight * .30 + openSky) / PI;
+        c = lerp(c, lerp(low, wood, (.16 + .19 * k) * smoothstep(-.004, .034 - .006 * k, d.y)), smoothstep(-fine, fine, ridge - d.y));   // mist lies at their feet
+    }
     return float4(c, 1);
 }
 
@@ -282,7 +492,6 @@ float4 PSAverage(Flat i) : SV_Target {   // the samples of a pixel, a bright one
     [unroll] for (int s = 0; s < 4; ++s) { const float3 c = drawn.Load((int2)i.clip.xy, s).rgb; sum += c / (1 + most(c)); }
     return float4(sum / 4, 1);
 }
-float3 light_of(float3 held) { return held / max(1 - most(held), 5e-4); }
 
 float4 PSGlare(Flat i) : SV_Target {   // what is brighter than white, at a quarter of the size; lineColor: the size of the picture that is read
     const int2 at = (int2)i.clip.xy * 4, end = (int2)lineColor.xy - 1;

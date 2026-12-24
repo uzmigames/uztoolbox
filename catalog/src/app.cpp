@@ -301,6 +301,16 @@ void App::clear_card() {
     model_changed_ = true;
 }
 
+static bool has_meadow(const std::filesystem::path& biomes, const Entry* entry) {   // what grows in the country it belongs to, for the mode Render: "ground": "grass" in the list of biomes
+    if (!entry) return false;
+    try {
+        std::ifstream in(biomes);
+        const auto list = nlohmann::json::parse(in);
+        for (const auto& b : list.at("biomes")) if (b.value("name", "") == entry->group) return b.value("ground", "") == "grass";
+    } catch (const nlohmann::json::exception&) {}
+    return false;
+}
+
 void App::apply(Model&& model, bool painted, bool keep) {
     keep = keep && renderer_.model();
     std::string clip, object, piece;   // what the owner is looking at, carried over to a newer version of the same model
@@ -312,6 +322,7 @@ void App::apply(Model&& model, bool painted, bool keep) {
     own_piece_ = -1;
     opening_ = false;
     renderer_.open(std::move(model), painted);
+    renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", has_meadow(root_ / "Environments/biomes.json", find(library_, open_id()).entry));
     stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();

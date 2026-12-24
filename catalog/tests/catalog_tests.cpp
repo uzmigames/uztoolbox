@@ -612,7 +612,7 @@ void test_program(const fs::path& work) {
     hand.wheel(3);
     CHECK(view.uv_zoom > 1.2f);
     hand.click(505, 19);   // out of doors: a sky behind it, another weather, the sun from elsewhere
-    CHECK(view.mode == Mode::Render && app.mode() == Mode::Render && seen(788, 434).r > 80 && seen(788, 434).b < 60 && apart(seen(320, 60), kBack) > 150);
+    CHECK(view.mode == Mode::Render && app.mode() == Mode::Render && seen(788, 434).r > 80 && seen(788, 434).b * 3 < seen(788, 434).r && apart(seen(320, 60), kBack) > 150);
     hand.click(773, 19);
     CHECK(view.weather == Weather::Evening && seen(320, 60).r > seen(320, 60).b);
     const float sun = view.sun;

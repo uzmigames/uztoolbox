@@ -42,7 +42,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun"},
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye"},
         plain{"ui", "skeleton", "grid", "backdrop", "check"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -155,6 +155,18 @@ int screenshot(App& app, const Arguments& a) {
     if (view.mode == Mode::Render && !app.can_render()) throw std::runtime_error("this model is not painted yet");
     view.weather = choose<Weather>(a.get("light", "sun"), {{"sun", Weather::Sun}, {"evening", Weather::Evening}, {"overcast", Weather::Overcast}});
     if (a.has("sun")) view.sun = std::stof(a.get("sun"));
+    const auto from_where = [&] {   // --eye yaw,pitch,zoom[,x,y,z]: degrees; the last three move the point that is looked at, in metres
+        if (!a.has("eye")) return;
+        std::istringstream in(a.get("eye"));
+        std::vector<float> v;
+        for (std::string part; std::getline(in, part, ',');) v.push_back(std::stof(part));
+        if (v.size() != 3 && v.size() != 6) throw std::runtime_error("--eye takes yaw,pitch,zoom[,x,y,z]");
+        auto& c = view.camera;
+        c.yaw = v[0] * 3.14159265f / 180;
+        c.pitch = v[1] * 3.14159265f / 180;
+        c.zoom = v[2];
+        if (v.size() == 6) c.target = {c.target.x + v[3], c.target.y + v[4], c.target.z + v[5]};
+    };
     view.skeleton = a.has("skeleton");
     view.grid = a.has("grid");
     view.backdrop = a.has("backdrop");
@@ -165,6 +177,7 @@ int screenshot(App& app, const Arguments& a) {
         view.clip = static_cast<int>(at - model->clips.begin());
     }
     view.time = std::stof(a.get("time", "0"));
+    from_where();
     if (model && view.backdrop) view.camera.fit(*model, view.clip, view.time, view.only);   // a picture for the list
     std::string off = a.get("off");
     for (std::size_t at; !off.empty(); off.erase(0, at == std::string::npos ? at : at + 1)) {

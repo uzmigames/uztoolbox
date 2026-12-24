@@ -37,7 +37,7 @@ foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
         DEPENDS src/stage.hlsl VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
-foreach(entry VSDay VSGround VSSky PSDayCut PSDay PSGround PSSky PSAverage PSGlare PSGlareWide PSDevelop)
+foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"

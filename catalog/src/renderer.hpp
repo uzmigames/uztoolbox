@@ -83,6 +83,8 @@ public:
     // Mode::Render: the camera of the view gets its eye, as draw() does it; whoever asks the camera where something is asks after this.
     void stand(View& view) const;
     bool unfinished() const { return day_ && (day_->left > 0 || day_->rounds < kRounds); }   // drawn again, the same view gets better: more of the sky, softer edges
+    // Mode::Render: what lies under a model that brings no ground of its own. `pictures`: the folder of our photographs of ground; without them it is bare earth. `meadow`: grass grows on it.
+    void set_ground(const std::filesystem::path& pictures, bool meadow);
     bool leave_day();                 // gives back what Mode::Render holds; true: it held something, and what it drew last is gone
 
     Texture upload(const Picture& picture, Texel texel, bool mipmaps);
@@ -97,19 +99,23 @@ private:
         Com<ID3D11Texture2D> depth;
         Com<ID3D11DepthStencilView> dsv;
     };
-    static constexpr int kSides = 32, kRounds = 16;   // sides of the sky; pictures of a view at rest that are brought together
+    static constexpr int kSides = 32, kRounds = 32;   // sides of the sky; pictures of a view at rest that are brought together
     struct Depths {   // what lies in the way of one light, or of several of the same size
         Com<ID3D11Texture2D> texture;
         std::vector<Com<ID3D11DepthStencilView>> dsv;
         Com<ID3D11ShaderResourceView> srv;
     };
     struct Day {   // only while Mode::Render is shown
-        Depths sun, sky;
+        Depths sun, sky, under;       // under: seen from below, for what grows on the ground
         int width = 0, height = 0;    // of the whole picture; one that moves takes a corner of it
         Com<ID3D11Texture2D> light, depth;
         Com<ID3D11RenderTargetView> light_rtv;
         Com<ID3D11ShaderResourceView> light_srv;
-        Com<ID3D11DepthStencilView> depth_dsv;
+        Com<ID3D11DepthStencilView> depth_dsv, depth_kept;   // kept: it can be read while it is used
+        Com<ID3D11ShaderResourceView> depth_srv;
+        Com<ID3D11ShaderResourceView> air, ground_colour, ground_shape;   // the sky of this weather; our photographs of ground
+        int air_of = -1;
+        bool ground_asked = false;
         Target sum, halo, halo_temp, whole, part;   // the rounds so far; what shines beyond white; the finished picture, and the small one of what moves
         int part_width = 0, part_height = 0;
         Box box;                      // of the model in the open clip, for the maps of its shadows
@@ -122,14 +128,16 @@ private:
         int view_width = 0, view_height = 0, rounds = 0;
     };
     struct DayShaders {   // made at the first picture, then kept
-        Com<ID3D11VertexShader> model, ground, sky;
-        Com<ID3D11PixelShader> cut, lit, earth, behind, average, glare, glare_wide, develop;
+        Com<ID3D11VertexShader> model, ground, sky, grass;
+        Com<ID3D11PixelShader> cut, lit, earth, blade, behind, average, glare, glare_wide, develop;
         Com<ID3D11Buffer> constants;
         Com<ID3D11SamplerState> outside;
         Com<ID3D11BlendState> mix;
     };
     void enter_day(int width, int height);
     Depths depths(int size, int count);
+    void load_ground();
+    Com<ID3D11ShaderResourceView> pictures(const std::vector<Picture>& layers, bool colour);
     ID3D11ShaderResourceView* draw_day(const View& view, int width, int height, float scale);
     void pose(const View& view);
     bool begin_clock();
@@ -183,6 +191,8 @@ private:
     DirectX::XMFLOAT4X4 light_{};
     DirectX::XMFLOAT4 floor_{0, 0, 0, 0};
     std::unique_ptr<Day> day_;
+    std::filesystem::path ground_pictures_;
+    bool meadow_ = false;
     DayShaders sunny_;
 };
 
