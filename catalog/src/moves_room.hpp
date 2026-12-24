@@ -24,6 +24,7 @@ public:
     bool running() const;                      // something moves: draw again
     void leave();                              // another tab: the mouse is free again
     void set_scale(float scale) { scale_ = scale; }
+    void start_with(const std::string& id);    // a clip, or "game"; it may still have to be read: then it plays as soon as it is there
     void list(float width);                    // inside the left column
     void middle(ImVec2 at, ImVec2 size, float bar);
     void data(ImVec2 at, ImVec2 size);
@@ -60,7 +61,7 @@ private:
     std::filesystem::path folder_;
     HWND window_;
     float scale_ = 1;
-    std::string status_;
+    std::string status_, wanted_;              // wanted: the clip to play once everything is read
     bool asked_ = false;
     std::unique_ptr<Library3> library_;
     std::unique_ptr<Arena> arena_;

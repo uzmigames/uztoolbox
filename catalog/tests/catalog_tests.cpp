@@ -2043,6 +2043,12 @@ void test_moves(const fs::path& work) {
     for (int i = 0; i < 240; ++i) gone += a.step(1 / 60.f, 1).z;   // round the end of the loop
     CHECK(about(a.pose().hip.y, .90f) && about(a.pose().curl[0], .6f));
 
+    // a window that opens on a clip asks for it before it was read
+    Renderer card;
+    MovesRoom room(card, work / "no such folder", nullptr);
+    room.start_with("run_f");
+    CHECK(!room.ready());
+
     // the script: it leads, it is read again when it was saved, and a mistake in it stops nothing
     const auto play = work / "play";
     auto saved = fs::file_time_type::clock::now();

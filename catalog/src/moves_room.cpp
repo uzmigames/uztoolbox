@@ -73,7 +73,8 @@ void MovesRoom::load(Worker& worker) {
                 arena_->set_body(library_->skeleton, library_->body, got->maps);
                 library_->body = {};   // it is on the card now
                 game_ = std::make_unique<Game>(library_->skeleton, library_->moves, folder_ / "Play", folder_ / "Play/tuning.json");
-            } catch (const std::exception& e) { library_.reset(); status_ = e.what(); }
+            } catch (const std::exception& e) { library_.reset(); status_ = e.what(); return; }
+            if (const auto* clip = library_->moves.clip(wanted_)) choose(*clip);
         };
     });
 }
@@ -99,6 +100,12 @@ void MovesRoom::show_clip(const std::string& id, float seconds, bool on_its_way)
 }
 
 void MovesRoom::show_game() { mode_ = Mode::Game; }
+
+void MovesRoom::start_with(const std::string& id) {
+    if (id == "game") show_game();
+    else if (!ready()) wanted_ = id;
+    else if (const auto* clip = library_->moves.clip(id)) choose(*clip);
+}
 
 void MovesRoom::set_value(const std::string& name, double value) {
     if (!ready()) throw std::runtime_error(status_);

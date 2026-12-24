@@ -1052,8 +1052,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     if (!moves.empty()) {
         app.show_area("Players");
         app.show_moves(true);
-        if (moves == "game") app.moves().show_game();
-        else app.moves().show_clip(moves, 0, false);
+        app.moves().start_with(moves);
     }
     app.start_helpers();
     shell.frame();
