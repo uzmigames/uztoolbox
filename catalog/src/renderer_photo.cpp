@@ -40,7 +40,7 @@ namespace {
 
 using namespace daylight;
 
-constexpr int kNear = 4096, kWide = 8192, kSideNear = 1024, kSideFar = 1024, kFreshNear = 4096, kFreshWide = 4096;   // the maps: of the sun before the eye; of the sun over the meadow and over the country; of one side of the sky
+constexpr int kNear = 4096, kWide = 8192, kSideNear = 1024, kSideFar = 1024, kFresh = 4096;   // the maps: of the sun before the eye; of the sun over the meadow and over the country; of one side of the sky
 constexpr int kPictures = 64;        // of a view at rest, brought together
 constexpr int kTableWide = 128, kTableHigh = 64, kRoundWide = 512, kRoundHigh = 128;
 constexpr float kCell = .625f, kGrid = 120;   // the grid of the light, metres
@@ -65,7 +65,7 @@ struct SceneData {   // as cbuffer Scene
     MapData sun[3], near_side[32], far_side[32];
     XMFLOAT3 cells_at; float cell;
     XMFLOAT3 cells_many; float slab;
-    MapData fresh_near[2], fresh_wide[2];
+    MapData fresh_near, fresh_wide;
     XMFLOAT4 fresh_side, film;
 };
 static_assert(sizeof(SceneData) % 16 == 0);
@@ -98,12 +98,13 @@ struct Renderer::Outdoors {
     Com<ID3D11Buffer> standing;
     Com<ID3D11ShaderResourceView> standing_view;
 
-    Depths sun[3], near_sides, far_sides, fresh_near, fresh_wide;
+    Depths sun[3], near_sides, far_sides, fresh;
     Fit sun_fit[3]{}, near_fit[kSides]{}, far_fit[kSides]{};
     XMFLOAT3 near_at{1e9f, 0, 0}, wide_at{1e9f, 0, 0}, side_at[kSides]{}, sides_way[kSides]{};
     int side_next = 0;
     XMFLOAT4 sun_key{0, 0, 0, 0};
-    bool sun_moved = true, off_centre = false;   // the maps of the sun lie elsewhere now; they are drawn from the edge of its disc
+    bool sun_moved = true;           // it stands elsewhere now
+    bool off_centre[3]{};            // the maps that were drawn from another point of its disc than the middle
 
     Com<ID3D11ShaderResourceView> table;
     Target panorama, side_light;
@@ -218,8 +219,7 @@ void Renderer::enter_photo() {
     o->sun[2] = depths(kWide, 1);
     o->near_sides = depths(kSideNear, kSides);
     o->far_sides = depths(kSideFar, kSides);
-    o->fresh_near = depths(kFreshNear, 2);
-    o->fresh_wide = depths(kFreshWide, 2);
+    o->fresh = depths(kFresh, 2);
 
     const CD3D11_TEXTURE2D_DESC p(DXGI_FORMAT_R16G16B16A16_FLOAT, kRoundWide, kRoundHigh, 1, 0, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS);
     check(device_->CreateTexture2D(&p, nullptr, &o->panorama.texture), "no memory for the sky");
@@ -428,7 +428,7 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     XMVECTOR eye = XMLoadFloat3(&view.camera.target) + toward * away;
     XMFLOAT3 foot;
     XMStoreFloat3(&foot, eye);
-    const float r = std::sqrt((round + .5f) / kPictures) * std::min(p.lens, away * .01f), lens_x = r * std::cos(round * 2.3999632f), lens_y = r * std::sin(round * 2.3999632f);   // each picture looks through another place of the lens
+    const float opening = std::min(p.lens, away * .01f), r = std::sqrt((round + .5f) / kPictures) * opening, lens_x = r * std::cos(round * 2.3999632f), lens_y = r * std::sin(round * 2.3999632f);   // each picture looks through another place of the lens
     eye += right * lens_x + up * lens_y;
     const float shift_x = lens_x / (away * half * aspect), shift_y = lens_y / (away * half), near_ = std::min(.08f, away * .05f), far_ = 1400;
     XMStoreFloat3(&c.eye, eye);
@@ -486,20 +486,25 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     o.sky_key = sky_key;
 
     // which maps are drawn anew
-    const bool rests = round > 0, sun_shines = p.sunlight > 0, all_new = o.sun_moved || rests || o.off_centre;
-    const bool sun_new[3] = {all_new || near_moved, all_new || wide_moved, all_new};
-    XMVECTOR from_sun = sun;
-    if (rests) {   // the disc of the sun, point by point
+    const bool rests = round > 0, sun_shines = p.sunlight > 0;
+    bool sun_new[3] = {o.sun_moved || near_moved, o.sun_moved || wide_moved, o.sun_moved};
+    if (rests) sun_new[round % 2 ? 0 : round % 4 ? 1 : 2] = true;   // at rest each picture has one of them from a new point of the disc: the shadows of what is near are the sharpest and get the most
+    else if (!o.sun_moved) for (int i = 0, left = 1; i < 3; ++i)     // and when it is left they come back to the middle one by one
+        if (o.off_centre[i] && !sun_new[i] && left-- > 0) sun_new[i] = true;
+    const auto from_sun = [&](int n) {   // the disc of the sun, point by point
+        if (!rests) return sun;
         const XMVECTOR side = XMVector3Normalize(XMVector3Cross(XMVectorSet(0, 1, 0, 0), sun)), over = XMVector3Cross(sun, side);
-        const float far_out = c.sun_wide * std::sqrt(std::fmod(round * .7548777f, 1.f)), a = round * 2.3999632f;
-        from_sun = XMVector3Normalize(sun + side * (far_out * std::cos(a)) + over * (far_out * std::sin(a)));
-    }
-    o.off_centre = rests;
+        const float far_out = c.sun_wide * std::sqrt(std::fmod((n + .5f) * .7548777f, 1.f)), a = n * 2.3999632f;
+        return XMVector3Normalize(sun + side * (far_out * std::cos(a)) + over * (far_out * std::sin(a)));
+    };
     o.sun_moved = false;
     c.resting = rests;
     const int sizes[3] = {kNear, kWide, kWide};
     for (int i = 0; i < 3; ++i) {
-        if (sun_new[i]) o.sun_fit[i] = fit(from_sun, boxes[i], sizes[i]);
+        if (sun_new[i]) {
+            o.sun_fit[i] = fit(from_sun(round / (i ? 4 : 2)), boxes[i], sizes[i]);
+            o.off_centre[i] = rests;
+        }
         c.sun[i] = told(o.sun_fit[i]);
     }
     std::vector<int> sides;   // of the sky: all at first; then those whose place the eye has left; at rest others, from ways between those before
@@ -509,14 +514,13 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
             XMStoreFloat3(&o.sides_way[o.side_next], side_way(o.side_next));
         }
     } else {
-        const std::size_t most = rests ? 6 : 3;
+        const std::size_t most = rests ? 5 : 3;
         for (int i = 0; i < kSides && sides.size() < most; ++i)
             if (std::memcmp(&o.side_at[i], &o.near_at, sizeof(XMFLOAT3))) sides.push_back(i);
-        for (int i = 0; rests && i < 2; ++i, ++o.side_next) {
+        if (rests) {
             const int slot = o.side_next % kSides;
-            XMStoreFloat3(&o.sides_way[slot], side_way(o.side_next));
-            (i ? c.fresh_side.y : c.fresh_side.x) = static_cast<float>(slot);
-            c.fresh_side.z = 2;
+            XMStoreFloat3(&o.sides_way[slot], side_way(o.side_next++));
+            c.fresh_side = {static_cast<float>(slot), 1, 0, 0};
             if (std::find(sides.begin(), sides.end(), slot) == sides.end()) sides.push_back(slot);
         }
     }
@@ -530,11 +534,11 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
         c.near_side[i] = told(o.near_fit[i]);
         c.far_side[i] = told(o.far_fit[i]);
     }
-    Fit fresh[2][2];
-    for (int i = 0; i < 2 && c.fresh_side.z > 0; ++i) {
-        const XMVECTOR way = XMLoadFloat3(&o.sides_way[static_cast<int>(i ? c.fresh_side.y : c.fresh_side.x)]);
-        c.fresh_near[i] = told(fresh[0][i] = fit(way, near_box, kFreshNear));
-        c.fresh_wide[i] = told(fresh[1][i] = fit(way, boxes[1], kFreshWide));
+    Fit fresh[2];
+    if (c.fresh_side.y > 0) {
+        const XMVECTOR way = XMLoadFloat3(&o.sides_way[static_cast<int>(c.fresh_side.x)]);
+        c.fresh_near = told(fresh[0] = fit(way, near_box, kFresh));
+        c.fresh_wide = told(fresh[1] = fit(way, boxes[1], kFresh));
     }
     c.cells_at = o.cells_at;
     c.cell = kCell;
@@ -604,9 +608,9 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
         cast(o.near_fit[i], o.near_sides.dsv[i].Get(), kSideNear, Standing);
         cast(o.far_fit[i], o.far_sides.dsv[i].Get(), kSideFar, Standing);
     }
-    for (int i = 0; i < 2 && c.fresh_side.z > 0; ++i) {
-        cast(fresh[0][i], o.fresh_near.dsv[i].Get(), kFreshNear, Standing);
-        cast(fresh[1][i], o.fresh_wide.dsv[i].Get(), kFreshWide, Standing);
+    if (c.fresh_side.y > 0) {
+        cast(fresh[0], o.fresh.dsv[0].Get(), kFresh, Standing);
+        cast(fresh[1], o.fresh.dsv[1].Get(), kFresh, Standing);
     }
 
     // the light that goes on from thing to thing
@@ -692,14 +696,13 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_dsv.Get());
     context_->ClearRenderTargetView(day.light_rtv.Get(), black);
     context_->ClearDepthStencilView(day.depth_dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-    const float fine = round ? 4.f : .3f;   // a picture that moves has lighter plants
+    const float fine = round ? 1.f : .1f;   // a picture that moves has lighter plants
     draw_standing(static_cast<int>(Draws::First), Standing | Earth, seen, static_cast<float>(height), fine, .3f);
     ID3D11ShaderResourceView* light[6];
     for (int i = 0; i < 6; ++i) light[i] = o.cells_view[i].Get();
     context_->PSSetShaderResources(8, 7, maps);
     context_->PSSetShaderResources(15, 6, light);
-    ID3D11ShaderResourceView* fine_sides[] = {o.fresh_near.srv.Get(), o.fresh_wide.srv.Get()};
-    context_->PSSetShaderResources(31, 2, fine_sides);
+    context_->PSSetShaderResources(31, 1, o.fresh.srv.GetAddressOf());
     context_->PSSetShaderResources(21, 1, o.side_light.srv.GetAddressOf());
     context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_kept.Get());
     context_->OMSetDepthStencilState(s.same.Get(), 0);
@@ -716,7 +719,7 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     }
     context_->OMSetRenderTargets(0, nullptr, nullptr);
     context_->PSSetShaderResources(8, 20, nothing);
-    context_->PSSetShaderResources(31, 2, nothing);
+    context_->PSSetShaderResources(31, 1, nothing);
 
     // from the light to the picture
     const auto pass = [&](ID3D11PixelShader* shader, const Target& to, UINT slot, ID3D11ShaderResourceView* from, int w, int h, const XMFLOAT4& what, float share = 1) {
@@ -733,7 +736,9 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
         context_->OMSetRenderTargets(0, nullptr, nullptr);
         context_->PSSetShaderResources(slot, 1, nothing);
     };
-    pass(s.gather.Get(), day.sum, 24, day.light_srv.Get(), width, height, {}, 1.f / (round + 1));
+    context_->PSSetShaderResources(25, 1, day.depth_srv.GetAddressOf());
+    pass(s.gather.Get(), day.sum, 24, day.light_srv.Get(), width, height, {opening * height / (2 * half) / std::sqrt(static_cast<float>(kPictures)), 1 / away, 0, 0}, 1.f / (round + 1));
+    context_->PSSetShaderResources(25, 1, nothing);
     ++day.rounds;
     const int across = (width + 3) / 4, down = (height + 3) / 4;
     pass(s.bloom.Get(), day.halo, 26, day.sum.srv.Get(), across, down, {static_cast<float>(width), static_cast<float>(height), 0, 0});
