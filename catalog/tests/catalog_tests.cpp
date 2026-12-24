@@ -1934,7 +1934,7 @@ Moves small_moves(const Skeleton& s) {
     m.frames = 400;
     for (int f = 0; f < m.frames; ++f) {
         const bool walks = f >= 200;
-        m.head_.push_back({0, walks ? (f - 200) * 1.2f / kMotionRate : 0, 0, {0, walks ? .90f : .93f, 0}, 3});
+        m.head_.push_back({0, walks ? (f - 200) * 1.2f / kMotionRate : 0, 0, {0, walks ? .90f : .93f, 0}, 3, {walks ? .6f : .1f, 0}});
         Moves::Turns t{};
         for (auto& q : t.q) q[3] = 32767;
         m.turns_.push_back(t);
@@ -1999,6 +1999,23 @@ void test_moves(const fs::path& work) {
         last = places[knee];
     }
 
+    // a finger hangs, closes with its hand, and stays with it when a leg is moved
+    auto held = s;
+    const int hand = held.bone("hand_l"), finger = static_cast<int>(held.names.size());
+    held.names.push_back("index_01_l"); held.parent.push_back(hand); held.moving_at.push_back(-1);
+    held.place.push_back({0, -.1f, 0}); held.rest_place.push_back(held.rest_place[hand] + Vec3{0, -.1f, 0});
+    held.turn.push_back({}); held.rest_turn.push_back({});
+    held.fingers.push_back({finger, 0, catalog::about({1, 0, 0}, .2f), catalog::about({1, 0, 0}, 1.2f)});
+    BodyPose fist = m.pose(0);
+    for (const auto& [amount, angle] : {std::pair(0.f, .2f), std::pair(1.f, 1.2f), std::pair(5.f, 1.2f)}) {
+        fist.curl = {amount, 0};
+        stand_body(held, {}, {}, fist, places, turns);
+        CHECK(about(as_vector(turns[finger]).x, angle) && about(places[finger].y, places[hand].y - .1f));
+        bend_leg(held, 0, {.1f, .1f, .1f}, turns[ankle], places, turns);
+        dress(held, places, turns);
+        CHECK(about(as_vector(turns[finger]).x, angle));
+    }
+
     // the search, and the way from one clip into the next
     Moves::Wanted wanted;
     m.traits(20, wanted.features);
@@ -2019,12 +2036,12 @@ void test_moves(const fs::path& work) {
     a.step(1 / 60.f, 1);
     const float before = a.pose().hip.y;
     a.play(200, 200, true, 30, .1f);
-    CHECK(about(a.pose().hip.y, before, 1e-4f));
+    CHECK(about(a.pose().hip.y, before, 1e-4f) && about(a.pose().curl[0], .1f));
     float gone = 0, lowest = 9;
     for (int i = 0; i < 60; ++i) { const float was = a.pose().hip.y; gone += a.step(1 / 60.f, 1).z; lowest = std::min(lowest, a.pose().hip.y); CHECK(std::abs(a.pose().hip.y - was) < .006f); }
     CHECK(about(gone, 1.2f, .01f) && about(a.pose().hip.y, .90f) && lowest > .895f);
     for (int i = 0; i < 240; ++i) gone += a.step(1 / 60.f, 1).z;   // round the end of the loop
-    CHECK(about(a.pose().hip.y, .90f));
+    CHECK(about(a.pose().hip.y, .90f) && about(a.pose().curl[0], .6f));
 
     // the script: it leads, it is read again when it was saved, and a mistake in it stops nothing
     const auto play = work / "play";

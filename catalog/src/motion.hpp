@@ -17,6 +17,7 @@ inline constexpr float kMotionRate = 60;  // frames a second of everything store
 
 struct Skeleton {
     struct Twist { int bone, limb, end; float share; Vec3 axis; bool far_end; };   // far_end: it follows the roll of the hand or the foot
+    struct Finger { int bone, hand; Quat hangs, closed; };   // hand: 0 the left one
     std::vector<std::string> names;
     std::vector<int> parent;
     std::vector<Vec3> place, rest_place;     // from the parent; in the rest pose
@@ -24,6 +25,7 @@ struct Skeleton {
     std::array<int, kMoving> moving{};
     std::vector<int> moving_at;              // of each bone; -1: it has no keys
     std::vector<Twist> twist;
+    std::vector<Finger> fingers;
     std::vector<std::pair<int, int>> follow;
     int bone(const std::string& name) const;   // throws when there is none
 };
@@ -40,7 +42,7 @@ inline Root moved(const Root& r, const Root& step) {   // the step as it is seen
     const Vec3 to = looking(r.look) * Vec3{step.x, 0, step.z};
     return {r.x + to.x, r.z + to.z, r.look + step.look};
 }
-struct BodyPose { Vec3 hip; std::array<Quat, kMoving> turn; };   // hip: the pelvis seen from the root
+struct BodyPose { Vec3 hip; std::array<Quat, kMoving> turn; std::array<float, 2> curl{}; };   // hip: the pelvis seen from the root; curl: how far each hand is closed, 0 to 1
 
 struct ClipInfo {
     std::string id, title, take, source;
@@ -81,7 +83,7 @@ struct Moves {
     void scale(std::array<float, kFeatures>& features) const;            // from metres to those units
     int span_of(int frame) const;
 
-    struct Head { float x, z, look, hip[3], feet; };
+    struct Head { float x, z, look, hip[3], feet, curl[2]; };
     struct Turns { std::int16_t q[kMoving][4]; };
     std::vector<Head> head_;
     std::vector<Turns> turns_;
@@ -97,7 +99,7 @@ Library3 load_moves(const std::filesystem::path& folder);   // Races/Animations
 using Joints = std::vector<Vec3>;
 using Turned = std::vector<Quat>;
 void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyPose& pose, Joints& places, Turned& turns);   // all bones in the world
-void dress(const Skeleton& s, Joints& places, Turned& turns);          // twist, IK and finger bones after the limbs were changed
+void dress(const Skeleton& s, Joints& places, Turned& turns);          // twist and IK bones after the limbs were changed
 void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, Joints& places, Turned& turns);
 struct Matrix34 { float m[3][4]; };
 void skin(const Skeleton& s, const Joints& places, const Turned& turns, std::vector<Matrix34>& out);
@@ -131,6 +133,7 @@ private:
     Vec3 off_hip_, off_hip_speed_;
     std::array<Quat, kMoving> off_;
     std::array<Vec3, kMoving> off_speed_{};
+    std::array<float, 2> off_curl_{}, off_curl_speed_{};
 };
 
 // Feet that carry stay where they are, on whatever ground there is.

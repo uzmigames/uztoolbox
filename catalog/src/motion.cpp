@@ -37,10 +37,11 @@ template <class T> std::size_t take_all(const std::vector<char>& from, std::size
 }
 
 Vec3 vec(const Json& j) { return {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()}; }
+Quat quat(const Json& j) { return unit(Quat{j[0].get<float>(), j[1].get<float>(), j[2].get<float>(), j[3].get<float>()}); }
 
 void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
     const auto b = bytes_of(file);
-    if (b.size() < 32 || std::memcmp(b.data(), "UZBD", 4) || number<std::uint32_t>(b, 4) != 1) throw std::runtime_error("body.bin is not a body of version 1");
+    if (b.size() < 32 || std::memcmp(b.data(), "UZBD", 4) || number<std::uint32_t>(b, 4) != 2) throw std::runtime_error("body.bin is not a body of version 2");
     const auto text = number<std::uint32_t>(b, 8), points = number<std::uint32_t>(b, 12), corners = number<std::uint32_t>(b, 16);
     if (text > b.size() - 32) throw std::runtime_error("body.bin ends too early");
     const auto j = Json::parse(b.begin() + 32, b.begin() + 32 + text);
@@ -50,8 +51,7 @@ void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
     s.moving_at.assign(n, -1);
     for (int i = 0; i < n; ++i) {
         s.place.push_back(vec(j.at("place")[i]));
-        const auto& q = j.at("turn")[i];
-        s.turn.push_back(unit(Quat{q[0].get<float>(), q[1].get<float>(), q[2].get<float>(), q[3].get<float>()}));
+        s.turn.push_back(quat(j.at("turn")[i]));
         const int p = s.parent.at(i);
         if (p >= i) throw std::runtime_error("body.bin: a bone comes before its parent");
         s.rest_place.push_back(p < 0 ? s.place[i] : s.rest_place[p] + s.rest_turn[p] * s.place[i]);
@@ -65,9 +65,9 @@ void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
         s.twist.push_back({t.at("bone"), limb, end, t.at("share"), unit(s.place.at(end)), s.names.at(limb).starts_with("lowerarm") || s.names.at(limb).starts_with("calf")});
     }
     for (const auto& f : j.at("follow")) s.follow.emplace_back(f[0].get<int>(), f[1].get<int>());
-    for (const auto& f : j.at("loose")) {   // bones without keys that do not hang as in the rest pose: the fingers
-        const auto& q = f[1];
-        s.turn.at(f[0].get<std::size_t>()) = unit(Quat{q[0].get<float>(), q[1].get<float>(), q[2].get<float>(), q[3].get<float>()});
+    for (const auto& f : j.at("fingers")) {
+        s.fingers.push_back({f.at("bone"), f.at("hand"), quat(f.at("hangs")), quat(f.at("closed"))});
+        if (const auto& one = s.fingers.back(); one.bone < 1 || one.bone >= n || one.hand < 0 || one.hand > 1) throw std::runtime_error("body.bin: a finger without its bone");
     }
     mesh.maps = j.at("maps").get<std::map<std::string, std::string>>();
     take_all(b, take_all(b, 32 + text, mesh.vertices, points), mesh.indices, corners);
@@ -77,7 +77,7 @@ void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
 
 void read_moves(const std::filesystem::path& file, Moves& m) {
     const auto b = bytes_of(file);
-    if (b.size() < 16 || std::memcmp(b.data(), "UZMV", 4) || number<std::uint32_t>(b, 4) != 1) throw std::runtime_error("moves.bin is not a set of animations of version 1");
+    if (b.size() < 16 || std::memcmp(b.data(), "UZMV", 4) || number<std::uint32_t>(b, 4) != 2) throw std::runtime_error("moves.bin is not a set of animations of version 2");
     const auto text = number<std::uint32_t>(b, 8), frames = number<std::uint32_t>(b, 12);
     if (text > b.size() - 16) throw std::runtime_error("moves.bin ends too early");
     const auto j = Json::parse(b.begin() + 16, b.begin() + 16 + text);
@@ -133,6 +133,7 @@ BodyPose Moves::pose(int frame) const {
         const auto* q = turns_[frame].q[k];
         p.turn[k] = unit(Quat{q[0] / 32767.f, q[1] / 32767.f, q[2] / 32767.f, q[3] / 32767.f});
     }
+    p.curl = {head_[frame].curl[0], head_[frame].curl[1]};
     return p;
 }
 
@@ -141,6 +142,7 @@ BodyPose blended(const BodyPose& a, const BodyPose& b, float t) {
     BodyPose out;
     out.hip = mix(a.hip, b.hip, t);
     for (int k = 0; k < kMoving; ++k) out.turn[k] = mix(a.turn[k], b.turn[k], t);
+    for (int k = 0; k < 2; ++k) out.curl[k] = a.curl[k] + (b.curl[k] - a.curl[k]) * t;
     return out;
 }
 }  // namespace
@@ -311,15 +313,15 @@ void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyP
         places[i] = places[p] + turns[p] * (k == 0 ? pose.hip : s.place[i]);
         turns[i] = turns[p] * (k >= 0 ? pose.turn[k] : s.turn[i]);
     }
+    for (const auto& f : s.fingers) {   // each one after the one it hangs on
+        const int p = s.parent[f.bone];
+        places[f.bone] = places[p] + turns[p] * s.place[f.bone];
+        turns[f.bone] = turns[p] * mix(f.hangs, f.closed, std::clamp(pose.curl[f.hand], 0.f, 1.f));
+    }
     dress(s, places, turns);
 }
 
 void dress(const Skeleton& s, Joints& places, Turned& turns) {
-    for (std::size_t i = 1; i < s.names.size(); ++i)   // fingers follow the hand
-        if (const int p = s.parent[i]; s.moving_at[i] < 0 && p > 0) {
-            places[i] = places[p] + turns[p] * s.place[i];
-            turns[i] = turns[p] * s.turn[i];
-        }
     for (const auto& t : s.twist) {
         const Quat& limb = turns[t.limb];
         const float angle = t.far_end ? t.share * roll_about(back(limb) * turns[t.end] * back(s.turn[t.end]), t.axis)
@@ -399,6 +401,10 @@ void Animator::play(int first, int frames, bool loop, float at, float blend) {
             off_[k] = near_side(unit(off_[k] * old.turn[k] * back(source_.turn[k])));
             off_speed_[k] = off_speed_[k] + (as_vector(old.turn[k] * back(old_before.turn[k])) - as_vector(source_.turn[k] * back(before_.turn[k]))) * kMotionRate;
         }
+        for (int k = 0; k < 2; ++k) {
+            off_curl_[k] += old.curl[k] - source_.curl[k];
+            off_curl_speed_[k] += ((old.curl[k] - old_before.curl[k]) - (source_.curl[k] - before_.curl[k])) * kMotionRate;
+        }
     }
     show();
 }
@@ -406,6 +412,7 @@ void Animator::play(int first, int frames, bool loop, float at, float blend) {
 void Animator::show() {
     pose_.hip = source_.hip + off_hip_;
     for (int k = 0; k < kMoving; ++k) pose_.turn[k] = unit(off_[k] * source_.turn[k]);
+    for (int k = 0; k < 2; ++k) pose_.curl[k] = source_.curl[k] + off_curl_[k];
 }
 
 Root Animator::step(float dt, float rate) {
@@ -421,6 +428,7 @@ Root Animator::step(float dt, float rate) {
         fade(x, off_speed_[k], blend_, dt);
         off_[k] = from_vector(x);
     }
+    for (int k = 0; k < 2; ++k) fade(off_curl_[k], off_curl_speed_[k], blend_, dt);
     show();
     if (dt > 0) hip_speed_ = (pose_.hip - hip) * (1 / dt) + Vec3{way.x, 0, way.z} * (1 / dt);
     return way;
