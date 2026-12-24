@@ -235,7 +235,7 @@ Skin skin_of(Mid i, Part p) {
         s.glow = melt_colour(i.b.b) * .5;
     } else if (kind == EMBER) {
         s.colour = 0;
-        s.glow = melt_colour(i.a.r) * 14;
+        s.glow = melt_colour(i.a.r) * 14 * p.tune.x;
     } else {
         s.rough = 1;
     }
