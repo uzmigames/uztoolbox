@@ -3,6 +3,7 @@
 // picture itself; a ground of our own photographs with grass on it; clouds and hills far behind; the curve of AgX.
 // The studio of shaders.hlsl is what the maps are judged by, and stays as it is. This one is for looking. Metres, Y up, linear light.
 #include "shaders.hlsl"
+#include "skin.hlsli"
 
 static const uint SKY = 32;
 cbuffer Day : register(b2) {
@@ -81,7 +82,7 @@ float4 quad_mean(float4 v, float2 pixel) {
 }
 
 // How much of the sun is seen: first what is in the way and how far, then as wide a look as that makes the edge soft.
-float sun_seen(float3 at, float3 flat_, float around) {
+float2 sun_looked(float3 at, float3 flat_, float around, float softest) {   // and, in metres, how wide the edge of the shadow is there. softest: how wide it is at least
     const float facing = dot(flat_, sunWay), texel = sunSpan.w;
     if (facing <= 0) return 0;
     const float4 from = float4(at + flat_ * texel * 1.5, 1);
@@ -97,8 +98,8 @@ float sun_seen(float3 at, float3 flat_, float around) {
         const float d = sunMap.SampleLevel(outside, uv + o * sunSpan.xy, 0), h = deep - d * sunSpan.z;
         if (d < 1 && h > max(0, dot(rise, o)) + texel && h * sunWidth * 1.4 + 2 * texel >= length(o)) { height += h; ++found; }
     }
-    if (found == 0) return 1;
-    const float wide = max(sunWidth * height / found, 2 * texel);   // never so sharp that the texels of the map are seen
+    if (found == 0) return float2(1, 0);
+    const float wide = max(max(sunWidth * height / found, 2 * texel), softest);   // never so sharp that the texels of the map are seen
     float shut = 0;
     [loop] for (uint j = 0; j < 16; ++j) {
         float2 o;
@@ -107,7 +108,12 @@ float sun_seen(float3 at, float3 flat_, float around) {
         const float d = sunMap.SampleLevel(outside, uv + o * sunSpan.xy, 0);
         shut += d < 1 && deep - d * sunSpan.z > max(0, dot(rise, o)) + texel;
     }
-    return 1 - shut / 16;
+    return float2(1 - shut / 16, wide);
+}
+// The four pixels of a quad share what they found only where the edge is wider than they are: across a narrow one that would make stairs of two pixels.
+float sun_seen(float3 at, float3 flat_, float around, float2 pixel, float softest = 0) {
+    const float2 own = sun_looked(at, flat_, around, softest);
+    return lerp(own.x, quad_mean(own.x, pixel).x, saturate(own.y / max(length(ddx(at)), length(ddy(at))) - 1));
 }
 
 // Whether one side of the sky is seen, along a way that is nearly its own: the way climbs in four stretches, each six times as long as the one before, and in each it looks once
@@ -251,13 +257,30 @@ Stood VSDay(VertexIn v) {
     Stood o;
     const Bone m = skin(v);
     o.at = place(m, float4(v.pos, 1));
-    o.normal = normalize(place(m, float4(v.normal, 0)));
+    o.normal = faced(v);
     o.tangent = float4(place(m, float4(v.tangent.xyz, 0)), v.tangent.w);
     o.uv = v.uv;
     o.clip = mul(float4(o.at, 1), viewProj);
     return o;
 }
 void PSDayCut(Stood i) { if (maps & MAP_COLOR) clip(baseMap.Sample(aniso, i.uv).a * baseColor.a - alphaCutoff); }
+
+// Bare skin (skin.hlsli): the same sun, sky and bounce, but what they add up to is held near the light in which skin looks best, whatever the weather is.
+float3 on_skin(float3 at, float3 flat_, float3 n, float3 v, float3 colour, float rough, float hollow, float4 parts, float3 back, float around_, float2 pixel) {
+    float3 light = hollow * open_sky(normalize(lerp(n, flat_, .5))) * parts.rgb + lerp(hollow, 1, .5) * back * PI;
+    const float3 r = reflect(-v, n);
+    float3 shine = lerp(openSky / PI, sky_at(r, max(rough, .6)), smoothstep(-.3, .3, r.y)) * (SKIN_F0 + .12 * pow(1 - saturate(dot(n, v)), 5)) * parts.a * hollow;
+    [branch] if (any(sunLight > 0)) {
+        // looked at from a little off the skin and turned to the sun, or the far side of every rounding would lie in its own hard shadow
+        const float3 turned = normalize(flat_ + sunWay * max(0, .3 - dot(flat_, sunWay)));
+        const float seen = sun_seen(at + flat_ * .003, turned, around_, pixel, .006);
+        const float4 inside = float4(at - flat_ * .001, 1);
+        const float first = sunMap.SampleLevel(outside, float2(dot(sunU, inside), dot(sunV, inside)), 0);
+        light += sunLight * (skin_wrapped(n, flat_, sunWay) * skin_edge(seen) + skin_through(flat_, sunWay, max(0, dot(sunD, inside) - first * sunSpan.z)));
+        shine += sunLight * skin_shine(n, v, sunWay, rough) * seen * hollow;
+    }
+    return skin_grey(colour) * pow(abs(colour / max(skin_grey(colour), 1e-4)), 1.07) * skin_evened(light, .6 * skin_grey(openSky + sunLight), 1.15 * PI / exposure, .68, .25) / PI + shine * .6;
+}
 
 float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;   // the surface: as PSLit reads it
@@ -276,8 +299,9 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float rough = roughness, metal = metallic, hollow = 1;
     if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) hollow = aoMap.Sample(aniso, i.uv).r;
+    [branch] if (maps & MAP_TILED) lay_stone(i.at, smooth_, i.uv, albedo.rgb, rough, hollow, n);
     const float3 atX = ddx(i.at), atY = ddy(i.at);
-    [branch] if (pictures > 0 && ownGround > 0 && (maps & MAP_COLOR)) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
+    [branch] if (pictures > 0 && ownGround > 0 && (maps & (MAP_COLOR | MAP_TILED)) == MAP_COLOR) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
     const float3 bendX = ddx(n), bendY = ddy(n);   // relief finer than a pixel makes a surface rougher, not full of sparks (Tokuyoshi and Kaplanyan 2019)
     rough = max(rough, .06);
     rough = sqrt(sqrt(saturate(rough * rough * rough * rough + min(.5 * (dot(bendX, bendX) + dot(bendY, bendY)), .18))));
@@ -302,13 +326,14 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     light += mirror * (f0 * split.x + split.y) * parts.a * lerp(1, hollow, .7);
 
     [branch] if (any(sunLight > 0)) {
-        const float nl = saturate(dot(n, sunWay)), seen = quad_mean(sun_seen(i.at, smooth_, u.x), i.clip.xy).x;
+        const float nl = saturate(dot(n, sunWay)), seen = sun_seen(i.at, smooth_, u.x, i.clip.xy);
         const float3 h = normalize(sunWay + v);
         const float nh = saturate(dot(n, h)), vh = saturate(dot(v, h)), q = nh * nh * (a2 - 1) + 1;
         const float D = a2 / (PI * q * q), V = .5 / max(nl * sqrt(a2 + (1 - a2) * nv * nv) + nv * sqrt(a2 + (1 - a2) * nl * nl), 1e-5);
         const float fresnel = exp2((-5.55473 * vh - 6.98316) * vh);
         light += sunLight * nl * seen * (diffuse / PI + D * V * (f0 * (1 - fresnel) + fresnel));
     }
+    [branch] if (maps & MAP_SKIN) light = lerp(light, on_skin(i.at, smooth_, n, v, albedo.rgb, rough, hollow, parts, back.rgb, u.x, i.clip.xy), skin_part(albedo.rgb, metal));
     float3 shine = emissive * glow;
     if (maps & MAP_EMISSIVE) shine *= emissiveMap.Sample(aniso, i.uv).rgb;
     return float4(min(max(hazed(light + shine, i.at), 0), 2000), 1);
@@ -381,7 +406,8 @@ float4 PSGround(Lies i) : SV_Target {
         n.xz = normalize(sunWay.xz) * clamp(rises * .012, -.22, .22);
     }
     const float3 up = float3(0, 1, 0), u = chance(i.clip.xy), v = normalize(eye - i.at);
-    const float4 sky = quad_mean(float4(sky_around(i.at, up, up, up, 1, u).sky, any(sunLight > 0) ? sun_seen(i.at, up, u.x) : 0), i.clip.xy);
+    float4 sky = quad_mean(float4(sky_around(i.at, up, up, up, 1, u).sky, 0), i.clip.xy);
+    [branch] if (any(sunLight > 0)) sky.a = sun_seen(i.at, up, u.x, i.clip.xy);
     const Around near_ = around(i.at, up, n, u.yzx, dot(sky.rgb, 1. / 3));
     const float4 back = quad_mean(float4(near_.light, near_.free), i.clip.xy);
     float3 light = colour * (deep * back.a * openSky * sky.rgb / PI + back.rgb + sunLight * max(dot(n, sunWay), 0) * sky.a * lerp(.75, 1, deep) / PI);

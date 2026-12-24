@@ -439,7 +439,7 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
         return o.box.hi.x - o.box.lo.x > size.x * .8f && o.box.hi.z - o.box.lo.z > size.z * .8f;
     });
     c.own_ground = own;
-    c.ground = box.lo.y - (own ? size.y * .01f : .0005f);
+    c.ground = own ? box.lo.y - size.y * .01f : model_.stands_on(box) - .0005f;
     c.reach = reach;
     c.middle_x = (box.lo.x + box.hi.x) / 2;
     c.middle_z = (box.lo.z + box.hi.z) / 2;

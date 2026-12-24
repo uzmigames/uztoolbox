@@ -16,7 +16,7 @@ cbuffer Object : register(b1) {
     float metallic;     float roughness;       uint maps;         uint boneBase;
     float4 lineColor;                          // lines, blur direction (xy) and image channel mask
 };
-static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16;
+static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64;
 static const float PI = 3.14159265358979;
 
 struct Bone { float4 r0, r1, r2; };
@@ -30,6 +30,7 @@ Texture2D shadowMap : register(t6);
 Texture2D sourceMap : register(t7);
 SamplerState aniso : register(s0);     // wrap
 SamplerState bilinear : register(s1);  // clamp
+#include "tiling.hlsli"
 
 struct VertexIn {
     float3 pos : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD;
@@ -38,7 +39,7 @@ struct VertexIn {
 };
 struct Lit {
     float4 clip : SV_Position; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD0;
-    float4 shadow : TEXCOORD1;
+    float4 shadow : TEXCOORD1; float3 at : TEXCOORD2;
 };
 struct Flat { float4 clip : SV_Position; float2 uv : TEXCOORD0; };
 
@@ -51,6 +52,23 @@ Bone skin(VertexIn v) {
     return m;
 }
 float3 place(Bone m, float4 p) { return float3(dot(m.r0, p), dot(m.r1, p), dot(m.r2, p)); }
+// What the normals of a bone go through. A piece that is pulled longer along one axis turns its faces the other way than its points: that takes the
+// inverse transpose, here from the cross products of the rows. A bone of one scale keeps its own matrix, to the last bit.
+Bone facing(Bone b) {
+    const float3 x = cross(b.r1.xyz, b.r2.xyz), y = cross(b.r2.xyz, b.r0.xyz), z = cross(b.r0.xyz, b.r1.xyz);
+    const float whole = dot(b.r0.xyz, x), scale = max(pow(abs(whole), 1 / 3.), 1e-6), side = whole < 0 ? -1 / scale : 1 / scale;
+    const float3 off = max(abs(x * side - b.r0.xyz), max(abs(y * side - b.r1.xyz), abs(z * side - b.r2.xyz)));
+    if (max(off.x, max(off.y, off.z)) > 1e-3 * scale) { b.r0 = float4(x * side, 0); b.r1 = float4(y * side, 0); b.r2 = float4(z * side, 0); }
+    return b;
+}
+float3 faced(VertexIn v) {
+    Bone m = (Bone)0;
+    for (int i = 0; i < 4; ++i) {
+        const Bone b = facing(bones[boneBase + v.joints[i] + v.place]);
+        m.r0 += b.r0 * v.weights[i]; m.r1 += b.r1 * v.weights[i]; m.r2 += b.r2 * v.weights[i];
+    }
+    return normalize(place(m, float4(v.normal, 0)));
+}
 float3 encode(float3 c) {
     c = saturate(c);
     return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(max(c, 1e-6), 1 / 2.4) - 0.055;
@@ -60,11 +78,12 @@ Lit VSLit(VertexIn v) {
     Lit o;
     Bone m = skin(v);
     float3 world = place(m, float4(v.pos, 1));
-    o.normal = normalize(place(m, float4(v.normal, 0)));
+    o.normal = faced(v);
     o.tangent = float4(place(m, float4(v.tangent.xyz, 0)), v.tangent.w);
     o.uv = v.uv;
     o.clip = mul(float4(world, 1), viewProj);
     o.shadow = mul(float4(world + o.normal * normalBias, 1), lightViewProj);
+    o.at = world;
     return o;
 }
 
@@ -93,6 +112,7 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float rough = roughness, metal = metallic, occlusion = 1;
     if (maps & MAP_ORM) { float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) occlusion = aoMap.Sample(aniso, i.uv).r;
+    [branch] if (maps & MAP_TILED) lay_stone(i.at, geometric, i.uv, albedo.rgb, rough, occlusion, n);
     float3 bend = max(abs(ddx(geometric)), abs(ddy(geometric)));
     rough = min(max(rough, 0.0525) + max(bend.x, max(bend.y, bend.z)), 1);
 

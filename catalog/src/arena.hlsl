@@ -22,6 +22,7 @@ SamplerComparisonState in_shadow : register(s1);
 SamplerState smooth_clamp : register(s2);
 
 static const float PI = 3.14159265;
+#include "skin.hlsli"
 
 float noise(float2 at) { return frac(52.9829189 * frac(dot(at, float2(.06711056, .00583715)))); }   // even over the pixels
 float hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.547); }
@@ -164,17 +165,20 @@ float4 PSBody(Body i) : SV_Target {
     float light = shade(i.place, flat_, i.at.xy);
     float3 key = sun_light() * light;
     float nl = dot(n, sun);
-    float3 wrap = float3(.16, .09, .07);                                   // light goes a little way through skin, red the farthest
-    float3 soft = saturate((nl + wrap) / (1 + wrap)) / (1 + wrap);
-    float3 out_ = colour / PI * key * soft + key * shine(n, v, sun, rough, .028) * closed;
-    out_ += colour * sky_light(n) * closed * lerp(1, colour, .25);
+    float skin = skin_part(colour, orm.b);
+    // owner 2026-12-24: a little less shine on the face, and a shade that is less dark; the bright side stays as it was
+    float3 everywhere = PI * sky_light(n) * closed;
+    float usual = skin_grey(sun_light() + PI * sky_light(sun));
+    float3 flesh = skin_evened(sun_light() * skin_wrapped(n, flat_, sun) * skin_edge(light) + everywhere, usual, usual, .76, 1);
+    float3 cloth = key * saturate(nl) + everywhere * lerp(1, colour, .25);
+    float3 out_ = colour / PI * lerp(cloth, flesh, skin) + key * lerp(shine(n, v, sun, rough, .028), .85 * skin_shine(n, v, sun, rough), skin) * closed;
     float3 r = reflect(-v, n);
     float grazing = pow(1 - saturate(dot(n, v)), 5);
-    out_ += lerp(sky(r), sky_light(r), rough) * (.028 + (1 - rough) * .6 * grazing) * closed;
+    out_ += lerp(sky(r), sky_light(r), rough) * (.028 + (1 - rough) * .6 * grazing) * closed * lerp(1, .85, skin);
     if (stage > .5) {                                                      // two lamps behind, so that the outline stands off the dark
         float3 left = normalize(float3(-.75, .55, -.62)), other = normalize(float3(.85, .35, -.45));
-        out_ += float3(1.5, 1.9, 2.6) * (colour / PI * saturate(dot(n, left)) + shine(n, v, left, rough, .028)) * closed;
-        out_ += float3(1.5, 1.15, .8) * .8 * (colour / PI * saturate(dot(n, other)) + shine(n, v, other, rough, .028)) * closed;
+        out_ += float3(1.5, 1.9, 2.6) * (colour / PI * saturate(dot(n, left)) + lerp(shine(n, v, left, rough, .028), skin_shine(n, v, left, rough), skin)) * closed;
+        out_ += float3(1.5, 1.15, .8) * .8 * (colour / PI * saturate(dot(n, other)) + lerp(shine(n, v, other, rough, .028), skin_shine(n, v, other, rough), skin)) * closed;
     }
     return float4(far_away(out_, i.place), 1);
 }

@@ -32,7 +32,9 @@ void write(const fs::path& file, const std::string& text) {
 // A level of detail has fewer sides, its bones in the other order and other names for its material; "lost" names a bone wrong.
 // A scene has two of the blocks instead, without bones: "Altar" 2 m to the left, "Bell" 2 m to the right and twice as large.
 // Rooms: "Hall" 10 m to the left holds three of the blocks, 2 m apart, the last twice as high; "Cell" has one of its own.
-enum class Made { Whole, Level, Lost, Scene, Rooms };
+// A leaning block is turned by 45 degrees: "Pulled" is then three times as wide by the scale of its node, "Broad" by its own points and normals.
+// "Stone" has a second picture, of small squares.
+enum class Made { Whole, Level, Lost, Scene, Rooms, Pulled, Broad, Stone };
 void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool clips = true, Made made = Made::Whole) {
     std::string bytes;
     json views = json::array(), accessors = json::array();
@@ -60,6 +62,14 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
                 p[axis] = side; p[(axis + 1) % 3] = a; p[(axis + 2) % 3] = b;
                 position.insert(position.end(), {p[0] / 2, p[1] + 1, p[2] / 2});
                 for (int k = 0; k < 3; ++k) normal.push_back(k == axis ? side : 0.f);
+                if (made == Made::Pulled || made == Made::Broad) {
+                    float *q = &position[position.size() - 3], *n = &normal[normal.size() - 3];
+                    const float x = q[0], y = q[1], nx = n[0], ny = n[1], turn = std::sqrt(.5f), wide = made == Made::Broad ? 3.f : 1.f;
+                    q[0] = (x - y) * turn * wide; q[1] = (x + y) * turn;
+                    n[0] = (nx - ny) * turn / wide; n[1] = (nx + ny) * turn;
+                    const float length = std::hypot(n[0], n[1], n[2]);
+                    for (int k = 0; k < 3; ++k) n[k] /= length;
+                }
                 uv.insert(uv.end(), {(a + 1) / 2, (b + 1) / 2});
                 joint.insert(joint.end(), {static_cast<std::uint8_t>((p[1] > 0) != level), 0, 0, 0});
                 weight.insert(weight.end(), {1, 0, 0, 0});
@@ -67,7 +77,9 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
             for (const int k : side > 0 ? std::array{0, 1, 2, 2, 1, 3} : std::array{0, 2, 1, 1, 2, 3}) index.push_back(static_cast<std::uint16_t>(first + k));
         }
     const auto points = position.size() / 3;
-    json attributes{{"POSITION", accessor(position, 5126, "VEC3", points, {{"min", {-.5, 0, -.5}}, {"max", {.5, 2, .5}}})}, {"NORMAL", accessor(normal, 5126, "VEC3", points)},
+    std::vector<float> low(3, 1e9f), high(3, -1e9f);
+    for (std::size_t i = 0; i < position.size(); ++i) { low[i % 3] = std::min(low[i % 3], position[i]); high[i % 3] = std::max(high[i % 3], position[i]); }
+    json attributes{{"POSITION", accessor(position, 5126, "VEC3", points, {{"min", low}, {"max", high}})}, {"NORMAL", accessor(normal, 5126, "VEC3", points)},
                     {"TEXCOORD_0", accessor(uv, 5126, "VEC2", points)}, {"JOINTS_0", accessor(joint, 5121, "VEC4", points)}, {"WEIGHTS_0", accessor(weight, 5126, "VEC4", points)}};
     const auto indices = accessor(index, 5123, "SCALAR", index.size());
     std::vector<float> bind{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1};
@@ -95,6 +107,21 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
         doc["nodes"] = {{{"name", "Altar"}, {"mesh", 0}, {"translation", {-2, 0, 0}}}, {{"name", "Bell"}, {"mesh", 0}, {"translation", {2, 0, 0}}, {"scale", {2, 2, 2}}}};
         doc.erase("skins");
     }
+    if (made == Made::Pulled || made == Made::Broad) {
+        doc["nodes"] = {{{"name", "Slope"}, {"mesh", 0}}};
+        doc["scenes"][0]["nodes"] = {0};
+        if (made == Made::Pulled) doc["nodes"][0]["scale"] = {3, 1, 1};
+        doc.erase("skins");
+    }
+    if (made == Made::Stone) {
+        Picture squares{64, 64, {}};
+        for (int i = 0; i < 64 * 64; ++i) { const std::uint8_t c = ((i / 8 + i / 64 / 8) & 1) ? 190 : 70; squares.rgba.insert(squares.rgba.end(), {c, c, c, 255}); }
+        write_png(drawn, squares);
+        std::ifstream more(drawn, std::ios::binary);
+        const std::string second((std::istreambuf_iterator<char>(more)), {});
+        doc["images"].push_back({{"bufferView", add(second.data(), second.size())}, {"mimeType", "image/png"}});
+        doc["textures"].push_back({{"source", 1}});
+    }
     if (made == Made::Rooms) {
         const std::vector<float> where{-2, 0, 0, 0, 0, 0, 2, 0, 0}, size{1, 1, 1, 1, 1, 1, 1, 2, 1}, one{0, 0, 0};
         const auto many = [&](std::size_t translation) { return json{{"mesh", 0}, {"extensions", {{"EXT_mesh_gpu_instancing", {{"attributes", {{"TRANSLATION", translation}}}}}}}}; };
@@ -121,6 +148,24 @@ void write_glb(const fs::path& file, std::array<std::uint8_t, 3> paint, bool cli
     while (head.size() % 4) head += ' ';
     const auto word = [](std::size_t n) { const auto v = static_cast<std::uint32_t>(n); return std::string(reinterpret_cast<const char*>(&v), 4); };
     write(file, "glTF" + word(2) + word(28 + head.size() + bytes.size()) + word(head.size()) + "JSON" + head + word(bytes.size()) + std::string("BIN\0", 4) + bytes);
+}
+
+// The same file with something of ours written into the extras of the whole and of its material.
+void write_told(const fs::path& from, const fs::path& to, const json& whole, const json& material) {
+    std::ifstream in(from, std::ios::binary);
+    std::string all((std::istreambuf_iterator<char>(in)), {});
+    std::uint32_t size = 0;
+    std::memcpy(&size, &all[12], 4);
+    auto doc = json::parse(all.substr(20, size));
+    doc["asset"]["extras"] = whole;
+    doc["materials"][0]["extras"] = material;
+    auto head = doc.dump();
+    while (head.size() % 4) head += ' ';
+    all.replace(20, size, head);
+    const std::uint32_t sizes[] = {static_cast<std::uint32_t>(all.size()), static_cast<std::uint32_t>(head.size())};
+    std::memcpy(&all[8], &sizes[0], 4);
+    std::memcpy(&all[12], &sizes[1], 4);
+    write(to, all);
 }
 
 struct Pixel { int r, g, b; };
@@ -902,6 +947,81 @@ void test_process(const fs::path& work) {
     app.open("Demons/Beast");   // opened again: always the whole one
     hand.settle();
     CHECK(app.level() == 0 && app.renderer().model()->triangles() == 12);
+}
+
+Picture side_of(const fs::path& file, Mode mode, float zoom, float sun = 0, Weather weather = Weather::Sun, float turn = 0) {   // the front of a model, 200 x 200; turned: from the side and from above
+    Renderer r;
+    r.open(load_glb(file), true);
+    View v;
+    v.camera.frame(r.model()->box, Side::Front);
+    v.sun_from = v.camera.yaw;
+    v.camera.zoom *= zoom;
+    v.camera.yaw += turn;
+    v.camera.pitch += turn;
+    v.mode = mode;
+    v.sun = sun;
+    v.weather = weather;
+    r.stand(v);
+    int pictures = 0;
+    do { r.draw(v, 200, 200); } while (r.unfinished() && ++pictures < 100);
+    return r.read_back(r.drawn());
+}
+
+void test_told(const fs::path& work) {   // what the maker of a file says of it: the height of the ground, bare skin, a stone that repeats
+    write_told(work / "scene.glb", work / "sunk.glb", {{"ground", .5}, {"other", "words"}}, nullptr);
+    const auto plain = load_glb(work / "scene.glb"), sunk = load_glb(work / "sunk.glb");
+    CHECK(!plain.ground && about(plain.stands_on(plain.box), 0) && !plain.materials[0].skin);
+    CHECK(sunk.ground && about(sunk.stands_on(sunk.box), .5f) && !sunk.materials[0].skin);
+    CHECK(about(sunk.stands_on({{0, 1, 0}, {1, 2, 1}}), 1) && about(sunk.stands_on({{0, -2, 0}, {1, -1, 1}}), -2));   // a thing above it, a thing below it: each stands as it is
+    auto altar = load_glb(work / "red.glb");
+    stand_in(altar, stands_of(sunk), 0);
+    CHECK(altar.ground && about(altar.stands_on(altar.objects[0].box), .5f));
+
+    write_glb(work / "bare.glb", {196, 148, 122}, false);
+    write_told(work / "bare.glb", work / "skin.glb", nullptr, {{"skin", 1}});
+    write_told(work / "blue.glb", work / "cloth.glb", nullptr, {{"skin", 1}});
+    const auto front = [](const fs::path& file, Mode mode, float sun, Weather weather) { return at(side_of(file, mode, 1, sun, weather), 100, 100); };   // the light on the side that is looked at
+    const auto light = [](Pixel p) { return p.r + p.g + p.b; };
+    const auto lit = front(work / "skin.glb", Mode::Render, 0, Weather::Sun), shade = front(work / "skin.glb", Mode::Render, 180, Weather::Sun), grey = front(work / "skin.glb", Mode::Render, 0, Weather::Overcast);
+    const auto hard = front(work / "bare.glb", Mode::Render, 0, Weather::Sun), black = front(work / "bare.glb", Mode::Render, 180, Weather::Sun);
+    CHECK(light(lit) < light(hard) && light(lit) > light(shade) && (light(lit) - light(shade)) * 3 < (light(hard) - light(black)) * 2);   // sun and shade are closer than on a wall of the same colour
+    CHECK(std::abs(light(lit) - light(grey)) < 70);
+    CHECK(apart(front(work / "cloth.glb", Mode::Render, 0, Weather::Sun), front(work / "blue.glb", Mode::Render, 0, Weather::Sun)) == 0);   // what is not of the colour of skin stays as it was
+    CHECK(apart(front(work / "skin.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);   // the studio does not know of it
+
+    json stone{{"colour", 1}, {"normal", 1}, {"orm", 1}, {"repeat", .5}, {"fine", .25}, {"normalStrength", 0}, {"fineStrength", 0}};
+    write_glb(work / "flat.glb", {120, 110, 100}, false, Made::Stone);
+    write_told(work / "flat.glb", work / "stone.glb", nullptr, {{"tiling", stone}});
+    const auto told = load_glb(work / "stone.glb").materials[0].tiling;
+    CHECK(told.repeat == .5f && told.fine == .25f && told.colour >= 0 && load_glb(work / "flat.glb").materials[0].tiling.repeat == 0);
+    stone["orm"] = 7;
+    write_told(work / "flat.glb", work / "torn.glb", nullptr, {{"tiling", stone}});
+    CHECK(throws([&] { load_glb(work / "torn.glb"); }));
+    stone.erase("orm");
+    write_told(work / "flat.glb", work / "torn.glb", nullptr, {{"tiling", stone}});
+    CHECK(throws([&] { load_glb(work / "torn.glb"); }));
+    const auto spread = [&](const fs::path& file, Mode mode, float zoom) {   // the darkest and the brightest of the middle of the side, and their mean
+        const auto p = side_of(file, mode, zoom);
+        int least = 999, most = 0, sum = 0;
+        for (int y = 90; y < 110; ++y) for (int x = 90; x < 110; ++x) { const int v = light(at(p, x, y)); least = std::min(least, v); most = std::max(most, v); sum += v; }
+        return std::array{most - least, sum / 400};
+    };
+    for (const auto mode : {Mode::Textured, Mode::Render}) {
+        const auto bare = spread(work / "flat.glb", mode, 4), laid = spread(work / "stone.glb", mode, 4);
+        CHECK(bare[0] < 12 && laid[0] > 60);   // the squares of the stone on a sheet of one colour
+        CHECK(std::abs(bare[1] - laid[1]) < 40);
+    }
+}
+
+void test_pulled(const fs::path& work) {   // a scale of its own for each axis: the light falls on the piece as on one that was made that wide
+    write_glb(work / "pulled.glb", {200, 200, 200}, false, Made::Pulled);
+    write_glb(work / "broad.glb", {200, 200, 200}, false, Made::Broad);
+    for (const auto mode : {Mode::Textured, Mode::Render}) {
+        const auto pulled = side_of(work / "pulled.glb", mode, 1, 0, Weather::Sun, .7f), broad = side_of(work / "broad.glb", mode, 1, 0, Weather::Sun, .7f);
+        int most = 0;
+        for (int y = 0; y < 200; ++y) for (int x = 0; x < 200; ++x) most = std::max(most, apart(at(pulled, x, y), at(broad, x, y)));
+        CHECK(most <= 12);
+    }
 }
 
 // An environment: one scene with every prop, one of them alone by a click in the picture or in the list, and back again.
@@ -2112,7 +2232,7 @@ int main(int count, char** list) {
     write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
-    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render},
+    const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"pulled", test_pulled},
                                                                       {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}};
     for (const auto& [name, run] : tests) {
         const int before = failures;

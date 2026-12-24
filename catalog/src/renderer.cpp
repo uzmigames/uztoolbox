@@ -360,6 +360,13 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             bind(m.ao, MapAo, 3);
             if (view.maps & MapGlow) o.emissive = m.emissive;
             bind(m.glow, MapGlow, 4);
+            if (m.skin && o.maps & MapColor) o.maps |= kSkin;   // its colour tells which of it is skin
+            if (const auto& t = m.tiling; t.repeat > 0 && o.maps && painted_) {
+                o.maps |= kTiled;
+                o.line = {t.repeat, t.fine, t.normal_strength, t.fine_strength};
+                ID3D11ShaderResourceView* stone[] = {maps_[t.colour].view.Get(), maps_[t.normal].view.Get(), maps_[t.orm].view.Get()};
+                context_->PSSetShaderResources(20, 3, stone);
+            }
         }
         put(context_.Get(), object_.Get(), &o, 1);
         context_->PSSetShaderResources(1, 5, maps);
@@ -440,7 +447,7 @@ void Renderer::draw_shadows(const View& view) {   // both follow the camera's an
     XMStoreFloat3(&over, l);
     const float slab = std::min(size.y, std::max(.45f, size.y * .3f)), lean_x = over.x / over.y, lean_z = over.z / over.y;
     const float width = std::max(size.x, size.z) * 1.6f + 2 * slab * std::hypot(lean_x, lean_z);
-    const float cx = (box.lo.x + box.hi.x) / 2, cz = (box.lo.z + box.hi.z) / 2, low = box.lo.y - .0005f;
+    const float cx = (box.lo.x + box.hi.x) / 2, cz = (box.lo.z + box.hi.z) / 2, low = model_.stands_on(box) - .0005f;
     floor_ = {cx, cz, low, width};
     const float k = 2 / width;
     f.view_proj = {k, 0, 0, 0,

@@ -3,6 +3,7 @@
 #pragma warning(push, 0)
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+#include <nlohmann/json.hpp>
 #pragma warning(pop)
 
 #include <algorithm>
@@ -129,6 +130,13 @@ void read_primitive(const cgltf_primitive& p, Model& model) {
     model.draws.push_back(draw);
 }
 
+// What the maker of the file has written into the extras of a part of it.
+nlohmann::json extras_of(const cgltf_extras& extras) { return extras.data ? nlohmann::json::parse(extras.data, nullptr, false) : nlohmann::json(); }
+std::optional<float> told(const nlohmann::json& all, const char* name) {   // a number
+    if (!all.is_object() || !all.contains(name) || !all[name].is_number()) return {};
+    return all[name].get<float>();
+}
+
 void read_materials(const cgltf_data& data, Model& model) {
     model.images.resize(data.images_count);
     const auto map = [&](const cgltf_texture_view& view, Texel texel) {
@@ -149,11 +157,25 @@ void read_materials(const cgltf_data& data, Model& model) {
         out.emissive = {m.emissive_factor[0] * strength, m.emissive_factor[1] * strength, m.emissive_factor[2] * strength};
         out.cutoff = m.alpha_mode == cgltf_alpha_mode_mask ? m.alpha_cutoff : 0;
         out.two_sided = m.double_sided != 0;
+        const auto extras = extras_of(m.extras);
+        out.skin = told(extras, "skin").value_or(0) > 0;
         out.orm = map(pbr.metallic_roughness_texture, Texel::Data);
         out.ao = map(m.occlusion_texture, Texel::Data);
         out.normal = map(m.normal_texture, Texel::Normal);
         out.base = map(pbr.base_color_texture, Texel::Color);
         out.glow = map(m.emissive_texture, Texel::Color);
+        if (const auto stone = extras.is_object() ? extras.value("tiling", nlohmann::json()) : nlohmann::json(); stone.is_object()) {
+            const auto number = [&](const char* name) { return told(stone, name).value_or(-1); };
+            const auto picture = [&](const char* name, Texel texel) {
+                const float at = number(name);
+                cgltf_texture_view view{};
+                if (at >= 0 && at < static_cast<float>(data.textures_count)) view.texture = &data.textures[static_cast<cgltf_size>(at)];
+                return map(view, texel);
+            };
+            out.tiling = {picture("colour", Texel::Color), picture("normal", Texel::Normal), picture("orm", Texel::Data), number("repeat"), number("fine"), number("normalStrength"), number("fineStrength")};
+            const auto& t = out.tiling;
+            if (t.colour < 0 || t.normal < 0 || t.orm < 0 || t.repeat <= 0 || t.fine <= 0 || t.normal_strength < 0 || t.fine_strength < 0) fail("the material " + out.name + " tells of a tiling stone that is not complete");
+        }
         model.materials.push_back(out);
     }
     model.materials.push_back({});   // for a primitive without one
@@ -391,7 +413,7 @@ Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX tur
 }
 
 Stands stands_of(const Model& scene) {
-    Stands out{scene.objects, std::vector<XMFLOAT4X4>(scene.objects.size()), scene.box};
+    Stands out{scene.objects, std::vector<XMFLOAT4X4>(scene.objects.size()), scene.box, scene.ground};
     std::vector<XMFLOAT4X4> world;
     pose_nodes(scene, -1, 0, world);
     for (const auto& d : scene.draws) out.at[d.object] = world[d.node];
@@ -413,6 +435,7 @@ void stand_in(Model& model, const Stands& scene, int object) {
     model.objects = scene.objects;
     model.objects[object] = own;
     model.box = scene.box;
+    model.ground = scene.ground;
 }
 
 int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int only) {
@@ -486,10 +509,11 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     if (stopped()) return {};
 
     Model model;
+    model.ground = told(extras_of(data->asset.extras), "ground");
     read_materials(*data, model);
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)
-        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow})
+        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.tiling.colour, m.tiling.normal, m.tiling.orm})
             if (at >= 0 && with_pictures) used[at] = 1;
     std::vector<std::future<Picture>> pictures(data->images_count);   // decoding is most of the time: one thread each
     for (cgltf_size i = 0; i < data->images_count; ++i) {

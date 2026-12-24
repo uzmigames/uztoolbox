@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,13 +29,21 @@ struct MapImage {
     Picture picture;
 };
 
+struct Tiling {   // extras.tiling of a material: stone that repeats, laid over the piece in the place where it stands (tiling.hlsli)
+    int colour = -1, normal = -1, orm = -1;   // into Model::images
+    float repeat = 0, fine = 1;               // metres; the fine relief repeats after this part of them. 0: none
+    float normal_strength = 0, fine_strength = 0;
+};
+
 struct Material {
     std::string name;
     DirectX::XMFLOAT4 color{1, 1, 1, 1};
     DirectX::XMFLOAT3 emissive{0, 0, 0};
     float metallic = 1, roughness = 1, cutoff = 0;   // cutoff 0: opaque
     bool two_sided = false;
+    bool skin = false;   // its extras say {"skin": 1}: there is bare skin on it, where its colour is that of skin (skin.hlsli)
     int base = -1, normal = -1, orm = -1, ao = -1, glow = -1;   // into Model::images
+    Tiling tiling;
 };
 
 struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };
@@ -87,6 +96,8 @@ struct Model : Mesh {
     std::vector<Clip> clips;    // ordered by name
     std::vector<float> keys;
     Box box;                    // at rest
+    std::optional<float> ground;   // asset.extras.ground of a scene whose pieces are partly sunk into the earth: how high that lies
+    float stands_on(const Box& what) const { return ground && *ground > what.lo.y && *ground < what.hi.y ? *ground : what.lo.y; }   // the ground under a thing of it
     int bones() const;          // joints of every skin
     int start_clip() const;     // the first idle, else the first clip; -1 without clips
 };
@@ -101,6 +112,7 @@ struct Stands {
     std::vector<Object> objects;
     std::vector<DirectX::XMFLOAT4X4> at;   // the node of each
     Box box;                               // of the whole scene
+    std::optional<float> ground;
 };
 Stands stands_of(const Model& scene);
 // The model of one object put where the scene has it, under the same number, beside the names and boxes of all others.
