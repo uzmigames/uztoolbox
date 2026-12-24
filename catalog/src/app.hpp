@@ -75,7 +75,7 @@ public:
 
     void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
-    bool in_paint() const { return in_process() && being_painted(shown_) && step_ == current_step(shown_); }   // the step is seen on the model itself
+    bool on_model() const { return in_process() && (in_scene() ? shown_.steps[step_].pictures.empty() : being_painted(shown_) && step_ == current_step(shown_)); }   // the step is seen on the model itself: a paint, a map
     void show_step(int step);
     const Listed& shown() const { return shown_; }
     int step() const { return step_; }
@@ -165,6 +165,7 @@ private:
     const std::string& object_name(int object) const { return renderer_.model()->objects[object].name; }
     void keep() const;
     void photo(const Shot& shot);                // in the right column; a click opens it
+    void piece_pictures(const std::vector<Shot>& pictures);
     Counted object_counts(int object) const;     // of its source
     float px(float x) const { return x * scale_; }
 

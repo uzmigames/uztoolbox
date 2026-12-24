@@ -38,6 +38,19 @@ std::string step_time(const Step& s) {   // how long it took, or for how long it
     return end - s.start >= 60 ? lasted(end - s.start) : std::string();   // less: work done elsewhere and handed in at once
 }
 
+// How far a piece of a map is: a disc that fills as it goes through its steps, green once it is finished.
+void state_mark(ImDrawList* draw, ImVec2 middle, float radius, const Counted& piece) {
+    const bool finished = piece.share >= 1;
+    if (finished) draw->AddCircleFilled(middle, radius, kDoneText);
+    else if (piece.share > 0) {
+        const float top = -IM_PI / 2;
+        draw->PathLineTo(middle);
+        draw->PathArcTo(middle, radius, top, top + 2 * IM_PI * piece.share);
+        draw->PathFillConcave(kAccent);
+    }
+    if (!finished) draw->AddCircle(middle, radius, kAccent, 0, std::max(1.f, radius * .22f));
+}
+
 std::string when(double time) {
     char text[48] = "";
     const auto t = static_cast<std::time_t>(time);
@@ -271,7 +284,8 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
                       : model.triangles ? shortened(model.triangles) + " tris" : "being prepared";
     if (clips) facts += "  \xc2\xb7  " + std::to_string(clips) + " anims";
     if (variants) facts += "  \xc2\xb7  " + std::to_string(variants) + (variants > 1 ? " variants" : " variant");
-    if (work.now && (!model.painted || being_painted(model))) {   // until it is painted: where it is
+    const bool map_paints = entry.scenery && std::any_of(model.steps.begin(), model.steps.end(), [](const Step& s) { return s.id == "paint" && !s.done(); });
+    if (work.now && (!model.painted || being_painted(model) || map_paints)) {   // until it is painted: where it is
         const auto& made = work.now->materials;
         facts = work.now->name + kDot + (made.empty() ? std::string(state_title(work.now->state)) : painted_of(made));
     }
@@ -288,7 +302,8 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
         for (const auto& m : entry.models) {
             if (!m.variant.empty()) continue;
             for (const auto& s : m.steps) {
-                draw->AddRectFilled({left, y}, {left + piece, y + px(4)}, step_color(s), px(1.5f));
+                draw->AddRectFilled({left, y}, {left + piece, y + px(4)}, s.share > 0 ? kEmpty : step_color(s), px(1.5f));
+                if (s.share > 0) draw->AddRectFilled({left, y}, {left + std::max(px(2), piece * s.share), y + px(4)}, kAccent, px(1.5f));   // as many of its pieces as have passed it
                 left += piece + gap;
             }
         }
@@ -361,7 +376,7 @@ void App::toolbar(ImVec2 at, float width, float height) {
         for (const auto& m : s.materials) if (m.state == "now") facts += kDot + ("painting " + m.name);
         if (const auto n = fresh("exporting")) facts += kDot + ("exporting " + std::to_string(n) + " new to the model");
         else if (const auto k = fresh("painted")) facts += kDot + std::to_string(k) + " new, not on the model yet";
-        if (s.live && !s.pictures.empty() && !in_paint()) facts += kDot + std::string("pictures of the work still going on");
+        if (s.live && !s.pictures.empty() && !on_model()) facts += kDot + std::string("pictures of the work still going on");
         ImGui::AlignTextToFramePadding();
         ImGui::PushFont(bold(), 0);
         ImGui::TextColored(ImColor(kAccent), "%s", s.name.c_str());
@@ -450,7 +465,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
     column("view", at, size, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-    if (in_screenshots() || (in_process() && !in_paint())) {
+    if (in_screenshots() || (in_process() && !on_model())) {
         in_screenshots() ? screenshots_view(at, size) : process_view(at, size);
         ImGui::End();
         return;
@@ -569,13 +584,20 @@ void App::object_names(ImVec2 at, ImVec2 size) {
         const float x = (b.lo.x + b.hi.x) / 2, z = (b.lo.z + b.hi.z) / 2;
         const auto foot = place(x + toward_x * (b.hi.x - b.lo.x) / 2, b.lo.y, z + toward_z * (b.hi.z - b.lo.z) / 2);
         const auto text = ImGui::CalcTextSize(object_name(i).c_str());
-        const ImVec2 lo{std::round(foot.x - text.x / 2 - px(4)), std::round(foot.y + px(1))}, hi{lo.x + text.x + px(8), lo.y + text.y + px(2)};
+        const auto of = object_counts(i);
+        const float mark = of.state.empty() ? 0 : text.y;   // the step it is in, before its name
+        const ImVec2 lo{std::round(foot.x - (text.x + mark) / 2 - px(4)), std::round(foot.y + px(1))}, hi{lo.x + text.x + mark + px(8), lo.y + text.y + px(2)};
         const ImRect mine(lo, hi);
         if (std::any_of(taken.begin(), taken.end(), [&](const ImRect& r) { return r.Overlaps(mine); })) continue;
         taken.push_back(mine);
         const bool on = i == pointed_;
         draw->AddRectFilled(lo, hi, on ? kAccent : (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 170), px(3));
-        draw->AddText({lo.x + px(4), lo.y + px(1)}, on ? IM_COL32(0x26, 0x24, 0x1e, 255) : kText, object_name(i).c_str());
+        if (mark > 0) {
+            const ImVec2 middle{lo.x + px(3) + mark * .4f, (lo.y + hi.y) / 2};
+            if (on) draw->AddCircleFilled(middle, mark * .42f, kBack);
+            state_mark(draw, middle, mark * .3f, of);
+        }
+        draw->AddText({lo.x + px(4) + mark, lo.y + px(1)}, on ? IM_COL32(0x26, 0x24, 0x1e, 255) : kText, object_name(i).c_str());
     }
     ImGui::PopFont();
     if (pointed_ < 0) return;
@@ -825,6 +847,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             const auto cm = [](float a, float b) { return std::to_string(std::lround((b - a) * 100)); };
             const auto& b = alone ? model->objects[view_.only].box : model->box;
             if (level_) line("level of detail", "LOD" + std::to_string(level_));
+            if (!of.state.empty()) line("step", of.state);
             line("triangles", thousands(count(level_ ? 0 : of.triangles, here)));
             line("vertices", thousands(level_ ? static_cast<std::int64_t>(level_points_) : count(of.vertices, model->vertices.size())));
             if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
@@ -937,12 +960,42 @@ void App::photo(const Shot& shot) {
     draw->AddRect(lo, hi, ImGui::IsItemHovered() ? kAccent : kLine);
 }
 
+// The pictures of one piece, two beside each other, each with its name; a click opens one.
+void App::piece_pictures(const std::vector<Shot>& pictures) {
+    const float gap = px(6), side = std::floor((ImGui::GetContentRegionAvail().x - gap) / 2), title = ImGui::GetTextLineHeight() + px(4);
+    auto* draw = GetWindowDrawList();
+    for (std::size_t i = 0; i < pictures.size(); i += 2) {
+        const auto at = ImGui::GetCursorScreenPos();
+        float tall = 0;
+        for (std::size_t k = i; k < std::min(i + 2, pictures.size()); ++k) {
+            const auto& s = pictures[k];
+            const float height = std::floor(side * std::clamp(static_cast<float>(std::max(1, s.height)) / std::max(1, s.width), .3f, 1.f));
+            const float wide_ = std::min(side, std::floor(height * std::max(1, s.width) / std::max(1, s.height)));
+            const ImVec2 lo{at.x + (k - i) * (side + gap) + std::floor((side - wide_) / 2), at.y + gap}, hi{lo.x + wide_, lo.y + height};
+            ImGui::PushID(s.path.c_str());
+            ImGui::SetCursorScreenPos(lo);
+            if (ImGui::InvisibleButton("piece", {wide_, height})) open_shot(s);
+            const bool over = ImGui::IsItemHovered();
+            ImGui::PopID();
+            const auto* t = thumbnail(s, 512);
+            if (t->texture.picture) picture(draw, t->texture, lo, hi, {0, 0}, {1, 1}, {1, 1, 1, 1});
+            else draw->AddRectFilled(lo, hi, kRaised);
+            draw->AddRect(lo, hi, over ? kAccent : kLine);
+            draw->AddText({std::floor((lo.x + hi.x - ImGui::CalcTextSize(s.name.c_str()).x) / 2), hi.y + px(2)}, over ? kText : kDim, s.name.c_str());
+            tall = std::max(tall, height);
+        }
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy({side * 2 + gap, gap + tall + title});
+    }
+}
+
 // The objects by name: the one under the mouse is shown in the scene, a click leaves it alone there.
 void App::object_list() {
     const auto& model = *renderer_.model();
     std::vector<int> order(model.objects.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
     std::sort(order.begin(), order.end(), [&](int a, int b) { return object_name(a) < object_name(b); });
+    const float numbers = ImGui::CalcTextSize("888.8k").x + px(10);   // the steps stand below each other
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {ImGui::GetStyle().ItemSpacing.x, 0});
     const float height = ImGui::GetTextLineHeight() + px(7);
     auto* draw = GetWindowDrawList();
@@ -959,10 +1012,16 @@ void App::object_list() {
         const auto of = object_counts(i);
         const auto count = shortened(of.triangles);
         const float tail = ImGui::CalcTextSize(count.c_str()).x;
-        draw->AddText({lo.x + px(4), lo.y + px(3)}, kText, clipped(object_name(i), span.x - tail - px(16)).c_str());
+        const float mark = of.state.empty() ? 0 : px(18), said = of.state.empty() ? tail : numbers + ImGui::CalcTextSize(of.state.c_str()).x;
+        if (mark > 0) {
+            state_mark(draw, {lo.x + px(10), lo.y + height / 2}, px(5), of);
+            draw->AddText({lo.x + span.x - said - px(4), lo.y + px(3)}, of.share >= 1 ? kDoneText : kDim, of.state.c_str());
+        }
+        draw->AddText({lo.x + px(4) + mark, lo.y + px(3)}, kText, clipped(object_name(i), span.x - said - mark - px(16)).c_str());
         draw->AddText({lo.x + span.x - tail - px(4), lo.y + px(3)}, kDim, count.c_str());
         if (i != view_.only) continue;
         if (!of.photo.path.empty()) photo(of.photo);
+        piece_pictures(of.pictures);
         const float top = ImGui::GetWindowPos().y, end = ImGui::GetCursorScreenPos().y;
         if (reveal_ && (lo.y < top || end > top + ImGui::GetWindowHeight())) ImGui::SetScrollFromPosY((lo.y + end) / 2 - top, .5f);
     }

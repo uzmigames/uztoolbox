@@ -691,7 +691,7 @@ void test_process(const fs::path& work) {
     list(glb_of("one"), {step("concept", "done", {front, back}), step("source", "done", {high}), step("paint", "working", {uv})}, false);
     app.read_index();
     hand.settle();
-    CHECK(app.shown().steps[app.step()].id == "paint" && app.in_paint() && seen(788, 434).r > 80 && seen(788, 434).b < 60);   // the model itself, not the pictures
+    CHECK(app.shown().steps[app.step()].id == "paint" && app.on_model() && seen(788, 434).r > 80 && seen(788, 434).b < 60);   // the model itself, not the pictures
 
     // the paint goes on: its materials are named, the model has the new maps, and the step stays in front
     auto paint = step("paint", "working", {uv});
@@ -700,10 +700,10 @@ void test_process(const fs::path& work) {
     list(glb_of("two"), {step("concept", "done", {front, back}), step("source", "done", {high}), paint}, true);
     app.read_index();
     hand.settle();
-    CHECK(app.in_paint() && app.shown().steps[2].materials.size() == 3 && app.shown().steps[2].materials[1].state == "now");
+    CHECK(app.on_model() && app.shown().steps[2].materials.size() == 3 && app.shown().steps[2].materials[1].state == "now");
     CHECK(seen(788, 434).r > 80 && seen(788, 434).b < 60);
     app.show_step(0);
-    CHECK(app.in_process() && !app.in_paint());   // the pictures of the concept, not the model
+    CHECK(app.in_process() && !app.on_model());   // the pictures of the concept, not the model
     app.show_step(2);
 
     list(glb_of("one"), {step("concept", "done", {front}), step("source", "next"), step("paint", "waiting")}, false);

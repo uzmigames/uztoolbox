@@ -138,6 +138,7 @@ bool FolderWatch::matters(const std::wstring& file) {
         return name == L"preview.png" || ends(L"_basecolor.png") || ends(L"_normal.png") || ends(L"_orm.png") || ends(L"_ao.png") ||
                ends(L"_emissive.png") || ends(L"_opacity.png");
     return name == L"production.json" || name == L"occurrences.jsonl" || name == L"final-manifest.json" || name == L"biomes.json" || name == L"catalog.json" || name == L"dungeon.json" || name == L"report.json" || name == L"bake-report.json" ||
+           name == L"high.npz" || name == L"packed.npz" || name == L"bake.json" ||   // what proves the steps of a piece of a map
            (path.find(L"\\progress\\") != path.npos && (name == L"now.json" || name == L"progress.json"));   // a paint that goes on
 }
 

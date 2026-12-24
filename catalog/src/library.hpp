@@ -32,16 +32,25 @@ struct Step {   // of a creature that is being made, from its concept to its del
     bool live = false;       // the pictures are work the runner does not have yet
     std::vector<Shot> pictures;
     std::vector<Coat> materials;   // only of the paint, while it is being made
+    float share = 0;         // of a step that the pieces of a map go through one by one: how many have passed it, 0 to 1
     bool done() const { return state == "done"; }
 };
 
-struct Counted { std::string name; std::int64_t triangles = 0, vertices = 0; Shot photo; };   // an object of a scene, as its source has it; photo: of it in the game
+struct Counted {   // an object of a scene, as its source has it
+    std::string name;
+    std::int64_t triangles = 0, vertices = 0;
+    Shot photo;                     // of it in the game
+    std::string state;              // of a piece of a map: the step it is in; empty: it has none
+    float share = 0;                // how far that is on its way, 1: finished
+    std::vector<Shot> pictures;     // of the piece alone: its concept, its substances, its high, its render
+};
 
 struct Listed {   // one model
     std::string piece, name, label, glb, picture, key;
     std::string variant;     // another look of its piece, on the same mesh and clips ("<piece>@<variant>"); empty: the original
     double time = 0;
     bool stale = false;      // a newer version has to be built
+    double after = 0;        // but not before this moment: a map is not made again for every file that is written
     bool painted = false;    // it has a base colour
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     bool reduced = false;    // the preview has fewer triangles than the model

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <fstream>
 #include <stdexcept>
 
@@ -194,6 +195,7 @@ void App::follow(const Entry& entry, const Listed& model) {
     open_area_ = entry.area;
     last_[entry.area] = open_id();
     shown_ = model;
+    if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
     const bool finished_paint = model.painted && !being_painted(model);
     if (!same) tab_ = finished_paint || model.steps.empty() ? Tab::Model : Tab::Process;
     else if (finished_paint && !painted) tab_ = Tab::Model;   // once it is painted, the model says more than its steps
@@ -319,7 +321,7 @@ int App::find_object(const std::string& name) const {
 Counted App::object_counts(int object) const {
     for (const auto& o : shown_.scene) if (o.name == object_name(object)) return o;
     const auto triangles = static_cast<std::int64_t>(renderer_.model()->objects[object].triangles);
-    return {object_name(object), triangles, triangles * 3, {}};
+    return {object_name(object), triangles, triangles * 3, {}, {}, 0, {}};
 }
 
 void App::show_object(int object) {
@@ -479,6 +481,7 @@ void App::run_helpers() {
             refreshed_ = now;
             if (*code) status_ = "The list could not be refreshed (Pipeline/panel/cache/catalog.log).";
             else read_index();
+            build_after_ = 0;   // the new list says what waits for its turn
             if (entry_id_.empty()) open("");
         } else {
             if (*code) failed_.insert(tile_glb_);
@@ -538,15 +541,22 @@ void App::run_helpers() {
         const bool reading = (lister_.running() && listing_) || (refresh_at_ && now >= refresh_at_);   // the list still says what was just built
         const Entry* entry = nullptr;   // the open model first, then whatever has no preview at all, then the outdated ones
         const Listed* model = nullptr;
+        const double clock = static_cast<double>(std::time(nullptr));
         for (const auto& e : library_.entries)
             for (const auto& m : e.models) {
                 if (reading || !m.stale || failed_.contains(m.key)) continue;
+                if (m.after > clock) {   // its turn comes: look again then
+                    const auto then = now + static_cast<ULONGLONG>((m.after - clock) * 1000) + 500;
+                    build_after_ = build_after_ ? std::min(build_after_, then) : then;
+                    continue;
+                }
                 const bool open = e.id == entry_id_ && m.piece == piece_;
                 if (open || !model || (m.glb.empty() && !model->glb.empty())) { entry = &e; model = &m; }
                 if (open) goto chosen;
             }
     chosen:
         if (model) {
+            build_after_ = 0;
             building_key_ = model->key;
             if (!builder_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --build \"" + wide(entry->id + '/' + model->piece).wstring() + L"\"",
                                 root_, cache_ / "build.log")) failed_.insert(model->key);

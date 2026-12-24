@@ -41,6 +41,7 @@ Listed read_model(const json& j) {
     m.variant = text(j, "variant");
     m.time = j.value("time", 0.0);
     m.stale = j.value("stale", false);
+    m.after = j.value("after", 0.0);
     if (const auto s = j.find("stats"); s != j.end()) {
         m.triangles = number(*s, "triangles"); m.vertices = number(*s, "vertices"); m.objects = number(*s, "objects");
         m.materials = number(*s, "materials"); m.bones = number(*s, "bones"); m.clips = number(*s, "clips");
@@ -57,7 +58,7 @@ Listed read_model(const json& j) {
         }
     if (const auto steps = j.find("process"); steps != j.end())
         for (const auto& s : *steps) {
-            Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}, {}};
+            Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}, {}, s.value("share", 0.f)};
             for (const auto& p : s.at("pictures")) step.pictures.push_back(read_shot(p));
             if (const auto made = s.find("materials"); made != s.end())
                 for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh")});
@@ -80,7 +81,10 @@ Listed read_model(const json& j) {
     }
     m.lods = j.value("lods", std::vector<std::string>{});
     if (const auto scene = j.find("scene"); scene != j.end())
-        for (const auto& o : *scene) m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}});
+        for (const auto& o : *scene) {
+            m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}, text(o, "state"), o.value("share", 0.f), {}});
+            if (const auto seen = o.find("pictures"); seen != o.end()) for (const auto& p : *seen) m.scene.back().pictures.push_back(read_shot(p));
+        }
     m.unit = j.value("unit", m.unit);
     if (const auto photo = j.find("photo"); photo != j.end()) m.photo = read_shot(*photo);
     if (const auto view = j.find("view"); view != j.end()) {   // in degrees
@@ -165,7 +169,7 @@ int current_step(const Listed& model) {
 }
 
 bool being_painted(const Listed& model) {
-    if (model.steps.empty() || model.glb.empty()) return false;
+    if (model.steps.empty() || model.glb.empty() || !model.scene.empty()) return false;   // a map shows each piece as far as it is
     const auto& now = model.steps[current_step(model)];
     return now.id == "paint" && !now.done() && now.state != "next" && now.state != "waiting";
 }
