@@ -991,6 +991,17 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
     CHECK(apart(front(work / "cloth.glb", Mode::Render, 0, Weather::Sun), front(work / "blue.glb", Mode::Render, 0, Weather::Sun)) == 0);   // what is not of the colour of skin stays as it was
     CHECK(apart(front(work / "skin.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);   // the studio does not know of it
 
+    write_told(work / "bare.glb", work / "strand.glb", nullptr, {{"hair", 1}});   // the hair and the eyes of a player
+    write_told(work / "bare.glb", work / "eye.glb", nullptr, {{"eye", .026}});
+    write_told(work / "bare.glb", work / "neither.glb", nullptr, {{"hair", 0}, {"eye", 0}});
+    const auto strand = load_glb(work / "strand.glb").materials[0], eye = load_glb(work / "eye.glb").materials[0], none = load_glb(work / "bare.glb").materials[0];
+    CHECK(strand.hair && strand.eye == 0 && !eye.hair && about(eye.eye, .026f) && !none.hair && none.eye == 0);
+    for (const auto mode : {Mode::Render, Mode::Textured}) {
+        const auto seen = [&](const char* name) { return front(work / name, mode, 0, Weather::Sun); };
+        CHECK(apart(seen("strand.glb"), seen("bare.glb")) > 0 && apart(seen("eye.glb"), seen("bare.glb")) > 0 && light(seen("strand.glb")) > 0 && light(seen("eye.glb")) > 0);
+        CHECK(apart(seen("neither.glb"), seen("bare.glb")) == 0);
+    }
+
     json stone{{"colour", 1}, {"normal", 1}, {"orm", 1}, {"repeat", .5}, {"fine", .25}, {"normalStrength", 0}, {"fineStrength", 0}};
     write_glb(work / "flat.glb", {120, 110, 100}, false, Made::Stone);
     write_told(work / "flat.glb", work / "stone.glb", nullptr, {{"tiling", stone}});

@@ -282,6 +282,36 @@ float3 on_skin(float3 at, float3 flat_, float3 n, float3 v, float3 colour, float
     return skin_grey(colour) * pow(abs(colour / max(skin_grey(colour), 1e-4)), 1.07) * skin_evened(light, .6 * skin_grey(openSky + sunLight), 1.15 * PI / exposure, .68, .25) / PI + shine * .6;
 }
 
+// An eye and hair of a player (eye.hlsli, hair.hlsli). Like skin they are held near the light in which the face looks best, or a face in the shade would have white eyes, and black ones in the sun.
+float3 on_eye(Stood i, float3 n, float3 v, float4 parts, float3 back, float around_, float turn) {
+    float3 colour; float2 relief; float hollow;
+    const Eye e = eye_of(i.uv, i.tangent.xyz, n, v, colour, relief, hollow);
+    hollow = min(hollow, lerp(1, around_, .85));
+    const float3 wet = eye_white(e, n, relief), r = reflect(-v, n);
+    float3 light = hollow * open_sky(n) * parts.rgb + lerp(hollow, 1, .5) * back * PI;
+    float3 shine = lerp(openSky / PI, sky_at(r, .12), smoothstep(-.3, .1, r.y)) * eye_mirror(n, v) * lerp(.45, 1, parts.a) * hollow * lerp(1, .55, e.iris);   // the open sky over an iris would make its pupil grey: brow and lashes stand before it
+    [branch] if (any(sunLight > 0)) {
+        const float seen = sun_seen(i.at, n, turn, i.clip.xy);
+        light += sunLight * eye_matt(e, n, relief, sunWay) * skin_edge(seen);
+        shine += min(sunLight * eye_shine(wet, v, sunWay, lerp(.17, .11, e.iris)) * lerp(.15, 1, seen) * hollow, 6 / exposure);
+    }
+    colour *= lerp(1, 1.3, e.iris);
+    return skin_grey(colour) * colour / max(skin_grey(colour), 1e-4) * skin_evened(light, .6 * skin_grey(openSky + sunLight), 1.05 * PI / exposure, .68, .25) / PI + shine;
+}
+float3 on_hair(Stood i, float3 n, float3 v, float3 colour, float hollow, float4 parts, float3 back, float turn) {
+    const float3 t = normalize(i.tangent.xyz);
+    float3 falls = hollow * open_sky(n) * parts.rgb + lerp(hollow, 1, .5) * back * PI;
+    float3 light = colour * (hollow * open_sky(n) * parts.rgb / PI + lerp(hollow, 1, .5) * back);
+    const float3 over = normalize(n + t * -.25);
+    light += hair_lamp(t, n, v, over, colour, roughness, hair_own(i.uv)) * open_sky(over) * parts.rgb * hollow * .8;   // the sky as one wide lamp over the lock
+    [branch] if (any(sunLight > 0)) {
+        const float3 sun = sunLight * sun_seen(i.at, n, turn, i.clip.xy);
+        falls += sun * saturate(dot(n, sunWay) * .6 + .4);
+        light += sun * hair_lamp(t, n, v, sunWay, colour, roughness, hair_own(i.uv));
+    }
+    return light * skin_evened(falls, .6 * skin_grey(openSky + sunLight), 1.85 * PI / exposure, .68, .25) / SKIN_WARM / max(falls, 1e-5);
+}
+
 float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;   // the surface: as PSLit reads it
     if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
@@ -306,6 +336,7 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     rough = max(rough, .06);
     rough = sqrt(sqrt(saturate(rough * rough * rough * rough + min(.5 * (dot(bendX, bendX) + dot(bendY, bendY)), .18))));
 
+    const bool ball = (maps & MAP_EYE) != 0, strands = (maps & MAP_HAIR) != 0;
     const float3 v = normalize(eye - i.at), diffuse = albedo.rgb * (1 - metal), f0 = lerp(.04, albedo.rgb, metal);
     const float3 u = chance(i.clip.xy), r = reflect(-v, n);
     const float nv = max(saturate(dot(n, v)), 1e-3), a2 = pow(rough, 4);
@@ -333,6 +364,8 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
         const float fresnel = exp2((-5.55473 * vh - 6.98316) * vh);
         light += sunLight * nl * seen * (diffuse / PI + D * V * (f0 * (1 - fresnel) + fresnel));
     }
+    [branch] if (ball) light = on_eye(i, smooth_, v, parts, back.rgb, back.a, u.x);
+    [branch] if (strands) light = on_hair(i, normalize(i.normal), v, albedo.rgb, hollow, parts, back.rgb, u.x);
     [branch] if (maps & MAP_SKIN) light = lerp(light, on_skin(i.at, smooth_, n, v, albedo.rgb, rough, hollow, parts, back.rgb, u.x, i.clip.xy), skin_part(albedo.rgb, metal));
     float3 shine = emissive * glow;
     if (maps & MAP_EMISSIVE) shine *= emissiveMap.Sample(aniso, i.uv).rgb;

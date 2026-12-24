@@ -25,7 +25,7 @@ foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders.hlsl"
-        DEPENDS src/shaders.hlsl src/tiling.hlsli VERBATIM)
+        DEPENDS src/shaders.hlsl src/tiling.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
 foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
@@ -42,7 +42,7 @@ foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
         COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/render.hlsl"
-        DEPENDS src/render.hlsl src/shaders.hlsl src/tiling.hlsli src/skin.hlsli VERBATIM)
+        DEPENDS src/render.hlsl src/shaders.hlsl src/tiling.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
     list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
 endforeach()
 foreach(entry VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSBehind PSNear PSShow)

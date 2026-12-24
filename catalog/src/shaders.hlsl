@@ -16,7 +16,7 @@ cbuffer Object : register(b1) {
     float metallic;     float roughness;       uint maps;         uint boneBase;
     float4 lineColor;                          // lines, blur direction (xy) and image channel mask
 };
-static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64;
+static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64, MAP_EYE = 128, MAP_HAIR = 256;
 static const float PI = 3.14159265358979;
 
 struct Bone { float4 r0, r1, r2; };
@@ -31,6 +31,8 @@ Texture2D sourceMap : register(t7);
 SamplerState aniso : register(s0);     // wrap
 SamplerState bilinear : register(s1);  // clamp
 #include "tiling.hlsli"
+#include "eye.hlsli"
+#include "hair.hlsli"
 
 struct VertexIn {
     float3 pos : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD;
@@ -96,12 +98,42 @@ float keyShadow(float4 at) {
     return saturate((variance / (variance + gap * gap) - 0.3) / 0.65);
 }
 
+// Eyes and hair of the players (eye.hlsli, hair.hlsli) under the same lamp and fill as everything else. lineColor.x: how wide the pictures of an eye are, metres.
+Eye eye_of(float2 uv, float3 axis, float3 n, float3 v, out float3 colour, out float2 relief, out float hollow) {
+    const Eye e = eye_seen(uv, n, normalize(axis), v, lineColor.x);
+    const float2 across = ddx(uv), down = ddy(uv);   // of the place itself: where the window bends the iris its own would jump
+    colour = baseColor.rgb * baseMap.SampleGrad(aniso, e.uv, across, down).rgb;
+    relief = maps & MAP_NORMAL ? normalMap.SampleGrad(aniso, e.uv, across, down).xy * 2 - 1 : 0;
+    hollow = maps & MAP_AO ? aoMap.Sample(aniso, uv).r : 1;
+    return e;
+}
+float3 eye_in_studio(Lit i, float3 n) {
+    float3 colour; float2 relief; float hollow;
+    const Eye e = eye_of(i.uv, i.tangent.xyz, n, viewDir, colour, relief, hollow);
+    const float seen = keyShadow(i.shadow);
+    const float3 wet = eye_white(e, n, relief);
+    float3 light = colour / PI * keyIrradiance * seen * eye_matt(e, n, relief, keyDir) * lerp(hollow, 1, .5);
+    light += lerp(floorFill, sky, n.y * .5 + .5) * colour * hollow;
+    light += keyIrradiance * lerp(.35, 1, seen) * hollow * eye_shine(wet, viewDir, keyDir, lerp(.17, .10, e.iris));   // the lid never takes the whole window away
+    // the window of the studio: a light that only the eye mirrors, over the shoulder of the viewer, as a photographer sets it; without it an eye under a brow looks dull
+    const float3 r = reflect(-viewDir, n), right = normalize(cross(float3(0, 1, 0), viewDir));
+    const float2 off = abs(float2(dot(r, right), dot(r, cross(viewDir, right))) - float2(-.34, .36)) - float2(.10, .14);
+    light += keyIrradiance * .16 * (1 - smoothstep(-.02, .03, max(off.x, off.y))) * step(0, dot(r, viewDir)) * e.iris * hollow;
+    return light + eye_mirror(n, viewDir) * lerp(floorFill, sky, smoothstep(-.1, .6, reflect(-viewDir, n).y)) * hollow;
+}
+float3 hair_in_studio(Lit i, float3 n, float3 colour) {
+    const float hollow = maps & MAP_AO ? aoMap.Sample(aniso, i.uv).r : 1;
+    return keyIrradiance * keyShadow(i.shadow) * hair_lamp(normalize(i.tangent.xyz), n, viewDir, keyDir, colour, roughness, hair_own(i.uv)) + lerp(floorFill, sky, n.y * .5 + .5) * colour * hollow;
+}
+
 float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;
     if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
     if (alphaCutoff > 0) clip(albedo.a - alphaCutoff);
     float side = front ? 1 : -1;
     float3 geometric = normalize(i.normal) * side, n = geometric;
+    [branch] if (maps & MAP_EYE) return float4(encode(eye_in_studio(i, geometric)), 1);
+    [branch] if (maps & MAP_HAIR) return float4(encode(hair_in_studio(i, normalize(i.normal), albedo.rgb)), 1);   // its two faces have the light of the lock already
     if (maps & MAP_NORMAL) {
         float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
         float3 m;

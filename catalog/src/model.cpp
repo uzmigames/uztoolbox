@@ -159,6 +159,8 @@ void read_materials(const cgltf_data& data, Model& model) {
         out.two_sided = m.double_sided != 0;
         const auto extras = extras_of(m.extras);
         out.skin = told(extras, "skin").value_or(0) > 0;
+        out.hair = told(extras, "hair").value_or(0) > 0;
+        out.eye = std::max(0.f, told(extras, "eye").value_or(0));
         out.orm = map(pbr.metallic_roughness_texture, Texel::Data);
         out.ao = map(m.occlusion_texture, Texel::Data);
         out.normal = map(m.normal_texture, Texel::Normal);

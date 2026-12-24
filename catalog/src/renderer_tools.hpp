@@ -26,7 +26,7 @@ struct ObjectData {
     DirectX::XMFLOAT4 line{0, 0, 0, 0};
 };
 
-constexpr UINT kSkin = 32, kTiled = 64;   // MAP_SKIN and MAP_TILED of shaders.hlsl, beside the maps in ObjectData::maps; skin is for the mode "render" alone
+constexpr UINT kSkin = 32, kTiled = 64, kEye = 128, kHair = 256;   // MAP_SKIN and those after it in shaders.hlsl, beside the maps in ObjectData::maps; skin is for the mode "render" alone
 
 inline void check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);

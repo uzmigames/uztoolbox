@@ -361,6 +361,11 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             if (view.maps & MapGlow) o.emissive = m.emissive;
             bind(m.glow, MapGlow, 4);
             if (m.skin && o.maps & MapColor) o.maps |= kSkin;   // its colour tells which of it is skin
+            if (m.hair && o.maps & MapColor) o.maps |= kHair;
+            if (m.eye > 0 && o.maps & MapColor) {
+                o.maps |= kEye;
+                o.line.x = m.eye;
+            }
             if (const auto& t = m.tiling; t.repeat > 0 && o.maps && painted_) {
                 o.maps |= kTiled;
                 o.line = {t.repeat, t.fine, t.normal_strength, t.fine_strength};

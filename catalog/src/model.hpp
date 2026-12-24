@@ -42,6 +42,8 @@ struct Material {
     float metallic = 1, roughness = 1, cutoff = 0;   // cutoff 0: opaque
     bool two_sided = false;
     bool skin = false;   // its extras say {"skin": 1}: there is bare skin on it, where its colour is that of skin (skin.hlsli)
+    bool hair = false;   // {"hair": 1}: strands, whose tangents run from root to tip (hair.hlsli)
+    float eye = 0;       // {"eye": metres}: an eye whose pictures are seen from the front and so wide (eye.hlsli); 0: none
     int base = -1, normal = -1, orm = -1, ao = -1, glow = -1;   // into Model::images
     Tiling tiling;
 };
