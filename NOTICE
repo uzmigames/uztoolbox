@@ -33,3 +33,4 @@ UzCatalog.exe (catalog/third_party/, plus cgltf and nlohmann/json above)
 ------------------------------------------------------------------------------
 
 Dear ImGui 1.93.1      MIT. Copyright (c) 2014-2026 Omar Cornut.
+Lua 5.4.9              MIT. Copyright (C) 1994-2026 Lua.org, PUC-Rio.

@@ -1,6 +1,7 @@
 // The interface: the tabs across the top; below them the layout of the former web viewer - the list on the left, the model in the
 // middle, its data on the right.
 #include "app.hpp"
+#include "ui_parts.hpp"
 
 #include <imgui_impl_dx11.h>
 #include <imgui_internal.h>
@@ -15,10 +16,6 @@ using ImGui::GetWindowDrawList;
 namespace catalog {
 namespace {
 
-constexpr ImU32 kLine = IM_COL32(0x43, 0x44, 0x48, 255), kAccent = IM_COL32(0xd6, 0xc9, 0xa6, 255), kDim = IM_COL32(0x99, 0x9a, 0x9d, 255),
-                kText = IM_COL32(0xe5, 0xe4, 0xe0, 255), kRaised = IM_COL32(0x36, 0x37, 0x3a, 255), kSelected = IM_COL32(0x4a, 0x44, 0x34, 255),
-                kDone = IM_COL32(0x34, 0x4a, 0x36, 255), kDoneText = IM_COL32(0xa6, 0xd8, 0xa0, 255),
-                kBack = IM_COL32(0x25, 0x26, 0x28, 255), kWarn = IM_COL32(0xdb, 0x92, 0x5f, 255), kEmpty = IM_COL32(0x54, 0x55, 0x5a, 255);
 constexpr const char* kDot = "  \xc2\xb7  ";
 
 ImU32 step_color(const Step& s) {
@@ -85,46 +82,6 @@ std::string when(double time) {
     return text;
 }
 
-ImFont* bold() {
-    const auto& fonts = ImGui::GetIO().Fonts->Fonts;
-    return fonts.Size > 1 ? fonts[1] : nullptr;
-}
-
-// A row of joined buttons; returns the one pressed, or -1.
-int segments(const char* id, const char* const* names, int count, int chosen) {
-    int pressed = -1;
-    ImGui::PushID(id);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {1, 0});
-    for (int i = 0; i < count; ++i) {
-        if (i) ImGui::SameLine();
-        const bool on = i == chosen;
-        ImGui::PushStyleColor(ImGuiCol_Button, on ? kAccent : kRaised);
-        if (on) { ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kAccent); ImGui::PushStyleColor(ImGuiCol_ButtonActive, kAccent); }
-        ImGui::PushStyleColor(ImGuiCol_Text, on ? IM_COL32(0x26, 0x24, 0x1e, 255) : kDim);
-        if (ImGui::Button(names[i])) pressed = i;
-        ImGui::PopStyleColor(on ? 4 : 2);
-    }
-    ImGui::PopStyleVar();
-    ImGui::PopID();
-    return pressed;
-}
-
-void column(const char* name, ImVec2 at, ImVec2 size, ImGuiWindowFlags more = 0) {
-    ImGui::SetNextWindowPos(at);
-    ImGui::SetNextWindowSize(size);
-    ImGui::Begin(name, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | more);
-}
-
-std::string clipped(const std::string& text, float width) {   // with an ellipsis when it does not fit
-    if (ImGui::CalcTextSize(text.c_str()).x <= width) return text;
-    std::string s = text;
-    while (!s.empty() && ImGui::CalcTextSize((s + "\xe2\x80\xa6").c_str()).x > width) {
-        do s.pop_back(); while (!s.empty() && (static_cast<unsigned char>(s.back()) & 0xc0) == 0x80);
-        if (!s.empty() && static_cast<unsigned char>(s.back()) >= 0xc0) s.pop_back();
-    }
-    return s + "\xe2\x80\xa6";
-}
-
 // The small green sign of a delivered creature, its right end at `right`; returns how wide it is.
 float finished_badge(ImDrawList* draw, float right, float top, float line) {
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .74f);
@@ -167,6 +124,11 @@ void App::ui() {
     const float width = std::max(px(120), screen.x - left - right), top = bar;
     tab_bar(screen.x, top);
     list_column({0, top}, {left, screen.y - top});
+    if (in_moves()) {
+        moves().middle({left, top}, {width, screen.y - top}, bar);
+        moves().data({screen.x - right, top}, {right, screen.y - top});
+        return;
+    }
     if (!in_area()) {
         nothing_here({left, top}, {screen.x - left, screen.y - top});
         return;
@@ -452,6 +414,16 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
 void App::list_column(ImVec2 at, ImVec2 size) {
     column("list", at, size);
     GetWindowDrawList()->AddLine({at.x + size.x - 1, at.y}, {at.x + size.x - 1, at.y + size.y}, kLine);
+    if (area_ == kAreas[1]) {   // the players: what they are, and how they move
+        static const char* const kinds[] = {"characters", "animations"};
+        if (const int to = segments("kind", kinds, 2, moves_on_); to >= 0) show_moves(to == 1);
+        ImGui::Spacing();
+        if (moves_on_) {
+            moves().list(size.x);
+            ImGui::End();
+            return;
+        }
+    }
     char text[128];
     const auto length = filter_.copy(text, sizeof text - 1);
     text[length] = 0;

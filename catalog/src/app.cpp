@@ -157,6 +157,7 @@ void App::open(const std::string& wanted) {
 void App::show_area(const std::string& area) {
     if (area == area_) return;
     area_ = area;
+    if (moves_) moves_->leave();
     wake();
     if (in_area() && !entry_id_.empty()) return;   // back from a tab that is empty
     auto found = last_.contains(area) ? find(library_, last_[area]) : Found{};
@@ -165,6 +166,20 @@ void App::show_area(const std::string& area) {
         if (const auto all = arrange(library_, words, order_, area); !all.empty()) found = {all.front(), &all.front()->models.front()};
     }
     if (found.model) show(*found.entry, *found.model, false);
+}
+
+MovesRoom& App::moves() {
+    if (!moves_) moves_ = std::make_unique<MovesRoom>(renderer_, root_ / "Races/Animations", window_);
+    moves_->set_scale(scale_);
+    moves_->load(*loads_);
+    return *moves_;
+}
+
+void App::show_moves(bool on) {
+    moves_on_ = on;
+    if (on) moves();
+    else if (moves_) moves_->leave();
+    wake();
 }
 
 void App::fold(const std::string& group, bool closed) {
@@ -661,7 +676,7 @@ void App::go_to_job(Job job) {
 }
 
 bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
-bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
+bool App::animating() const { if (in_moves()) return moves_ && moves_->running(); return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
 // ---- work beside the drawing
 
@@ -826,7 +841,10 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
         pace_frames_ = 0;
     }
     frame_at_ = now;
-    if (animating()) {
+    if (in_moves()) {
+        sounds_.hush();
+        moves().advance(seconds);
+    } else if (animating()) {
         const auto& clip = renderer_.model()->clips[view_.clip];
         const float from = view_.time, to = from + seconds * speed;
         view_.time = clip.duration > 0 ? std::fmod(to, clip.duration) : 0;
@@ -965,7 +983,7 @@ Pace pace_of(int hertz) {
     return {screens, static_cast<double>(screens) / hertz, true};
 }
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab) {
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab, const std::string& moves) {
     const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
     ImGui_ImplWin32_EnableDpiAwareness();
     const auto instance = GetModuleHandleW(nullptr);
@@ -1031,6 +1049,12 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
     try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
     if (tab) app.show_tab(*tab);
+    if (!moves.empty()) {
+        app.show_area("Players");
+        app.show_moves(true);
+        if (moves == "game") app.moves().show_game();
+        else app.moves().show_clip(moves, 0, false);
+    }
     app.start_helpers();
     shell.frame();
     if (!hidden) ShowWindow(shell.window, SW_SHOW);

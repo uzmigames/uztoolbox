@@ -1,6 +1,7 @@
 // UzCatalog: every creature and prop of the project as a 3D model, in a native window.
 //   UzCatalog                                            the window, on the newest creature
 //   UzCatalog --model "Demons/Abyssal Lasher" [--tab T]   the window, on that model
+//   UzCatalog --moves game|CLIP                          the window, in the game or on that clip of the players
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv|render]
 //             [--light sun|evening|overcast] [--sun DEGREES round the model]    of the mode render
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
@@ -8,6 +9,9 @@
 //             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots] [--step ID] [--object NAME [--look High|Low|Painted|Render]]
 //             [--shot NAME: the camera of a photograph; without --ui only its set] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
+//   UzCatalog --screenshot out.png --moves CLIP [--time S] [--root-motion] [--skeleton] [--eye yaw,pitch,metres] [--size]    the animations of the players: the program with that clip
+//   UzCatalog --screenshot out.png --moves game [--keys "w 1.5, w+d 1 90, - 1"] [--set stay=.1,looks=1] [--film N] [--size of one picture]   the game plays these keys (seconds; degrees a second of
+//                                                        the mouse): N pictures side by side, and what was measured; without --film the program as it looks at the end
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
@@ -42,8 +46,8 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye"},
-        plain{"ui", "skeleton", "grid", "backdrop", "check"};
+    static const std::set<std::string> valued{"root", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set"},
+        plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
     Arguments out;
@@ -96,10 +100,55 @@ double milliseconds(LONGLONG from) {
 }
 LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 
+void ui_picture(App& app, const std::filesystem::path& file, int width, int height) {
+    auto& r = app.renderer();
+    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
+    Com<ID3D11Texture2D> screen;
+    Com<ID3D11RenderTargetView> target;
+    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
+        throw std::runtime_error("no memory for the picture");
+    for (int i = 0; i < 6 || (i < 300 && r.unfinished()); ++i) {   // the first frames find out what the list needs
+        app.draw_frame(target.Get(), width, height, 0);
+        settle(app);
+        app.light_set();
+    }
+    write_png(file, r.read_back(screen.Get()));
+}
+
+int moves_picture(App& app, const Arguments& a, int width, int height) {
+    app.show_area(kAreas[1]);
+    app.show_moves(true);
+    settle(app);
+    auto& room = app.moves();
+    if (!room.ready()) throw std::runtime_error(room.status());
+    room.show_bones(a.has("skeleton"));
+    if (a.get("moves") == "game") {
+        std::string report;
+        std::istringstream values(a.get("set"));
+        for (std::string one; std::getline(values, one, ',');) {
+            const auto at = one.find('=');
+            if (at == std::string::npos) throw std::runtime_error("--set takes name=value,name=value");
+            room.set_value(one.substr(0, at), std::stod(one.substr(at + 1)));
+        }
+        const int count = a.has("film") ? std::stoi(a.get("film")) : 1;
+        const auto film = room.film(a.get("keys", "- 0.5"), count, a.has("film") ? width : 64, a.has("film") ? height : 64, report);
+        std::printf("%s\n", report.c_str());
+        if (a.has("film")) { write_png(wide(a.get("screenshot")), film); return 0; }
+    } else room.show_clip(a.get("moves"), std::stof(a.get("time", "0")), a.has("root-motion"));
+    if (a.has("eye")) {
+        float yaw, pitch, away;
+        if (std::sscanf(a.get("eye").c_str(), "%f,%f,%f", &yaw, &pitch, &away) != 3) throw std::runtime_error("--eye takes yaw,pitch,metres");
+        room.turn_eye(yaw / 57.29578f, pitch / 57.29578f, away);
+    }
+    ui_picture(app, wide(a.get("screenshot")), width, height);
+    return 0;
+}
+
 int screenshot(App& app, const Arguments& a) {
     int width = 1200, height = 900;
     if (std::sscanf(a.get("size", "1200x900").c_str(), "%dx%d", &width, &height) != 2 || width < 16 || height < 16 || width > 8192 || height > 8192)
         throw std::runtime_error("--size is WIDTHxHEIGHT");
+    if (a.has("moves")) return moves_picture(app, a, width, height);
     app.open(a.get("model"));
     settle(app);
     if (a.has("tab")) app.show_tab(tab_of(a));
@@ -208,17 +257,7 @@ int screenshot(App& app, const Arguments& a) {
         const auto colon = t.find(':');
         app.open_texture(t.substr(0, colon), colon == std::string::npos ? 0 : choose<int>(t.substr(colon + 1), {{"r", 1}, {"g", 2}, {"b", 3}}));
     }
-    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
-    Com<ID3D11Texture2D> screen;
-    Com<ID3D11RenderTargetView> target;
-    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
-        throw std::runtime_error("no memory for the picture");
-    for (int i = 0; i < 6 || (i < 300 && r.unfinished()); ++i) {   // the first frames find out what the list needs
-        app.draw_frame(target.Get(), width, height, 0);
-        settle(app);
-        app.light_set();
-    }
-    write_png(file, r.read_back(screen.Get()));
+    ui_picture(app, file, width, height);
     return 0;
 }
 
@@ -280,7 +319,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool windowless = a.has("screenshot") || a.has("check") || a.has("switches");
         quiet = windowless || a.has("hidden-run");
         const auto root = find_root(a);
-        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt);
+        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"));
         App app(root, nullptr, 1);
         if (!wide(a.get("model")).has_extension()) app.read_index();
         if (a.has("check")) return check_all(app);

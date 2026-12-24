@@ -1,0 +1,492 @@
+#include "motion.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <xmmintrin.h>
+
+namespace catalog {
+namespace {
+
+using Json = nlohmann::json;
+constexpr int kTail = 20;   // the last frames of a span are played, not looked for: too little comes after them
+
+std::vector<char> bytes_of(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) throw std::runtime_error("cannot read " + file.filename().string() + " (python Races/Animations/Project/clips.py and pack_body.py make it)");
+    std::vector<char> out(static_cast<std::size_t>(in.tellg()));
+    in.seekg(0);
+    in.read(out.data(), static_cast<std::streamsize>(out.size()));
+    return out;
+}
+
+template <class T> T number(const std::vector<char>& from, std::size_t at) {
+    if (at + sizeof(T) > from.size()) throw std::runtime_error("a file of the animations ends too early");
+    T out;
+    std::memcpy(&out, from.data() + at, sizeof out);
+    return out;
+}
+
+template <class T> std::size_t take_all(const std::vector<char>& from, std::size_t at, std::vector<T>& out, std::size_t count) {
+    if (count > (from.size() - std::min(at, from.size())) / sizeof(T)) throw std::runtime_error("a file of the animations ends too early");
+    out.resize(count);
+    std::memcpy(out.data(), from.data() + at, count * sizeof(T));
+    return at + count * sizeof(T);
+}
+
+Vec3 vec(const Json& j) { return {j[0].get<float>(), j[1].get<float>(), j[2].get<float>()}; }
+
+void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
+    const auto b = bytes_of(file);
+    if (b.size() < 32 || std::memcmp(b.data(), "UZBD", 4) || number<std::uint32_t>(b, 4) != 1) throw std::runtime_error("body.bin is not a body of version 1");
+    const auto text = number<std::uint32_t>(b, 8), points = number<std::uint32_t>(b, 12), corners = number<std::uint32_t>(b, 16);
+    if (text > b.size() - 32) throw std::runtime_error("body.bin ends too early");
+    const auto j = Json::parse(b.begin() + 32, b.begin() + 32 + text);
+    s.names = j.at("bones").get<std::vector<std::string>>();
+    s.parent = j.at("parent").get<std::vector<int>>();
+    const int n = static_cast<int>(s.names.size());
+    s.moving_at.assign(n, -1);
+    for (int i = 0; i < n; ++i) {
+        s.place.push_back(vec(j.at("place")[i]));
+        const auto& q = j.at("turn")[i];
+        s.turn.push_back(unit(Quat{q[0].get<float>(), q[1].get<float>(), q[2].get<float>(), q[3].get<float>()}));
+        const int p = s.parent.at(i);
+        if (p >= i) throw std::runtime_error("body.bin: a bone comes before its parent");
+        s.rest_place.push_back(p < 0 ? s.place[i] : s.rest_place[p] + s.rest_turn[p] * s.place[i]);
+        s.rest_turn.push_back(p < 0 ? s.turn[i] : s.rest_turn[p] * s.turn[i]);
+    }
+    const auto moving = j.at("animated").get<std::vector<int>>();
+    if (moving.size() != kMoving) throw std::runtime_error("body.bin: another set of bones with keys");
+    for (int k = 0; k < kMoving; ++k) { s.moving[k] = moving[k]; s.moving_at.at(moving[k]) = k; }
+    for (const auto& t : j.at("twist")) {
+        const int limb = t.at("limb"), end = t.at("end");
+        s.twist.push_back({t.at("bone"), limb, end, t.at("share"), unit(s.place.at(end)), s.names.at(limb).starts_with("lowerarm") || s.names.at(limb).starts_with("calf")});
+    }
+    for (const auto& f : j.at("follow")) s.follow.emplace_back(f[0].get<int>(), f[1].get<int>());
+    for (const auto& f : j.at("loose")) {   // bones without keys that do not hang as in the rest pose: the fingers
+        const auto& q = f[1];
+        s.turn.at(f[0].get<std::size_t>()) = unit(Quat{q[0].get<float>(), q[1].get<float>(), q[2].get<float>(), q[3].get<float>()});
+    }
+    mesh.maps = j.at("maps").get<std::map<std::string, std::string>>();
+    take_all(b, take_all(b, 32 + text, mesh.vertices, points), mesh.indices, corners);
+    for (const auto i : mesh.indices) if (i >= points) throw std::runtime_error("body.bin: a triangle without its vertex");
+    for (const auto& v : mesh.vertices) for (const auto bone : v.bones) if (bone >= n) throw std::runtime_error("body.bin: a vertex without its bone");
+}
+
+void read_moves(const std::filesystem::path& file, Moves& m) {
+    const auto b = bytes_of(file);
+    if (b.size() < 16 || std::memcmp(b.data(), "UZMV", 4) || number<std::uint32_t>(b, 4) != 1) throw std::runtime_error("moves.bin is not a set of animations of version 1");
+    const auto text = number<std::uint32_t>(b, 8), frames = number<std::uint32_t>(b, 12);
+    if (text > b.size() - 16) throw std::runtime_error("moves.bin ends too early");
+    const auto j = Json::parse(b.begin() + 16, b.begin() + 16 + text);
+    m.frames = static_cast<int>(frames);
+    take_all(b, take_all(b, 16 + text, m.head_, frames), m.turns_, frames);
+    const auto inside = [&](int first, int count) { if (first < 0 || count < 2 || first > m.frames - count) throw std::runtime_error("moves.bin: a clip without its frames"); };
+    for (const auto& c : j.at("clips")) {
+        ClipInfo i;
+        i.id = c.at("id"); i.title = c.at("title"); i.take = c.at("take"); i.source = c.at("source"); i.path = c.at("path").get<std::vector<std::string>>();
+        i.loop = c.at("loop"); i.first = c.at("first"); i.frames = c.at("frames");
+        i.speed = c.at("speed"); i.way = c.at("way"); i.turn = c.at("turn"); i.slip = c.at("slip_cm_s");
+        inside(i.first, i.frames);
+        m.clips.push_back(std::move(i));
+    }
+    for (const auto& s : j.at("matching")) {
+        m.spans.push_back({s.at("group"), s.at("take"), s.at("first"), s.at("frames")});
+        inside(m.spans.back().first, m.spans.back().frames);
+    }
+    m.credit = j.at("credit").get<std::map<std::string, std::string>>();
+}
+
+struct Leg { int thigh, calf, foot, ball; };
+constexpr float kReach = .9995f, kSoft = .012f;   // of the length of a leg: as far as it goes, and where it begins to brake
+
+Leg leg_of(const Skeleton& s, int side) {
+    const std::string end = side ? "_r" : "_l";
+    return {s.bone("thigh" + end), s.bone("calf" + end), s.bone("foot" + end), s.bone("ball" + end)};
+}
+
+Trait trait_of(int feature) { return feature < 6 ? Trait::Way : feature < 12 ? Trait::Look : feature < 18 ? Trait::FootPlace : feature < 24 ? Trait::FootSpeed : Trait::HipSpeed; }
+
+}  // namespace
+
+int Skeleton::bone(const std::string& name) const {
+    for (std::size_t i = 0; i < names.size(); ++i) if (names[i] == name) return static_cast<int>(i);
+    throw std::runtime_error("no bone called " + name);
+}
+
+Library3 load_moves(const std::filesystem::path& folder) {
+    Library3 out;
+    read_body(folder / "Pack/body.bin", out.skeleton, out.body);
+    read_moves(folder / "Pack/moves.bin", out.moves);
+    out.moves.prepare(out.skeleton);
+    return out;
+}
+
+// ---- what is stored
+
+BodyPose Moves::pose(int frame) const {
+    BodyPose p;
+    p.hip = {head_[frame].hip[0], head_[frame].hip[1], head_[frame].hip[2]};
+    for (int k = 0; k < kMoving; ++k) {
+        const auto* q = turns_[frame].q[k];
+        p.turn[k] = unit(Quat{q[0] / 32767.f, q[1] / 32767.f, q[2] / 32767.f, q[3] / 32767.f});
+    }
+    return p;
+}
+
+namespace {
+BodyPose blended(const BodyPose& a, const BodyPose& b, float t) {
+    BodyPose out;
+    out.hip = mix(a.hip, b.hip, t);
+    for (int k = 0; k < kMoving; ++k) out.turn[k] = mix(a.turn[k], b.turn[k], t);
+    return out;
+}
+}  // namespace
+
+BodyPose Moves::pose(const ClipInfo& clip, float at) const {
+    if (clip.loop) at = at - std::floor(at / clip.frames) * clip.frames;
+    else at = std::clamp(at, 0.f, clip.frames - 1.f);
+    const int i = std::min(static_cast<int>(at), clip.frames - 1), j = i + 1 < clip.frames ? i + 1 : clip.loop ? 0 : i;
+    return blended(pose(clip.first + i), pose(clip.first + j), at - i);
+}
+
+Root Moves::way(const ClipInfo& clip, float at) const {
+    const auto within = [&](int i) {   // of a loop: the frame after its last one is a step further
+        if (i < clip.frames) return root(clip.first + i);
+        const auto a = root(clip.first), b = root(clip.first + 1), end = root(clip.first + clip.frames - 1);
+        return Root{end.x + b.x - a.x, end.z + b.z - a.z, end.look};
+    };
+    float rounds = 0;
+    if (clip.loop) { rounds = std::floor(at / clip.frames); at -= rounds * clip.frames; }
+    else at = std::clamp(at, 0.f, clip.frames - 1.f);
+    const int i = std::min(static_cast<int>(at), clip.frames - 1);
+    const Root a = within(i), b = clip.loop || i + 1 < clip.frames ? within(i + 1) : a, whole = clip.loop ? within(clip.frames) : Root{};
+    const float t = at - i;
+    return {a.x + (b.x - a.x) * t + whole.x * rounds, a.z + (b.z - a.z) * t + whole.z * rounds, a.look + (b.look - a.look) * t};
+}
+
+const ClipInfo* Moves::clip(const std::string& id) const {
+    for (const auto& c : clips) if (c.id == id) return &c;
+    return nullptr;
+}
+
+int Moves::span_of(int frame) const {
+    for (std::size_t i = 0; i < spans.size(); ++i) if (frame >= spans[i].first && frame < spans[i].first + spans[i].frames) return static_cast<int>(i);
+    return -1;
+}
+
+// ---- looking for the next pose
+
+void Moves::prepare(const Skeleton& s) {
+    features_.assign(static_cast<std::size_t>(frames) * kFeatures, 0.f);
+    std::array<double, kFeatures> sum{}, squares{};
+    std::size_t count = 0;
+    std::vector<Vec3> ball[2], hip;
+    std::vector<Span> all = spans;   // the clips too: from one that was played the search goes on
+    for (const auto& c : clips) all.push_back({"", c.id, c.first, c.frames});
+    for (std::size_t which = 0; which < all.size(); ++which) {
+        const auto& span = all[which];
+        for (auto& b : ball) b.resize(span.frames);
+        hip.resize(span.frames);
+        for (int f = 0; f < span.frames; ++f) {   // seen from the root, then in the world
+            const BodyPose p = pose(span.first + f);
+            const Root r = root(span.first + f);
+            const Quat look = looking(r.look);
+            for (int k = 0; k < 2; ++k) {
+                const auto leg = leg_of(s, k);
+                Vec3 at = p.hip;
+                Quat turn = p.turn[0];
+                for (const int bone : {leg.thigh, leg.calf, leg.foot, leg.ball}) { at += turn * s.place[bone]; turn = turn * p.turn[s.moving_at[bone]]; }
+                ball[k][f] = look * at + Vec3{r.x, 0, r.z};
+            }
+            hip[f] = look * p.hip + Vec3{r.x, 0, r.z};
+        }
+        const auto root_at = [&](int f) {   // after the end he goes on as he went
+            const int last = span.frames - 1;
+            if (f <= last) return root(span.first + f);
+            const Root end = root(span.first + last), before = root(span.first + last - 1);
+            const Vec3 step = back(looking(before.look)) * Vec3{end.x - before.x, 0, end.z - before.z};
+            Root r = end;
+            for (int i = last; i < f; ++i) r = moved(r, {step.x, step.z, wrapped(end.look - before.look)});
+            return r;
+        };
+        for (int f = 0; f < span.frames; ++f) {
+            float* out = &features_[static_cast<std::size_t>(span.first + f) * kFeatures];
+            const Root r = root(span.first + f);
+            const Quat home = back(looking(r.look));
+            for (int k = 0; k < 3; ++k) {
+                const Root then = root_at(f + kAhead[k]);
+                const Vec3 to = home * Vec3{then.x - r.x, 0, then.z - r.z}, look = ahead(then.look - r.look);
+                out[k * 2] = to.x; out[k * 2 + 1] = to.z;
+                out[6 + k * 2] = look.x; out[7 + k * 2] = look.z;
+            }
+            const int a = std::max(0, f - 1), b = std::min(span.frames - 1, f + 1);
+            const auto speed = [&](const std::vector<Vec3>& p) { return home * ((p[b] - p[a]) * (kMotionRate / (b - a))); };
+            for (int k = 0; k < 2; ++k) {
+                const Vec3 at = home * (ball[k][f] - Vec3{r.x, 0, r.z}), v = speed(ball[k]);
+                std::memcpy(out + 12 + k * 3, &at, sizeof at);
+                std::memcpy(out + 18 + k * 3, &v, sizeof v);
+            }
+            const Vec3 v = speed(hip);
+            std::memcpy(out + 24, &v, sizeof v);
+            if (which >= spans.size()) continue;
+            for (int i = 0; i < kFeatures; ++i) { sum[i] += out[i]; squares[i] += double(out[i]) * out[i]; }
+            ++count;
+        }
+    }
+    if (!count) return;
+    std::array<double, kTraits> wide{};
+    std::array<int, kTraits> of{};
+    for (int i = 0; i < kFeatures - 1; ++i) {
+        middle_[i] = static_cast<float>(sum[i] / count);
+        const auto t = static_cast<int>(trait_of(i));
+        wide[t] += std::sqrt(std::max(0., squares[i] / count - sum[i] / count * sum[i] / count));
+        ++of[t];
+    }
+    for (int i = 0; i < kFeatures - 1; ++i) spread_[i] = static_cast<float>(std::max(1e-3, wide[static_cast<int>(trait_of(i))] / of[static_cast<int>(trait_of(i))]));
+    spread_[kFeatures - 1] = 1;
+    for (int f = 0; f < frames; ++f)
+        for (int i = 0; i < kFeatures; ++i) { auto& x = features_[static_cast<std::size_t>(f) * kFeatures + i]; x = (x - middle_[i]) / spread_[i]; }
+}
+
+void Moves::traits(int frame, std::array<float, kFeatures>& out) const { std::memcpy(out.data(), &features_[static_cast<std::size_t>(frame) * kFeatures], sizeof out); }
+void Moves::scale(std::array<float, kFeatures>& x) const { for (int i = 0; i < kFeatures; ++i) x[i] = (x[i] - middle_[i]) / spread_[i]; }
+
+Moves::Found Moves::search(const Wanted& wanted, int current, float stay) const {
+    alignas(16) float want[kFeatures], weight[kFeatures];
+    for (int i = 0; i < kFeatures; ++i) {
+        want[i] = wanted.features[i];
+        const float w = i == kFeatures - 1 ? 0 : wanted.weight[static_cast<int>(trait_of(i))];
+        weight[i] = w * w;
+    }
+    const auto cost_of = [&](int frame, float best) {
+        const float* x = &features_[static_cast<std::size_t>(frame) * kFeatures];
+        __m128 sum = _mm_setzero_ps();
+        float cost = 0;
+        for (int i = 0; i < kFeatures; i += 4) {
+            const __m128 d = _mm_sub_ps(_mm_loadu_ps(x + i), _mm_load_ps(want + i));
+            sum = _mm_add_ps(sum, _mm_mul_ps(_mm_mul_ps(d, d), _mm_load_ps(weight + i)));
+            if (i == 8 || i + 4 == kFeatures) {   // most frames go somewhere else: seen after the way and the look
+                alignas(16) float four[4];
+                _mm_store_ps(four, sum);
+                cost = four[0] + four[1] + four[2] + four[3];
+                if (cost >= best) return cost;
+            }
+        }
+        return cost;
+    };
+    Found best;
+    for (std::size_t i = 0; i < spans.size(); ++i) {   // the one that plays first: what is better has to beat it
+        const auto& s = spans[i];
+        if (current < s.first || current >= s.first + s.frames - kTail) continue;
+        const auto group = wanted.group.find(s.group);
+        if (group != wanted.group.end()) best = {current, static_cast<int>(i), cost_of(current, 1e9f) + group->second - stay};
+        break;
+    }
+    for (std::size_t i = 0; i < spans.size(); ++i) {
+        const auto& s = spans[i];
+        const auto group = wanted.group.find(s.group);
+        if (group == wanted.group.end()) continue;
+        for (int f = s.first; f < s.first + s.frames - kTail; ++f) {
+            if (std::abs(f - current) < 8) continue;
+            const float cost = cost_of(f, best.cost - group->second) + group->second;
+            if (cost < best.cost) best = {f, static_cast<int>(i), cost};
+        }
+    }
+    return best;
+}
+
+// ---- the body in the world
+
+void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyPose& pose, Joints& places, Turned& turns) {
+    const std::size_t n = s.names.size();
+    places.resize(n);
+    turns.resize(n);
+    places[0] = at;
+    turns[0] = look;
+    for (std::size_t i = 1; i < n; ++i) {
+        const int p = s.parent[i], k = s.moving_at[i];
+        places[i] = places[p] + turns[p] * (k == 0 ? pose.hip : s.place[i]);
+        turns[i] = turns[p] * (k >= 0 ? pose.turn[k] : s.turn[i]);
+    }
+    dress(s, places, turns);
+}
+
+void dress(const Skeleton& s, Joints& places, Turned& turns) {
+    for (std::size_t i = 1; i < s.names.size(); ++i)   // fingers follow the hand
+        if (const int p = s.parent[i]; s.moving_at[i] < 0 && p > 0) {
+            places[i] = places[p] + turns[p] * s.place[i];
+            turns[i] = turns[p] * s.turn[i];
+        }
+    for (const auto& t : s.twist) {
+        const Quat& limb = turns[t.limb];
+        const float angle = t.far_end ? t.share * roll_about(back(limb) * turns[t.end] * back(s.turn[t.end]), t.axis)
+                                      : -(1 - t.share) * roll_about(back(s.turn[t.limb]) * back(turns[s.parent[t.limb]]) * limb, t.axis);
+        turns[t.bone] = limb * about(t.axis, angle) * s.turn[t.bone];
+        places[t.bone] = places[t.limb] + limb * s.place[t.bone];
+    }
+    for (const auto& [bone, of] : s.follow) { places[bone] = places[of]; turns[bone] = turns[of]; }
+}
+
+void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, Joints& places, Turned& turns) {
+    const auto [h, k, a, b] = leg_of(s, side);
+    const Vec3 hip = places[h], to = ankle - hip;
+    const float upper = length(s.place[k]), lower = length(s.place[a]), far_off = std::max(length(to), 1e-4f);
+    const float whole = upper + lower, firm = whole * (kReach - kSoft);
+    float d = std::max(far_off, std::abs(upper - lower) + .01f);
+    if (d > firm) d = firm + whole * kSoft * (1 - std::exp((firm - d) / (whole * kSoft)));   // the last bit slower and slower: a knee that snaps straight jumps
+    const Vec3 way = to * (1 / far_off);
+    const Vec3 was = unit(places[a] - hip);
+    Vec3 pole = places[k] - hip;   // the knee keeps its side while the whole leg turns; of a straight leg the thigh says where the front is
+    pole = pole - was * dot(pole, was);
+    const float bent = length(pole) / .05f;
+    pole = pole + turns[h] * back(s.rest_turn[h]) * Vec3{0, 0, .06f * std::exp(-bent * bent)};
+    pole = between(was, way) * pole;
+    pole = unit(pole - way * dot(pole, way));
+    const float c = std::clamp((upper * upper + d * d - lower * lower) / (2 * upper * d), -1.f, 1.f);
+    const Vec3 knee = hip + way * (upper * c) + pole * (upper * std::sqrt(1 - c * c)), end = hip + way * d;
+    const Quat toes = back(turns[a]) * turns[b];
+    turns[h] = between(places[k] - places[h], knee - hip) * turns[h];
+    turns[k] = between(places[a] - places[k], end - knee) * turns[k];
+    places[k] = knee;
+    places[a] = end;
+    turns[a] = foot;
+    places[b] = end + foot * s.place[b];
+    turns[b] = foot * toes;
+}
+
+void skin(const Skeleton& s, const Joints& places, const Turned& turns, std::vector<Matrix34>& out) {
+    out.resize(places.size());
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        const Quat q = turns[i] * back(s.rest_turn[i]);
+        const Vec3 x = q * Vec3{1, 0, 0}, y = q * Vec3{0, 1, 0}, z = q * Vec3{0, 0, 1}, t = places[i] - q * s.rest_place[i];
+        out[i] = {{{x.x, y.x, z.x, t.x}, {x.y, y.y, z.y, t.y}, {x.z, y.z, z.z, t.z}}};
+    }
+}
+
+// ---- one clip after the other
+
+void Animator::sample(float at, BodyPose& pose, BodyPose& before) const {
+    ClipInfo clip;
+    clip.first = first_; clip.frames = frames_; clip.loop = loop_;
+    pose = moves_->pose(clip, at);
+    before = moves_->pose(clip, loop_ ? at - 1 + frames_ : std::max(0.f, at - 1));
+}
+
+Root Animator::travelled(float from, float to) const {
+    ClipInfo clip;
+    clip.first = first_; clip.frames = frames_; clip.loop = loop_;
+    const Root a = moves_->way(clip, from), b = moves_->way(clip, to);
+    const Vec3 d = back(looking(a.look)) * Vec3{b.x - a.x, 0, b.z - a.z};
+    return {d.x, d.z, wrapped(b.look - a.look)};
+}
+
+int Animator::frame() const { return frames_ ? first_ + (loop_ ? static_cast<int>(at_ + .5f) % frames_ : std::min(static_cast<int>(at_ + .5f), frames_ - 1)) : -1; }
+
+void Animator::play(int first, int frames, bool loop, float at, float blend) {
+    const bool first_time = !playing();
+    const BodyPose old = source_, old_before = before_;
+    first_ = first; frames_ = frames; loop_ = loop;
+    at_ = loop ? std::fmod(std::max(at, 0.f), static_cast<float>(frames)) : std::clamp(at, 0.f, frames - 1.f);
+    blend_ = blend;
+    sample(at_, source_, before_);
+    if (!first_time) {   // what was shown minus what comes, in place and in speed
+        off_hip_ = off_hip_ + old.hip - source_.hip;
+        off_hip_speed_ = off_hip_speed_ + ((old.hip - old_before.hip) - (source_.hip - before_.hip)) * kMotionRate;
+        for (int k = 0; k < kMoving; ++k) {
+            off_[k] = near_side(unit(off_[k] * old.turn[k] * back(source_.turn[k])));
+            off_speed_[k] = off_speed_[k] + (as_vector(old.turn[k] * back(old_before.turn[k])) - as_vector(source_.turn[k] * back(before_.turn[k]))) * kMotionRate;
+        }
+    }
+    show();
+}
+
+void Animator::show() {
+    pose_.hip = source_.hip + off_hip_;
+    for (int k = 0; k < kMoving; ++k) pose_.turn[k] = unit(off_[k] * source_.turn[k]);
+}
+
+Root Animator::step(float dt, float rate) {
+    if (!playing()) return {};
+    const float to = at_ + dt * rate * kMotionRate, end = loop_ ? to : std::min(to, frames_ - 1.f);
+    const Root way = travelled(at_, end);
+    at_ = loop_ ? std::fmod(end, static_cast<float>(frames_)) : end;
+    const Vec3 hip = pose_.hip;
+    sample(at_, source_, before_);
+    fade(off_hip_, off_hip_speed_, blend_, dt);
+    for (int k = 0; k < kMoving; ++k) {
+        Vec3 x = as_vector(off_[k]);
+        fade(x, off_speed_[k], blend_, dt);
+        off_[k] = from_vector(x);
+    }
+    show();
+    if (dt > 0) hip_speed_ = (pose_.hip - hip) * (1 / dt) + Vec3{way.x, 0, way.z} * (1 / dt);
+    return way;
+}
+
+// ---- feet
+
+void Feet::set(const Skeleton& s, const Look& ground, float root_height, const bool carries[2], float dt, Joints& places, Turned& turns) {
+    Vec3 ankle[2], target[2];
+    Quat sole[2];
+    float low = 0;
+    for (int k = 0; k < 2; ++k) {
+        auto& f = feet_[k];
+        const auto leg = leg_of(s, k);
+        const Vec3 at = places[leg.ball];
+        const float above = at.y - root_height;
+        const Vec3 speed = fresh_ || dt <= 0 ? Vec3{} : (at - f.last) * (1 / dt);
+        const bool carry = lock && carries[k];
+        if (fresh_) { f.off = f.off_speed = {}; f.held = f.let_go = false; }
+        const Vec3 seen_speed{speed.x + f.off_speed.x, 0, speed.z + f.off_speed.z};
+        constexpr float kStop = .035f, kSlow = 1.2f, kHome = .03f;   // s, m/s, m
+        if (f.held && (!carry || std::hypot(f.point.x - at.x, f.point.z - at.z) > radius)) {
+            f.off = f.point + f.off - at;
+            f.off_speed = f.off_speed - speed;
+            f.held = false;
+            f.let_go = carry;
+        } else if (!f.held && carry && length(seen_speed) < kSlow && (!f.let_go || std::hypot(f.off.x, f.off.z) < kHome)) {
+            const Vec3 glide = seen_speed * (1 / damping(kStop));   // as far as it takes to stop without coming back
+            f.point = at + f.off + glide;
+            f.off = glide * -1;
+            f.off_speed = seen_speed;
+            f.held = true;
+        }
+        if (!carry) f.let_go = false;
+        f.off_speed.y = 0;
+        f.off.y = 0;
+        fade(f.off, f.off_speed, f.held ? kStop : halflife, dt);
+        f.last = at;
+        target[k] = (f.held ? f.point : at) + f.off;
+        const Ground under = ground(target[k].x, target[k].z, root_height + .55f);
+        if (fresh_) { f.height = under.height; f.height_speed = 0; f.normal = under.normal; }
+        follow(f.height, f.height_speed, under.height, .035f, dt);
+        f.normal = unit(mix(f.normal, under.normal, 1 - std::exp(-dt * 18)));
+        const Quat tilt = mix(Quat{}, between({0, 1, 0}, f.normal), std::clamp(1.25f - above / .2f, 0.f, 1.f));
+        sole[k] = tilt * turns[leg.foot];
+        target[k].y = f.height + above;
+        ankle[k] = target[k] - sole[k] * s.place[leg.ball];
+        low = std::min(low, f.height - root_height);
+    }
+    follow(drop_, drop_speed_, std::max(low, -.5f), .07f, dt);
+    if (fresh_) { drop_ = low; drop_speed_ = 0; }
+    float more = 0;   // a foot that is held may lie a little too far: then the hips come down
+    for (int k = 0; k < 2; ++k) {
+        const auto leg = leg_of(s, k);
+        const float reach = (length(s.place[leg.calf]) + length(s.place[leg.foot])) * (kReach - kSoft);
+        const Vec3 hip = places[leg.thigh] + Vec3{0, drop_, 0};
+        const float flat = std::hypot(ankle[k].x - hip.x, ankle[k].z - hip.z), high = hip.y - ankle[k].y;
+        if (feet_[k].held && flat < reach) more = std::max(more, high - std::sqrt(reach * reach - flat * flat));
+    }
+    follow(sink_, sink_speed_, std::min(more, .06f), .04f, dt);
+    if (fresh_) { sink_ = std::min(more, .06f); sink_speed_ = 0; }
+    const float shift = drop_ - std::max(sink_, 0.f);
+    for (std::size_t i = 1; i < places.size(); ++i) places[i].y += shift;
+    for (int k = 0; k < 2; ++k) bend_leg(s, k, ankle[k], sole[k], places, turns);
+    dress(s, places, turns);
+    fresh_ = false;
+}
+
+}  // namespace catalog

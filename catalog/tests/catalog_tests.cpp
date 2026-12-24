@@ -1897,6 +1897,184 @@ void test_sound(const fs::path& work) {
     CHECK(app.sounds().volume() == volume);
 }
 
+// A body of 25 bones and two clips made here: it stands (frames 0 to 199), it walks ahead at 1.2 m/s (200 to 399).
+Skeleton small_body() {
+    Skeleton s;
+    const auto bone = [&](const std::string& name, const std::string& on, Vec3 place) {
+        const int p = on.empty() ? -1 : s.bone(on);
+        s.names.push_back(name);
+        s.parent.push_back(p);
+        s.place.push_back(place);
+        s.turn.push_back({});
+        s.rest_place.push_back(p < 0 ? place : s.rest_place[p] + place);
+        s.rest_turn.push_back({});
+        s.moving_at.push_back(static_cast<int>(s.names.size()) - 2);
+        if (s.moving_at.back() >= 0) s.moving.at(s.moving_at.back()) = static_cast<int>(s.names.size()) - 1;
+    };
+    bone("root", "", {});
+    bone("pelvis", "root", {0, .93f, 0});
+    std::string last = "pelvis";
+    for (const char* name : {"spine_01", "spine_02", "spine_03", "spine_04", "spine_05", "neck_01", "neck_02", "head"}) { bone(name, last, {0, .09f, 0}); last = name; }
+    for (const std::string side : {"_l", "_r"}) {
+        const float x = side == "_l" ? 1.f : -1.f;
+        bone("clavicle" + side, "spine_05", {.05f * x, 0, 0});
+        bone("upperarm" + side, "clavicle" + side, {.12f * x, 0, 0});
+        bone("lowerarm" + side, "upperarm" + side, {0, -.28f, 0});
+        bone("hand" + side, "lowerarm" + side, {0, -.26f, 0});
+        bone("thigh" + side, "pelvis", {.1f * x, -.02f, 0});
+        bone("calf" + side, "thigh" + side, {0, -.42f, .02f});
+        bone("foot" + side, "calf" + side, {0, -.41f, -.02f});
+        bone("ball" + side, "foot" + side, {0, -.06f, .13f});
+    }
+    return s;
+}
+
+Moves small_moves(const Skeleton& s) {
+    Moves m;
+    m.frames = 400;
+    for (int f = 0; f < m.frames; ++f) {
+        const bool walks = f >= 200;
+        m.head_.push_back({0, walks ? (f - 200) * 1.2f / kMotionRate : 0, 0, {0, walks ? .90f : .93f, 0}, 3});
+        Moves::Turns t{};
+        for (auto& q : t.q) q[3] = 32767;
+        m.turns_.push_back(t);
+    }
+    for (const int first : {0, 200}) {
+        ClipInfo c;
+        c.id = c.title = c.take = first ? "walk" : "idle";
+        c.path = {"Locomotion"};
+        c.loop = true;
+        c.first = first;
+        c.frames = 200;
+        m.clips.push_back(c);
+        m.spans.push_back({"all", c.id, first, 200});
+    }
+    m.prepare(s);
+    return m;
+}
+
+void test_moves(const fs::path& work) {
+    // springs and turns
+    float x = 0, v = 0;
+    for (int i = 0; i < 120; ++i) { const float was = x; follow(x, v, 1, .1f, 1 / 60.f); CHECK(x >= was - 1e-6f && x <= 1 + 1e-5f); }
+    CHECK(about(x, 1));
+    float one = 0, one_v = 0, many = 0, many_v = 0;   // as long as the time is the same, its parts do not matter
+    follow(one, one_v, 1, .2f, .1f);
+    for (int i = 0; i < 10; ++i) follow(many, many_v, 1, .2f, .01f);
+    CHECK(about(one, many, 1e-4f) && about(one_v, many_v, 1e-3f));
+    const Vec3 way = as_vector(from_vector({.3f, -.8f, .5f}));
+    CHECK(about(way.x, .3f) && about(way.y, -.8f) && about(way.z, .5f));
+    CHECK(about((looking(1.5707963f) * Vec3{0, 0, 1}).x, 1));   // a look that grows goes to the left
+
+    // the ground
+    Blockout w;
+    w.blocks.push_back({Block::Kind::Box, {0, 0, 5}, {4, .3f, 2}});
+    w.blocks.push_back({Block::Kind::Box, {0, 0, 9}, {4, 2, 2}});
+    w.blocks.push_back({Block::Kind::Ramp, {10, 0, 0}, {2, 1, 4}});
+    CHECK(w.ground(0, 0, 5) == 0 && about(w.ground(0, 5, 5), .3f) && about(w.ground(0, 9, 5), 2) && w.ground(0, 9, 1) == 0);
+    Vec3 up;
+    CHECK(about(w.ground(10, 0, 5, &up), .5f) && up.y > .9f && up.z < 0 && w.ground(10, -1.5f, 5) < w.ground(10, 1.5f, 5));
+    const auto go = [&](Vec3 at, int ticks) { bool blocked = false; for (int i = 0; i < ticks; ++i) { const auto m = w.move(at, {0, 0, .05f}, .3f, 1.8f, .36f); at = m.at; blocked |= m.blocked; } return std::pair(at, blocked); };
+    CHECK(go({0, 0, 3}, 40).first.z > 4.9f && !go({0, 0, 3}, 40).second);             // up a low step
+    const auto [stopped, blocked] = go({0, 0, 6.5f}, 60);
+    CHECK(blocked && stopped.z < 7.75f && stopped.z > 7.6f);                         // not through a wall
+
+    // a leg to every place, also farther than it reaches: the knee never jumps
+    const auto s = small_body();
+    const auto m = small_moves(s);
+    const int hip = s.bone("thigh_l"), knee = s.bone("calf_l"), ankle = s.bone("foot_l");
+    Joints places;
+    Turned turns;
+    Vec3 last{};
+    for (int i = 0; i <= 700; ++i) {
+        const float a = i / 700.f;
+        stand_body(s, {}, {}, m.pose(0), places, turns);
+        const Vec3 goal{.1f + .1f * a, .02f + .3f * std::abs(a - .5f), .6f * (a - .5f)};
+        bend_leg(s, 0, goal, turns[ankle], places, turns);
+        CHECK(about(length(places[knee] - places[hip]), length(s.place[knee])) && about(length(places[ankle] - places[knee]), length(s.place[ankle])));
+        if (length(goal - places[hip]) < .8f) CHECK(length(places[ankle] - goal) < 1e-3f);
+        const Vec3 line = unit(places[ankle] - places[hip]), off = places[knee] - places[hip];
+        CHECK((off - line * dot(off, line)).z > 0);   // to the front
+        if (i) CHECK(length(places[knee] - last) < .012f);
+        last = places[knee];
+    }
+
+    // the search, and the way from one clip into the next
+    Moves::Wanted wanted;
+    m.traits(20, wanted.features);
+    wanted.group = {{"all", 0.f}};
+    wanted.weight = {1, 1, .2f, .2f, .2f};   // with two clips only, the feet would outvote the way
+    const auto asks = [&](float speed, int now) {
+        auto want = wanted;
+        std::array<float, kFeatures> ahead_of{};
+        for (int k = 0; k < 3; ++k) { ahead_of[k * 2 + 1] = speed * kAhead[k] / kMotionRate; ahead_of[6 + k * 2 + 1] = 1; }
+        m.scale(ahead_of);
+        std::copy_n(ahead_of.begin(), 12, want.features.begin());
+        return m.search(want, now, .01f).frame;
+    };
+    CHECK(asks(1.2f, 20) >= 200 && asks(0, 220) < 200);
+    CHECK(asks(0, 20) == 20);   // what plays stays when nothing is better
+    Animator a(m);
+    a.play(0, 200, true, 10, .1f);
+    a.step(1 / 60.f, 1);
+    const float before = a.pose().hip.y;
+    a.play(200, 200, true, 30, .1f);
+    CHECK(about(a.pose().hip.y, before, 1e-4f));
+    float gone = 0, lowest = 9;
+    for (int i = 0; i < 60; ++i) { const float was = a.pose().hip.y; gone += a.step(1 / 60.f, 1).z; lowest = std::min(lowest, a.pose().hip.y); CHECK(std::abs(a.pose().hip.y - was) < .006f); }
+    CHECK(about(gone, 1.2f, .01f) && about(a.pose().hip.y, .90f) && lowest > .895f);
+    for (int i = 0; i < 240; ++i) gone += a.step(1 / 60.f, 1).z;   // round the end of the loop
+    CHECK(about(a.pose().hip.y, .90f));
+
+    // the script: it leads, it is read again when it was saved, and a mistake in it stops nothing
+    const auto play = work / "play";
+    auto saved = fs::file_time_type::clock::now();
+    const auto save = [&](const char* name, const std::string& text) { write(play / name, text); fs::last_write_time(play / name, saved += std::chrono::seconds(2)); };
+    const std::string script = R"(
+tune("Speed", "walk", "Walk", 1.5, 0, 3)
+choose("Speed", "looks", "Looks", {"way", "camera"})
+local x, z = 0, 0
+function start(a, b, c, d) x, z = a, c; anim.play("idle", {blend = .1}) end
+function update(dt)
+  if pressed "x" then set("walk", 2) end
+  if key "w" then z = z + T.walk * dt end
+  body.place(x, world.ground(x, z), z, 0)
+  camera(0, 1, z - 3, 0, 1, z)
+  fact("z", z)
+  fact("shut", tostring(io == nil and os == nil and require == nil and dofile == nil and load == nil and debug == nil))
+end)";
+    save("world.lua", "edge(20) box{x = 0, z = 3, w = 2, d = 1, h = .2}");
+    save("player.lua", script);
+    Game g(s, m, play, play / "tuning.json");
+    CHECK(g.error().empty() && g.world().blocks.size() == 1 && g.tunables().size() == 2);
+    Input keys;
+    keys.down = {"w"};
+    for (int i = 0; i < 60; ++i) g.tick(keys, 1 / 60.f);
+    CHECK(about(g.at().z, 1.5f, .01f) && g.facts().size() == 2 && g.facts()[1].second == "true");
+    CHECK(!g.refresh());
+    save("player.lua", "function update( oops");
+    CHECK(!g.refresh() && g.error().find("player.lua:1") != std::string::npos);
+    for (int i = 0; i < 60; ++i) g.tick(keys, 1 / 60.f);
+    CHECK(about(g.at().z, 3, .01f) && about(g.at().y, .2f));   // the last good one goes on, up the block
+    g.tunables()[0].value = 1;
+    CHECK(g.changed());
+    g.keep();
+    CHECK(!g.changed() && json::parse(std::ifstream(play / "tuning.json"))["walk"] == 1);
+    save("player.lua", script + "\n-- saved again");
+    CHECK(g.refresh() && g.error().empty() && about(g.at().z, 3, .01f) && g.tunables()[0].value == 1);
+    keys.down = {"x"};
+    g.tick(keys, 1 / 60.f);
+    CHECK(g.tunables()[0].value == 2);
+    save("player.lua", script + "\nfunction update() while true do end end");
+    CHECK(g.refresh());
+    g.tick(keys, 1 / 60.f);
+    CHECK(!g.error().empty());   // a script that never ends is stopped
+    g.tick(keys, 1 / 60.f);
+    save("player.lua", script);
+    CHECK(g.refresh() && g.error().empty());
+    CHECK(Game(s, m, work / "no such folder", play / "none.json").error().find("cannot be read") != std::string::npos);
+}
+
 }  // namespace
 
 int main(int count, char** list) {
@@ -1912,7 +2090,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

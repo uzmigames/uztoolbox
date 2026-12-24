@@ -2,6 +2,7 @@
 #pragma once
 #include "background.hpp"
 #include "library.hpp"
+#include "moves_room.hpp"
 #include "now.hpp"
 #include "renderer.hpp"
 #include "sound.hpp"
@@ -109,6 +110,9 @@ public:
     void list_as(const std::string& filter, Order order) { filter_ = filter; order_ = order; wake(); }
     void show_area(const std::string& area);     // a tab: what was last open in it, else its first entry
     const std::string& area() const { return area_; }
+    MovesRoom& moves();                          // the animations of the players, read when they are first looked at
+    void show_moves(bool on);                    // in the tab Players: its animations in place of its characters
+    bool in_moves() const { return moves_on_ && area_ == kAreas[1]; }
     bool in_area() const { return entry_id_.empty() || open_area_ == area_; }   // false: this tab has nothing to open
     void fold(const std::string& group, bool closed);   // "<tab>/<group>": its title alone, or with its rows
     bool folded(const std::string& group) const { return folded_.contains(group); }
@@ -208,6 +212,8 @@ private:
     std::string shown_name_, shown_family_;
     Sounds sounds_;                              // of the open creature
     float louder_ = .8f;                         // the volume before it was switched off
+    std::unique_ptr<MovesRoom> moves_;
+    bool moves_on_ = false;
     std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
     std::map<std::string, std::string> last_;    // what was last open in each tab
     bool several_ = false, finished_ = false;
@@ -308,6 +314,6 @@ private:
     std::set<std::string> failed_;               // previews and tiles that could not be made in this run
 };
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {});
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {}, const std::string& moves = {});   // moves: a clip of the players, or "game"
 
 }  // namespace catalog
