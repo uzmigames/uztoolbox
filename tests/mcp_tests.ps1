@@ -78,7 +78,10 @@ function Tool($Server, [string]$Name, $ToolArguments = @{}, [bool]$ExpectError =
 
 function Initialize-Mcp($Server) {
     $response = Rpc $Server 'initialize-test' 'initialize' @{
-        protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'uzasset-tests'; version = '1.0' }
+        protocolVersion = '2025-06-18'; capabilities = @{}
+        # The fields a current client sends (Claude Code: title, description, websiteUrl).
+        clientInfo = @{ name = 'uzasset-tests'; version = '1.0'; title = 'Tests'; description = 'UzToolbox tests'
+            websiteUrl = 'https://github.com/uzmigames/uztoolbox'; icons = @() }
     }
     Check ($response.ContainsKey('result')) 'initialize succeeds'
     Check ($response.result.protocolVersion -eq '2025-06-18') 'protocol version negotiated'

@@ -264,10 +264,14 @@ Json check_initialize(const Json& params) {
     for (const std::size_t i : {0u, 1u, 2u, 3u, 5u, 6u, 8u, 9u})
         if (version[i] < '0' || version[i] > '9') invalid_params();
     const auto& client = params.at("clientInfo");
-    require_object(client, {"name", "version", "title"});
+    // Every field of Implementation in MCP 2025-11-25; Claude Code sends description and websiteUrl.
+    require_object(client, {"name", "version", "title", "description", "websiteUrl", "icons"});
     require_type(client, "name", &Json::is_string, true);
     require_type(client, "version", &Json::is_string, true);
     require_type(client, "title", &Json::is_string, false);
+    require_type(client, "description", &Json::is_string, false);
+    require_type(client, "websiteUrl", &Json::is_string, false);
+    require_type(client, "icons", &Json::is_array, false);
     return {{"protocolVersion", kProtocolVersion}, {"capabilities", {{"tools", Json::object()}}},
             {"serverInfo", {{"name", "UzAsset3D"}, {"version", "0.1.0"}}},
             {"instructions", "Local native operation jobs (operations_list names them). Results are diagnostics, never production, "
