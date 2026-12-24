@@ -16,6 +16,9 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
 
 namespace catalog {
+
+constexpr double kFresh = 8;         // seconds a step that was just passed is pointed out
+constexpr ULONGLONG kTurn = 200;     // milliseconds: the signs of what is at work turn in small steps
 namespace {
 
 std::wstring own_path() {
@@ -97,7 +100,11 @@ void App::set_scale(float scale) {
 
 void App::read_index() {
     try {
-        library_ = read_library(cache_ / "catalog.json");
+        auto read = read_library(cache_ / "catalog.json");
+        for (auto& c : changes_between(library_, read, static_cast<double>(std::time(nullptr)))) changes_.push_front(std::move(c));
+        if (changes_.size() > 12) changes_.resize(12);
+        library_ = std::move(read);
+        look_for_work();
     } catch (const std::exception& e) {
         if (library_.entries.empty()) status_ = e.what();
         wake();
@@ -264,7 +271,7 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
         });
         return;
     }
-    loads_->post([this, request, file, keep, painted = model.painted, failed]() -> Worker::Apply {
+    loads_->post([this, request, file, keep, painted = model.painted || model.sketch, failed]() -> Worker::Apply {
         const auto stop = [this, request] { return load_ != request; };
         if (stop()) return {};
         try {
@@ -437,6 +444,59 @@ void App::open_source(const MapFile& map, const std::string& set, const std::str
     wake();
 }
 
+// ---- what is being made now
+
+void App::look_for_work() {
+    const auto now = static_cast<double>(std::time(nullptr));
+    look_at_ = GetTickCount64() + 1000;
+    auto found = read_jobs(cache_ / "now", now);
+    for (auto& job : paints_of(library_, now))
+        if (std::none_of(found.begin(), found.end(), [&](const Job& j) { return j.item == job.item && j.step == job.step; })) found.push_back(std::move(job));
+    if (builder_.running()) found.push_back(own_build_);
+    if (photographer_.running()) found.push_back(own_photo_);
+    settle_queue(found);
+    const bool fresh = !changes_.empty() && now - changes_.front().time <= kFresh + 1;
+    if (found != jobs_ || !found.empty() || fresh) wake(1);   // its time goes on
+    jobs_ = std::move(found);
+}
+
+std::vector<const Job*> App::jobs_of(const Entry& entry) const {
+    std::vector<const Job*> out;
+    for (const auto& j : jobs_) if (j.item == entry.id) out.push_back(&j);
+    return out;
+}
+
+const Job* App::job_on(const std::string& piece) const {
+    for (const auto& j : jobs_) if (j.item == entry_id_ && makes(j, piece)) return &j;
+    return nullptr;
+}
+
+const Change* App::fresh_change(const std::string& piece) const {
+    const auto now = static_cast<double>(std::time(nullptr));
+    for (const auto& c : changes_) if (now - c.time <= kFresh && c.item == entry_id_ && c.piece == piece) return &c;
+    return nullptr;
+}
+
+void App::go_to_job(Job job) {
+    const auto entry = std::find_if(library_.entries.begin(), library_.entries.end(), [&](const Entry& e) { return e.id == job.item; });
+    if (entry == library_.entries.end()) return;
+    const auto open_model = [&](const Listed& m) {
+        const auto id = m.piece.empty() ? entry->id : entry->id + '/' + m.piece;
+        if (id != open_id() || area_ != entry->area) open(id);
+    };
+    for (const auto& m : entry->models)
+        if ((!job.model.empty() && m.piece == job.model) || std::any_of(m.scene.begin(), m.scene.end(), [&](const Counted& o) { return !o.state.empty() && makes(job, o.name); })) {
+            open_model(m);
+            show_tab(Tab::Model);
+            return;
+        }
+    open_model(entry->models.front());
+    if (const int step = step_of(shown_, job.step); step >= 0) {
+        show_tab(Tab::Process);
+        show_step(step);
+    }
+}
+
 bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
 bool App::animating() const { return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
@@ -450,8 +510,9 @@ std::vector<HANDLE> App::handles() const {
 }
 
 DWORD App::next_deadline() const {
-    ULONGLONG at = 0;
-    if (refresh_at_ && !lister_.running()) at = refresh_at_;
+    ULONGLONG at = look_at_;
+    if (turning()) at = std::min(at, turn_at_);
+    if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
@@ -460,6 +521,12 @@ DWORD App::next_deadline() const {
 
 void App::poll() {
     if (loads_->run_finished() | pictures_->run_finished()) wake();
+    const auto now = GetTickCount64();
+    if (now >= look_at_) look_for_work();
+    if (turning() && now >= turn_at_) {   // only the interface is drawn again: the picture of the model holds
+        turn_at_ = now + kTurn;
+        wake(1);
+    }
     if (!helpers_) return;
     if (watches_.empty())
         for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
@@ -495,6 +562,7 @@ void App::run_helpers() {
             status_ = "A preview could not be built (Pipeline/panel/cache/glb/" + building_key_ + ".log).";
         }
         build_after_ = *code == 2 ? now + 10000 : 0;   // another program is building
+        look_at_ = 0;
         if (*code != 2) refresh_at_ = 1;
         wake();
     }
@@ -503,7 +571,7 @@ void App::run_helpers() {
             refresh_at_ = 0;
             listing_ = lister_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --index", root_, cache_ / "catalog.log");
             if (!listing_) status_ = "Python was not found: the list is the one of the last run.";
-        } else if (!refresh_at_) {   // a model without a picture gets one drawn by this same program, out of sight
+        } else {   // a model without a picture gets one drawn by this same program, out of sight; also while files are written for hours and a new list is always due
             for (const auto& e : library_.entries)
                 for (const auto& m : e.models) {
                     if (lister_.running() || m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
@@ -524,6 +592,7 @@ void App::run_helpers() {
         if (*code) failed_.insert(photographing_);
         photographing_.clear();
         refresh_at_ = 1;
+        look_at_ = 0;
         wake();
     }
     if (!photographer_.running() && composing_.empty() && !refresh_at_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
@@ -532,6 +601,8 @@ void App::run_helpers() {
                 for (const auto& p : m.photographs) {
                     if (photographer_.running() || !p.own || p.state != "waiting" || failed_.contains(p.path)) continue;
                     photographing_ = p.path;
+                    own_photo_ = {e.id, "", "the final picture of " + p.name, {}, 0, static_cast<double>(std::time(nullptr)), false, {}};
+                    look_at_ = 0;
                     if (!photographer_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --photograph \"" + wide(e.id).wstring() + L"\" \"" + wide(p.path).stem().wstring() + L"\"",
                                              root_, cache_ / "photograph.log")) { failed_.insert(p.path); photographing_.clear(); }
                     wake();
@@ -558,6 +629,8 @@ void App::run_helpers() {
         if (model) {
             build_after_ = 0;
             building_key_ = model->key;
+            own_build_ = {entry->id, "", entry->scenery ? "the scene " + model->name + " is being rebuilt" : "the preview of " + model->name + " is being built", {}, 0, clock, false, model->piece};
+            look_at_ = 0;
             if (!builder_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --build \"" + wide(entry->id + '/' + model->piece).wstring() + L"\"",
                                 root_, cache_ / "build.log")) failed_.insert(model->key);
             wake();
@@ -835,10 +908,10 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
                 if (phase == 3) break;
                 cpu = cpu_seconds(); phase_start = now; phase_frames = shell.frames;
             }
-        } else if (app.animating() && GetTickCount64() - seen_checked > 250) {
+        } else if ((app.animating() || app.turning()) && GetTickCount64() - seen_checked > 250) {
             unseen = out_of_sight(shell.window);
             seen_checked = GetTickCount64();
-        } else if (!app.animating()) {
+        } else if (!app.animating() && !app.turning()) {
             unseen = IsIconic(shell.window);
         }
         const bool draw = !unseen && (app.wants_frame() || app.animating());

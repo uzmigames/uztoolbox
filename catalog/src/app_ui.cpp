@@ -51,6 +51,32 @@ void state_mark(ImDrawList* draw, ImVec2 middle, float radius, const Counted& pi
     if (!finished) draw->AddCircle(middle, radius, kAccent, 0, std::max(1.f, radius * .22f));
 }
 
+// Something is being made: a ring with a light that goes round in small steps. What waits for its turn stands still, dim.
+void work_sign(ImDrawList* draw, ImVec2 middle, float radius, bool waiting) {
+    const float thick = std::max(1.f, radius * .34f);
+    draw->AddCircle(middle, radius, kEmpty, 0, thick);
+    if (waiting) { draw->AddCircleFilled(middle, radius * .32f, kDim); return; }
+    const float from = static_cast<float>(GetTickCount64() / 200 % 8) * IM_PI / 4;
+    draw->PathArcTo(middle, radius, from, from + IM_PI * .7f);
+    draw->PathStroke(kAccent, thick * 1.3f);
+}
+
+void share_bar(ImDrawList* draw, ImVec2 lo, float width, float height, float share) {   // of the usual time of a job; nothing where nobody knows it
+    if (share <= 0) return;
+    draw->AddRectFilled(lo, {lo.x + width, lo.y + height}, kEmpty, height / 2);
+    draw->AddRectFilled(lo, {lo.x + width * share, lo.y + height}, kAccent, height / 2);
+}
+
+std::string clock_of(double time) {
+    char text[16] = "";
+    const auto t = static_cast<std::time_t>(time);
+    std::tm local{};
+    if (!localtime_s(&local, &t)) std::strftime(text, sizeof text, "%H:%M", &local);
+    return text;
+}
+
+double seconds_now() { return static_cast<double>(std::time(nullptr)); }
+
 std::string when(double time) {
     char text[48] = "";
     const auto t = static_cast<std::time_t>(time);
@@ -106,6 +132,19 @@ float finished_badge(ImDrawList* draw, float right, float top, float line) {
     const float edge = std::round(text.y * .42f), width = text.x + edge * 2, y = std::round(top + (line - text.y) / 2);
     draw->AddRectFilled({right - width, y - 1}, {right, y + text.y + 1}, kDone, text.y);
     draw->AddText({right - width + edge, y}, kDoneText, "finished");
+    ImGui::PopFont();
+    return width;
+}
+
+// The sign of something at work, in the place of the green one or beside it.
+float work_badge(ImDrawList* draw, float right, float top, float line, bool waiting) {
+    const char* const said = waiting ? "waiting" : "at work";
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .74f);
+    const auto text = ImGui::CalcTextSize(said);
+    const float edge = std::round(text.y * .42f), sign = text.y * .34f, width = text.x + edge * 2.6f + sign * 2, y = std::round(top + (line - text.y) / 2);
+    draw->AddRectFilled({right - width, y - 1}, {right, y + text.y + 1}, waiting ? kRaised : kSelected, text.y);
+    work_sign(draw, {right - width + edge + sign, y + text.y / 2}, sign, waiting);
+    draw->AddText({right - text.x - edge, y}, waiting ? kDim : kAccent, said);
     ImGui::PopFont();
     return width;
 }
@@ -171,7 +210,71 @@ void App::tab_bar(float width, float height) {
         ImGui::PopFont();
         x += across;
     }
+    work_line(x + px(18), width, height);
     ImGui::End();
+}
+
+// Everything at work now, over all creatures and maps, in the free part of the top; a click goes there. At its right end what was finished last.
+void App::work_line(float from, float width, float height) {
+    auto* draw = GetWindowDrawList();
+    const double now = seconds_now();
+    const float y = std::round((height - ImGui::GetTextLineHeight()) / 2), gap = px(18);
+    const auto name_of = [&](const std::string& item) {
+        const auto at = std::find_if(library_.entries.begin(), library_.entries.end(), [&](const Entry& e) { return e.id == item; });
+        return at != library_.entries.end() ? at->name : item.substr(item.find_last_of('/') + 1);
+    };
+    const auto told = [&](const Change& c) { return (c.piece.empty() ? name_of(c.item) : c.piece) + ": " + c.text + ", " + clock_of(c.time); };
+    float x = from, end = width - px(14);
+    if (!changes_.empty()) {
+        const auto last = told(changes_.front());
+        const float across = ImGui::CalcTextSize(last.c_str()).x;
+        if (end - across > from + px(460)) {
+            ImGui::SetCursorScreenPos({end - across, 0});
+            ImGui::InvisibleButton("changes", {across, height - 1});
+            draw->AddText({end - across, y}, now - changes_.front().time < 60 ? kDoneText : kDim, last.c_str());
+            if (ImGui::IsItemHovered()) {
+                std::string all;
+                for (const auto& c : changes_) all += (all.empty() ? "" : "\n") + name_of(c.item) + kDot + told(c);
+                ImGui::SetTooltip("%s", all.c_str());
+            }
+            end -= across + gap * 1.5f;
+        }
+    }
+    if (!jobs_.empty()) {
+        work_sign(draw, {x + px(7), height / 2}, px(6), !turning());
+        x += px(22);
+    }
+    const auto count = count_of(jobs_);
+    ImGui::PushFont(turning() ? bold() : nullptr, 0);
+    draw->AddText({x, y}, turning() ? kAccent : kDim, count.c_str());
+    x += ImGui::CalcTextSize(count.c_str()).x + gap;
+    ImGui::PopFont();
+    std::optional<Job> wanted;
+    std::size_t left = turning() ? std::count_if(jobs_.begin(), jobs_.end(), [](const Job& j) { return !j.waiting; }) : std::min<std::size_t>(1, jobs_.size());   // what waits is only counted, while something else is at work
+    for (std::size_t i = 0; left; ++i, --left) {
+        const auto& job = jobs_[i];
+        const auto name = name_of(job.item);
+        auto text = (name.empty() ? "" : name + ": ") + line_of(job, now);
+        const float room = end - x - (left > 1 ? px(34) : 0);
+        if (room < px(110)) break;
+        text = clipped(text, room);
+        const float across = ImGui::CalcTextSize(text.c_str()).x;
+        ImGui::SetCursorScreenPos({x, 0});
+        ImGui::PushID(static_cast<int>(i));
+        if (ImGui::InvisibleButton("job", {across, height - 1})) wanted = job;
+        ImGui::PopID();
+        const bool over = ImGui::IsItemHovered();
+        draw->AddText({x, y}, over ? kAccent : job.waiting ? kDim : kText, text.c_str());
+        share_bar(draw, {x, height - px(6)}, across, px(2), share_of(job, now));
+        if (over) {
+            std::string all = (name.empty() ? "another project" : name) + kDot + job.what;
+            if (!job.pieces.empty()) all += "\n" + (job.step.empty() ? "" : step_title(job.step) + ": ") + pieces_of(job);
+            ImGui::SetTooltip("%s\nsince %s", all.c_str(), clock_of(job.since).c_str());
+        }
+        x += across + gap;
+    }
+    if (left) draw->AddText({x, y}, kDim, ("+" + std::to_string(left)).c_str());
+    if (wanted) go_to_job(*wanted);
 }
 
 void App::nothing_here(ImVec2 at, ImVec2 size) {
@@ -192,7 +295,7 @@ void App::nothing_here(ImVec2 at, ImVec2 size) {
 
 // ---- left
 
-const App::Tile* App::tile(const Listed& model) {
+const App::Tile* App::tile(const Entry& entry, const Listed& model) {
     const auto file = tile_file(model);
     if (file.empty()) return nullptr;
     auto [at, fresh] = tiles_.try_emplace(file.string());
@@ -211,7 +314,13 @@ const App::Tile* App::tile(const Listed& model) {
             };
         });
     }
-    return &at->second;
+    auto& last = faces_[entry.id + '/' + model.piece];
+    if (at->second.texture.picture && last != at->first) {
+        tiles_.erase(last);
+        last = at->first;
+    }
+    const auto before = at->second.texture.picture ? tiles_.end() : tiles_.find(last);
+    return before == tiles_.end() ? &at->second : &before->second;
 }
 
 // The title of a group; a click closes or opens it. Returns whether its rows are hidden: a filter looks into every group.
@@ -233,6 +342,11 @@ bool App::group_title(const std::string& group, const std::vector<const Entry*>&
     const auto tail = ImGui::CalcTextSize(facts.c_str());
     draw->AddText({at.x + size.x - pad - tail.x, std::round(at.y + (size.y - tail.y) / 2)}, kDim, facts.c_str());
     ImGui::PopFont();
+    if (closed) {   // what is at work behind a closed title is seen on it
+        bool work = false, wait = false;
+        for (const auto* e : shown) if (e->group == group) for (const auto* j : jobs_of(*e)) (j->waiting ? wait : work) = true;
+        if (work || wait) work_sign(draw, {at.x + size.x - pad - tail.x - px(12), at.y + size.y / 2}, px(4.5f), !work);
+    }
     ImGui::PushFont(bold(), 0);
     const float x = at.x + pad + line;
     draw->AddText({x, y}, kAccent, clipped(group, at.x + size.x - pad * 2 - tail.x - x).c_str());
@@ -256,13 +370,20 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
     const auto* face = &model;   // a scene says little in a small square: the picture of its level does
     if (!sub && entry.scenery)
         for (const auto& m : entry.models) if (!m.picture.empty()) { face = &m; break; }
-    const auto* t = tile(*face);
+    const auto* t = tile(entry, *face);
     if (t && t->texture.picture) draw->AddImageRounded(reinterpret_cast<ImTextureID>(t->texture.picture.Get()), lo, hi, {0, 0}, {1, 1}, IM_COL32_WHITE, px(3));
     else draw->AddRectFilled(lo, hi, IM_COL32(0x3f, 0x40, 0x44, 255), px(3));
     const float x = hi.x + px(9), room = end.x - x - pad, line = ImGui::GetTextLineHeight();
     if (sub) {
         const auto count = model.triangles ? shortened(model.triangles) : model.steps.empty() ? std::string() : model.steps[current_step(model)].name;
-        const float tail = ImGui::CalcTextSize(count.c_str()).x;
+        float tail = ImGui::CalcTextSize(count.c_str()).x;
+        for (const auto* j : jobs_of(entry))   // it is built again, or one of its pieces is being made
+            if (!j->waiting && (j->model == model.piece || std::any_of(model.scene.begin(), model.scene.end(), [&](const Counted& o) { return !o.state.empty() && makes(*j, o.name); }))) {
+                work_sign(draw, {end.x - pad - tail - px(12), lo.y + side / 2}, px(4.5f), false);
+                draw->AddText({x, lo.y + (side - line) / 2}, kText, clipped(model.name, room - tail - px(26)).c_str());
+                draw->AddText({end.x - pad - tail, lo.y + (side - line) / 2}, kDim, count.c_str());
+                return pressed;
+            }
         draw->AddText({x, lo.y + (side - line) / 2}, selected ? kText : kDim, clipped(model.name, room - tail - px(6)).c_str());
         draw->AddText({end.x - pad - tail, lo.y + (side - line) / 2}, kDim, count.c_str());
         return pressed;
@@ -289,12 +410,23 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
         const auto& made = work.now->materials;
         facts = work.now->name + kDot + (made.empty() ? std::string(state_title(work.now->state)) : painted_of(made));
     }
+    std::string origin = entry.family + "  \xc2\xb7  " + ago(entry.time, static_cast<double>(std::time(nullptr)));
+    auto at_work = jobs_of(entry);
+    std::stable_partition(at_work.begin(), at_work.end(), [](const Job* j) { return !j->waiting && !j->pieces.empty(); });
+    const bool busy = std::any_of(at_work.begin(), at_work.end(), [](const Job* j) { return !j->waiting; });
+    if (!at_work.empty()) facts = line_of(*at_work.front(), seconds_now());   // what is being made, and since when; a second job takes the line above it
+    if (at_work.size() > 1) {
+        origin = std::move(facts);
+        facts = line_of(*at_work[1], seconds_now());
+        if (at_work.size() > 2) facts = "+" + std::to_string(at_work.size() - 1) + kDot + facts;
+    }
     const float little = ImGui::GetStyle().FontSizeBase * .82f;
-    const float badge = finished(entry) ? finished_badge(draw, end.x - pad, lo.y - px(1), line) + px(6) : 0;
+    float badge = finished(entry) ? finished_badge(draw, end.x - pad, lo.y - px(1), line) + px(6) : 0;
+    if (!at_work.empty()) badge += work_badge(draw, end.x - pad - badge, lo.y - px(1), line, !busy) + px(6);
     draw->AddText({x, lo.y - px(1)}, kText, clipped(entry.name, room - badge).c_str());
     ImGui::PushFont(nullptr, little);
-    draw->AddText({x, lo.y + line}, kDim, clipped(entry.family + "  \xc2\xb7  " + ago(entry.time, static_cast<double>(std::time(nullptr))), room).c_str());
-    draw->AddText({x, lo.y + line + ImGui::GetTextLineHeight() * .98f}, kDim, clipped(facts, room).c_str());
+    draw->AddText({x, lo.y + line}, at_work.size() > 1 && busy ? kText : kDim, clipped(origin, room).c_str());
+    draw->AddText({x, lo.y + line + ImGui::GetTextLineHeight() * .98f}, busy && !(at_work.size() > 1 && at_work[1]->waiting) ? kText : kDim, clipped(facts, room).c_str());
     ImGui::PopFont();
     if (work.now) {   // one piece of the bar for each step
         const float gap = px(2), piece = (room - gap * (work.total - 1)) / work.total, y = end.y - px(8);
@@ -304,6 +436,10 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
             for (const auto& s : m.steps) {
                 draw->AddRectFilled({left, y}, {left + piece, y + px(4)}, s.share > 0 ? kEmpty : step_color(s), px(1.5f));
                 if (s.share > 0) draw->AddRectFilled({left, y}, {left + std::max(px(2), piece * s.share), y + px(4)}, kAccent, px(1.5f));   // as many of its pieces as have passed it
+                if (std::any_of(at_work.begin(), at_work.end(), [&](const Job* j) { return !j->waiting && step_of(m, j->step) == static_cast<int>(&s - m.steps.data()); })) {   // the step in work: a light runs through it
+                    const float light = piece * .3f, from = left + (piece - light) * static_cast<float>(GetTickCount64() / 200 % 8) / 7;
+                    draw->AddRectFilled({from, y - px(1)}, {from + light, y + px(5)}, kText, px(2));
+                }
                 left += piece + gap;
             }
         }
@@ -377,6 +513,7 @@ void App::toolbar(ImVec2 at, float width, float height) {
         if (const auto n = fresh("exporting")) facts += kDot + ("exporting " + std::to_string(n) + " new to the model");
         else if (const auto k = fresh("painted")) facts += kDot + std::to_string(k) + " new, not on the model yet";
         if (s.live && !s.pictures.empty() && !on_model()) facts += kDot + std::string("pictures of the work still going on");
+        for (const auto& j : jobs_) if (j.item == entry_id_ && !j.waiting && step_of(shown_, j.step) == step_) facts += kDot + (j.what + ", " + elapsed(seconds_now() - j.since));
         ImGui::AlignTextToFramePadding();
         ImGui::PushFont(bold(), 0);
         ImGui::TextColored(ImColor(kAccent), "%s", s.name.c_str());
@@ -574,7 +711,8 @@ void App::object_names(ImVec2 at, ImVec2 size) {
     std::vector<std::pair<float, int>> order;   // the one pointed at, then the nearest: a name that would cover another one is left out
     for (int i = 0; i < static_cast<int>(model.objects.size()); ++i) {
         const auto& b = model.objects[i].box;
-        order.push_back({i == pointed_ ? 1e9f : (b.lo.x + b.hi.x) / 2 * toward_x + (b.lo.z + b.hi.z) / 2 * toward_z, i});
+        const auto* job = job_on(object_name(i));
+        order.push_back({i == pointed_ ? 1e9f : fresh_change(object_name(i)) ? 1e8f : job && !job->waiting ? 1e7f : (b.lo.x + b.hi.x) / 2 * toward_x + (b.lo.z + b.hi.z) / 2 * toward_z, i});
     }
     std::sort(order.rbegin(), order.rend());
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * .76f);
@@ -583,21 +721,25 @@ void App::object_names(ImVec2 at, ImVec2 size) {
         const auto& b = model.objects[i].box;
         const float x = (b.lo.x + b.hi.x) / 2, z = (b.lo.z + b.hi.z) / 2;
         const auto foot = place(x + toward_x * (b.hi.x - b.lo.x) / 2, b.lo.y, z + toward_z * (b.hi.z - b.lo.z) / 2);
-        const auto text = ImGui::CalcTextSize(object_name(i).c_str());
+        const auto* job = job_on(object_name(i));
+        const auto* change = fresh_change(object_name(i));   // it has just passed a step: said for some seconds
+        const auto name = change ? object_name(i) + ": " + change->text : object_name(i);
+        const auto text = ImGui::CalcTextSize(name.c_str());
         const auto of = object_counts(i);
-        const float mark = of.state.empty() ? 0 : text.y;   // the step it is in, before its name
+        const float mark = of.state.empty() && !job ? 0 : text.y;   // the step it is in, or that it is being made, before its name
         const ImVec2 lo{std::round(foot.x - (text.x + mark) / 2 - px(4)), std::round(foot.y + px(1))}, hi{lo.x + text.x + mark + px(8), lo.y + text.y + px(2)};
         const ImRect mine(lo, hi);
         if (std::any_of(taken.begin(), taken.end(), [&](const ImRect& r) { return r.Overlaps(mine); })) continue;
         taken.push_back(mine);
         const bool on = i == pointed_;
-        draw->AddRectFilled(lo, hi, on ? kAccent : (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 170), px(3));
+        draw->AddRectFilled(lo, hi, change ? kDoneText : on ? kAccent : (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 170), px(3));
         if (mark > 0) {
             const ImVec2 middle{lo.x + px(3) + mark * .4f, (lo.y + hi.y) / 2};
-            if (on) draw->AddCircleFilled(middle, mark * .42f, kBack);
-            state_mark(draw, middle, mark * .3f, of);
+            if (on || change) draw->AddCircleFilled(middle, mark * .42f, kBack);
+            if (job) work_sign(draw, middle, mark * (job->waiting ? .22f : .32f), job->waiting);
+            else state_mark(draw, middle, mark * .3f, of);
         }
-        draw->AddText({lo.x + px(4) + mark, lo.y + px(1)}, on ? IM_COL32(0x26, 0x24, 0x1e, 255) : kText, object_name(i).c_str());
+        draw->AddText({lo.x + px(4) + mark, lo.y + px(1)}, on || change ? IM_COL32(0x26, 0x24, 0x1e, 255) : kText, name.c_str());
     }
     ImGui::PopFont();
     if (pointed_ < 0) return;
@@ -1009,13 +1151,20 @@ void App::object_list() {
         if (ImGui::IsItemHovered()) under = i;
         if (i == view_.only || i == pointed_ || i == under) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y}, i == view_.only ? kSelected : kRaised);
         draw->AddLine({lo.x, lo.y + span.y - 1}, {lo.x + span.x, lo.y + span.y - 1}, kLine);
-        const auto of = object_counts(i);
+        auto of = object_counts(i);
+        const auto* job = job_on(object_name(i));
+        if (fresh_change(object_name(i))) draw->AddRectFilled(lo, {lo.x + span.x, lo.y + span.y - 1}, kDone);
+        if (job && !job->waiting) {
+            of.state = step_title(job->step) + " " + elapsed(seconds_now() - job->since);
+            share_bar(draw, {lo.x, lo.y + span.y - px(2)}, span.x, px(2), share_of(*job, seconds_now()));
+        }
         const auto count = shortened(of.triangles);
         const float tail = ImGui::CalcTextSize(count.c_str()).x;
         const float mark = of.state.empty() ? 0 : px(18), said = of.state.empty() ? tail : numbers + ImGui::CalcTextSize(of.state.c_str()).x;
         if (mark > 0) {
-            state_mark(draw, {lo.x + px(10), lo.y + height / 2}, px(5), of);
-            draw->AddText({lo.x + span.x - said - px(4), lo.y + px(3)}, of.share >= 1 ? kDoneText : kDim, of.state.c_str());
+            if (job) work_sign(draw, {lo.x + px(10), lo.y + height / 2}, px(job->waiting ? 3.5f : 5.f), job->waiting);
+            else state_mark(draw, {lo.x + px(10), lo.y + height / 2}, px(5), of);
+            draw->AddText({lo.x + span.x - said - px(4), lo.y + px(3)}, job && !job->waiting ? kAccent : of.share >= 1 ? kDoneText : kDim, of.state.c_str());
         }
         draw->AddText({lo.x + px(4) + mark, lo.y + px(3)}, kText, clipped(object_name(i), span.x - said - mark - px(16)).c_str());
         draw->AddText({lo.x + span.x - tail - px(4), lo.y + px(3)}, kDim, count.c_str());
@@ -1060,15 +1209,43 @@ void App::process_column() {
         const ImU32 color = step_color(s);
         if (i) draw->AddLine({middle.x, lo.y}, {middle.x, middle.y - dot - px(2)}, s.done() ? kAccent : kEmpty, px(1.5f));
         if (i + 1 < count) draw->AddLine({middle.x, middle.y + dot + px(2)}, {middle.x, lo.y + height}, shown_.steps[i + 1].done() ? kAccent : kEmpty, px(1.5f));
-        if (s.done()) draw->AddCircleFilled(middle, dot, color);
+        const auto job = std::find_if(jobs_.begin(), jobs_.end(), [&](const Job& j) { return j.item == entry_id_ && step_of(shown_, j.step) == i; });   // what is worked on comes first
+        if (job != jobs_.end()) work_sign(draw, middle, dot * 1.2f, job->waiting);
+        else if (s.done()) draw->AddCircleFilled(middle, dot, color);
         else draw->AddCircle(middle, dot, color, 0, px(1.8f));
-        const std::string tail = s.done() ? when(s.end) : s.state == "waiting" ? "" : state_title(s.state);
+        const std::string tail = job != jobs_.end() ? (job->waiting ? "in the queue" : "at work, " + elapsed(seconds_now() - job->since)) : s.done() ? when(s.end) : s.state == "waiting" ? "" : state_title(s.state);
         const float room = ImGui::CalcTextSize(tail.c_str()).x, y = lo.y + (height - ImGui::GetTextLineHeight()) / 2;
         draw->AddText({lo.x + px(30), y}, s.state == "waiting" ? kDim : kText, clipped(s.name, span.x - room - px(46)).c_str());
-        draw->AddText({lo.x + span.x - room - px(6), y}, color == kWarn ? kWarn : kDim, tail.c_str());
+        draw->AddText({lo.x + span.x - room - px(6), y}, job != jobs_.end() && !job->waiting ? kAccent : color == kWarn ? kWarn : kDim, tail.c_str());
     }
     ImGui::PopStyleVar();
     if (wanted != step_) show_step(wanted);
+    const auto of_this = std::count_if(jobs_.begin(), jobs_.end(), [&](const Job& j) { return j.item == entry_id_; });
+    if (of_this) title("At work now", "");
+    for (const auto& j : jobs_) {   // what it is, for which pieces, and how long already
+        if (j.item != entry_id_) continue;
+        const auto lo = ImGui::GetCursorScreenPos();
+        const float span = ImGui::GetContentRegionAvail().x, line = ImGui::GetTextLineHeight();
+        const auto time = elapsed(seconds_now() - j.since);
+        const float tail = ImGui::CalcTextSize(time.c_str()).x;
+        const std::string whose = j.pieces.empty() ? "" : (j.step.empty() ? "" : step_title(j.step) + ": ") + pieces_of(j);
+        ImGui::Dummy({span, line * (whose.empty() ? 1 : 2) + px(9)});
+        work_sign(draw, {lo.x + px(14), lo.y + px(3) + line / 2}, dot * 1.2f, j.waiting);
+        draw->AddText({lo.x + px(30), lo.y + px(3)}, j.waiting ? kDim : kText, clipped(j.what, span - tail - px(46)).c_str());
+        draw->AddText({lo.x + span - tail - px(6), lo.y + px(3)}, j.waiting ? kDim : kAccent, time.c_str());
+        if (!whose.empty()) draw->AddText({lo.x + px(30), lo.y + px(3) + line}, kDim, clipped(whose, span - px(36)).c_str());
+        share_bar(draw, {lo.x + px(30), ImGui::GetItemRectMax().y - px(3)}, span - px(36), px(2), share_of(j, seconds_now()));
+    }
+    int told = 0;
+    for (const auto& c : changes_) {
+        if (c.item != entry_id_ || told == 6) continue;
+        if (!told++) title("Last changes", "");
+        const auto text = (c.piece.empty() ? shown_name_ : c.piece) + ": " + c.text, time = clock_of(c.time);
+        ImGui::TextUnformatted(text.c_str());
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(time.c_str()).x));
+        ImGui::TextDisabled("%s", time.c_str());
+    }
     const auto& s = shown_.steps[step_];
     title(s.name, state_title(s.state));
     if (ImGui::BeginTable("facts", 2, ImGuiTableFlags_BordersInnerH)) {

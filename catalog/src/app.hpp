@@ -2,6 +2,7 @@
 #pragma once
 #include "background.hpp"
 #include "library.hpp"
+#include "now.hpp"
 #include "renderer.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
@@ -75,7 +76,9 @@ public:
 
     void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
-    bool on_model() const { return in_process() && (in_scene() ? shown_.steps[step_].pictures.empty() : being_painted(shown_) && step_ == current_step(shown_)); }   // the step is seen on the model itself: a paint, a map
+    bool on_model() const {   // the step is seen on the model itself: a paint, a map, a creature that is still a sketch
+        return in_process() && (in_scene() || shown_.sketch ? shown_.steps[step_].pictures.empty() : being_painted(shown_) && step_ == current_step(shown_));
+    }
     void show_step(int step);
     const Listed& shown() const { return shown_; }
     int step() const { return step_; }
@@ -89,6 +92,11 @@ public:
     const Library& library() const { return library_; }
     std::string open_id() const { return piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_; }
     bool texture_open() const { return window_open_; }
+    const std::vector<Job>& jobs() const { return jobs_; }   // everything at work now, over all creatures and maps
+    const std::deque<Change>& changes() const { return changes_; }   // the last ones, the newest first
+    bool turning() const { return !jobs_.empty() && !jobs_.front().waiting; }   // a sign turns: something is drawn a few times a second
+    void go_to_job(Job job);                     // to its piece in a scene, else to its step
+    bool idle() const { return !refresh_at_ && !build_after_; }   // no helper program is due
     bool helping() const { return lister_.running() || builder_.running() || !refreshed_; }   // a helper program works, or the first one is due
     const std::string& filter() const { return filter_; }
     void list_as(const std::string& filter, Order order) { filter_ = filter; order_ = order; wake(); }
@@ -122,6 +130,11 @@ private:
     void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
     void apply(Model&& model, bool painted, bool keep);
     void run_helpers();
+    void look_for_work();                        // reads the notes of what is being made
+    std::vector<const Job*> jobs_of(const Entry& entry) const;
+    const Job* job_on(const std::string& piece) const;   // of the open creature or map; null: nobody works on it
+    const Change* fresh_change(const std::string& piece) const;   // it passed a step some seconds ago
+    void work_line(float from, float width, float height);
     std::filesystem::path tile_file(const Listed& model) const;
     std::filesystem::path glb_file(const Listed& model) const { return root_ / wide(model.glb); }
 
@@ -160,7 +173,7 @@ private:
     bool row(const Entry& entry, const Listed& model, bool sub, bool selected);
     void picture(ImDrawList* draw, const Texture& texture, ImVec2 lo, ImVec2 hi, ImVec2 uv0, ImVec2 uv1, DirectX::XMFLOAT4 mask);
     void pan_picture(const char* id, ImVec2 at, ImVec2 size, const Texture& texture, PanView& pan, DirectX::XMFLOAT4 mask);
-    const Tile* tile(const Listed& model);
+    const Tile* tile(const Entry& entry, const Listed& model);
     const Tile* thumbnail(const Shot& shot, int side);
     const std::string& object_name(int object) const { return renderer_.model()->objects[object].name; }
     void keep() const;
@@ -240,11 +253,17 @@ private:
     ID3D11ShaderResourceView* set_picture_ = nullptr;
     int set_width_ = 0, set_height_ = 0;
 
+    std::vector<Job> jobs_;                      // what is worked on first, then what waits
+    std::deque<Change> changes_;
+    Job own_build_, own_photo_;                  // what this window is making
+    ULONGLONG look_at_ = 0, turn_at_ = 0;        // when the notes are read again; when the signs turn on
+
     std::string filter_;
     Order order_ = Order::Newest;
     std::set<std::string> folded_;
     std::filesystem::path kept_;                 // empty: nothing is kept
     std::map<std::string, Tile> tiles_;
+    std::map<std::string, std::string> faces_;   // the last small picture of each model: it stays until the one of a newer preview is drawn
     std::map<std::string, Tile> shots_;          // the pictures of the open step
     std::atomic<int> shots_load_{0};
     Texture whole_;                              // the picture of an entry without a 3D model

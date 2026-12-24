@@ -390,6 +390,9 @@ void test_background(const fs::path& work) {
     CHECK(FolderWatch::matters(L"Beast\\Concept\\Beast-01-Front.PNG") && FolderWatch::matters(L"Beast/Stages/01-source/a2/review/front.png") && FolderWatch::matters(L"Beast\\Final\\final-manifest.json") && FolderWatch::matters(L"Beast\\Screenshots\\01-roar.png"));
     CHECK(FolderWatch::matters(L"Cave\\Project\\arena\\kit\\SM_Rock_0.npz") && FolderWatch::matters(L"Cave\\catalog.json") && FolderWatch::matters(L"Cave\\Project\\dungeon.json"));
     CHECK(FolderWatch::matters(L"Cave\\Project\\kit\\SM_Prop_Bell.npz") && !FolderWatch::matters(L"Cave\\Temp\\other.npz"));
+    CHECK(FolderWatch::matters(L"Farm\\Props\\Well\\Project\\high.npz") && FolderWatch::matters(L"Farm/Props/Well/Project/packed.npz") && FolderWatch::matters(L"Farm\\Props\\Well\\Project\\maps\\bake.json"));   // the steps of a piece of a map
+    CHECK(FolderWatch::matters(L"Farm\\Props\\Well\\Project\\look-high.jpg") && FolderWatch::matters(L"Farm\\Project\\local\\looks\\01-high.jpg") && !FolderWatch::matters(L"Farm\\Project\\local\\look-low.jpg"));
+    CHECK(FolderWatch::matters(L"Beast\\Docs\\sketch\\sketch.npz") && FolderWatch::matters(L"Beast/Docs/sketch/sketch.glb") && !FolderWatch::matters(L"Farm\\Props\\Well\\Project\\mid.npz"));
     CHECK(!FolderWatch::matters(L"a\\render_0012.png") && !FolderWatch::matters(L"a\\notes.md") && !FolderWatch::matters(L"a\\low.blend1"));
     const auto folder = work / "watched/deep";
     fs::create_directories(folder);
@@ -714,6 +717,27 @@ void test_process(const fs::path& work) {
     hand.settle();
     CHECK(apart(seen(788, 300), kBack) == 0);   // a step that waits is empty
 
+    // only its pre-high: the sketch itself is seen, in its own colours, while the high is not there
+    auto sketched = listed("00-Body", "", 0, 0);
+    sketched["glb"] = glb_of("one");
+    sketched["textures"] = json::array();
+    sketched["sketch"] = true;
+    sketched["process"] = {step("concept", "done", {front}), step("sketch", "done"), step("source", "next"), step("paint", "waiting")};
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {sketched})}));
+    app.show_step(1);   // the step the work is in
+    app.read_index();
+    hand.settle();
+    CHECK(app.shown().sketch && !app.shown().painted && app.in_process() && app.shown().steps[app.step()].id == "source" && app.on_model() && seen(788, 434).r > 80 && seen(788, 434).b < 60);
+    app.show_step(1);
+    CHECK(app.on_model());
+    app.show_step(0);
+    hand.settle();
+    CHECK(!app.on_model() && apart(seen(788, 434), {250, 0, 0}) < 6);
+    list(glb_of("one"), {step("concept", "done", {front}), step("source", "next"), step("paint", "waiting")}, false);
+    app.read_index();
+    app.show_step(2);
+    hand.settle();
+
     // both tabs, once there is something in 3D
     CHECK(!app.animating());
     hand.click(338, 19);
@@ -908,6 +932,80 @@ void test_scene(const fs::path& work) {
     CHECK(!app.upscaled());
 }
 
+// A map that is being made: its steps from each of its scenes, a step that is partly done, how far each piece is, its pictures, and the small picture of a scene that was made again.
+void test_map(const fs::path& work) {
+    const auto root = work / "map";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::create_directories(cache / "tiles");
+    for (const auto* name : {"scene", "newer"}) fs::copy_file(work / "scene.glb", cache / "glb" / (std::string(name) + ".glb"));
+    fs::copy_file(work / "rooms.glb", cache / "glb/rooms.glb");
+    const auto flat = [&](const fs::path& file, Pixel c) {
+        Picture p{40, 20, {}};
+        for (int i = 0; i < 800; ++i) p.rgba.insert(p.rgba.end(), {static_cast<std::uint8_t>(c.r), static_cast<std::uint8_t>(c.g), static_cast<std::uint8_t>(c.b), 255});
+        write_png(file, p);
+    };
+    const Pixel concept_{250, 0, 0}, look{10, 10, 250}, old_face{0, 250, 0}, new_face{250, 0, 250};
+    flat(root / "front.png", concept_);
+    flat(root / "high.png", look);
+    flat(cache / "tiles/rooms.png", {90, 90, 90});
+    flat(cache / "tiles/scene.png", old_face);
+    auto level = listed("Level", glb_of("rooms"), 3612, 0), pieces = listed("Props", glb_of("scene"), 36000, 0);
+    level["textures"] = pieces["textures"] = json::array();
+    level["scene"] = {{{"name", "Hall"}, {"triangles", 3600}, {"vertices", 24}}, {{"name", "Cell"}, {"triangles", 12}, {"vertices", 8}}};
+    pieces["scene"] = {{{"name", "Altar"}, {"triangles", 12000}, {"vertices", 7000}, {"state", "High"}, {"share", .5}, {"pictures", {{{"name", "high"}, {"path", "high.png"}, {"width", 40}, {"height", 20}}}}},
+                       {{"name", "Bell"}, {"triangles", 24000}, {"vertices", 13000}, {"state", "Finished"}, {"share", 1}}};
+    pieces["stale"] = true;
+    pieces["after"] = 5000;
+    auto high = step("high", "working");
+    high["share"] = .5;
+    level["process"] = {step("concept", "done", {"front.png"}), high, step("paint", "waiting")};
+    const auto list = [&] { write(cache / "catalog.json", index_of({entry("Environments/Cave", "Cave", 9, {level, pieces}, true)})); };
+    list();
+    const auto cave = read_library(cache / "catalog.json").entries[0];
+    CHECK(about(cave.models[0].steps[1].share, .5f) && cave.models[0].steps[0].share == 0 && cave.models[1].steps.empty() && cave.models[1].after == 5000 && cave.models[0].after == 0);
+    const auto& rows = cave.models[1].scene;
+    CHECK(rows[0].state == "High" && about(rows[0].share, .5f) && rows[0].pictures.size() == 1 && rows[0].pictures[0].path == "high.png" && rows[1].share == 1 && rows[1].pictures.empty() && cave.models[0].scene[0].state.empty());
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Environments/Cave/Props");
+    Hand hand(app);
+    hand.settle();
+    const auto count = [&](Pixel c, int from, int to) {
+        hand.settle();
+        const auto screen = hand.read();
+        int found = 0;
+        for (int y = 40; y < hand.height; ++y) for (int x = from; x < to; ++x) found += apart(at(screen, x, y), c) < 6;
+        return found;
+    };
+    app.show_tab(Tab::Process);
+    hand.settle();
+    CHECK(app.in_process() && app.shown().steps.size() == 3 && app.shown().steps[app.step()].id == "high" && app.on_model() && app.in_scene());   // the scene itself, while the step has no picture
+    app.show_step(0);
+    CHECK(!app.on_model() && count(concept_, 300, 1276) > 5000);
+    app.show_tab(Tab::Model);
+    const auto bar = [&](float piece) { return at(hand.read(), static_cast<int>(74 + 212 * piece / 3), 101); };
+    hand.settle();
+    CHECK(apart(bar(.5f), {0xd6, 0xc9, 0xa6}) < 12 && apart(bar(1.25f), {0xd6, 0xc9, 0xa6}) < 12 && apart(bar(1.75f), {0x54, 0x55, 0x5a}) < 12 && apart(bar(2.5f), {0x54, 0x55, 0x5a}) < 12);   // half of the second
+
+    CHECK(count(look, 1280, 1600) == 0);
+    app.show_object(app.find_object("Altar"));
+    CHECK(count(look, 1280, 1600) > 5000);   // the pictures of a piece, below its name
+    app.show_object(app.find_object("Bell"));
+    CHECK(count(look, 1280, 1600) == 0);
+    app.show_object(-1);
+
+    CHECK(count(old_face, 0, 298) > 300);
+    pieces["glb"] = glb_of("newer");
+    list();
+    app.read_index();
+    CHECK(count(old_face, 0, 298) > 300);   // the scene was made again and its small picture was not drawn yet
+    flat(cache / "tiles/newer.png", new_face);
+    app.read_index();
+    CHECK(count(old_face, 0, 298) == 0 && count(new_face, 0, 298) > 300);
+}
+
 // The biomes in the list: their titles close and open them, a filter looks into all of them, and the closed ones are kept.
 void test_groups(const fs::path& work) {
     const auto root = work / "biomes";
@@ -960,24 +1058,127 @@ void test_groups(const fs::path& work) {
     CHECK(!again.folded("Creatures/Abyss"));
 }
 
+// What is being made now: the notes of now.py that count, how they are said, and where their signs are and lead to.
+void test_now(const fs::path& work) {
+    const auto root = work / "now";
+    const auto cache = root / "Pipeline/panel/cache";
+    const auto clock = static_cast<double>(std::time(nullptr));
+    const auto note = [&](const char* name, const std::string& item, const char* step, const char* what, const std::vector<std::string>& pieces, double since, bool waiting = false, json about = nullptr, double left = 600, int pid = 0) {
+        write(cache / "now" / name, json{{"format", "uz.now/1"}, {"item", item}, {"step", step}, {"what", what}, {"pieces", pieces}, {"about", about}, {"waiting", waiting}, {"since", clock - since}, {"until", clock + left}, {"pid", pid}}.dump());
+    };
+    const std::string cave = "Environments/Cave";
+    CHECK(read_jobs(cache / "now", clock).empty() && count_of({}) == "nothing at work now");
+    note("queue.json", cave, "high", "in the queue", {"BeamA", "Bell", "BeamB", "Altar"}, 300, true);
+    note("card.json", cave, "high", "waits for the card", {"BeamB"}, 20, true);
+    note("high.json", cave, "high", "the high is made", {"Altar"}, 72, false, 144, 600, static_cast<int>(GetCurrentProcessId()));
+    note("other.json", "", "low_uv", "the low is made", {"slab"}, 3700);
+    note("over.json", cave, "paint", "over long ago", {}, 900, false, nullptr, -1);
+    note("dead.json", cave, "paint", "its program was stopped", {}, 9, false, nullptr, 600, 0x7ffffffe);
+    write(cache / "now/half.json", "{\"format\": \"uz.now/1\", \"it");
+    write(cache / "now/high.json.7.part", "{}");
+    const auto jobs = read_jobs(cache / "now", clock);
+    CHECK(jobs.size() == 4 && jobs[0].pieces[0] == "slab" && jobs[1].what == "the high is made" && !jobs[1].waiting && jobs[2].what == "waits for the card" && jobs[3].waiting);
+    CHECK(jobs[3].pieces == std::vector<std::string>({"BeamA", "Bell"}));   // the others are worked on, or wait by themselves
+    CHECK(count_of(jobs) == "2 at work, 3 in the queue" && count_of({jobs[3]}) == "2 in the queue" && count_of({jobs[0]}) == "1 at work");
+    CHECK(line_of(jobs[1], clock) == "High: Altar, 1:12" && line_of(jobs[0], clock) == "Low: slab, 1:01:40" && line_of(jobs[2], clock) == "BeamB: waits for the card, 0:20" && line_of(jobs[3], clock) == "2 in the queue, 5:00");
+    CHECK(about(share_of(jobs[1], clock), .5f) && about(share_of(jobs[1], clock + 1000), .95f) && share_of(jobs[0], clock) == 0 && share_of(jobs[3], clock) == 0);   // no share where nobody knows the time
+    CHECK(makes(jobs[3], "Beam A") && !makes(jobs[3], "Beam B") && pieces_of({"", "", "", {"A", "B", "C", "D"}}) == "A, B +2");
+
+    fs::create_directories(cache / "glb");
+    fs::copy_file(work / "scene.glb", cache / "glb/scene.glb");
+    fs::copy_file(work / "red.glb", cache / "glb/red.glb");
+    auto level = listed("Level", glb_of("scene"), 24, 0), pieces = listed("Props", glb_of("scene"), 24, 0), body = listed("00-Body", glb_of("red"), 12, 0);
+    level["process"] = {step("concept", "done"), step("high", "working"), step("low_uv", "waiting"), step("level", "waiting")};
+    pieces["scene"] = {{{"name", "Altar"}, {"triangles", 12}, {"vertices", 24}, {"state", "Pre-high"}, {"share", .1}}, {{"name", "Bell"}, {"triangles", 12}, {"vertices", 24}, {"state", "Pre-high"}, {"share", .1}}};
+    auto paint = step("paint", "working");
+    paint["materials"] = {{{"name", "Hide"}, {"state", "done"}}, {{"name", "Horn"}, {"state", "now"}, {"since", clock - 30}}};
+    body["process"] = {step("concept", "done"), step("source", "done"), paint};
+    const auto list = [&] {
+        auto all = json::parse(index_of({entry("Creatures/Demons/Beast", "Beast", 9, {body}), entry(cave, "Cave", 8, {level, pieces}, true)}));
+        all["groups"] = {"Abyss"};
+        for (auto& e : all["entries"]) e["group"] = "Abyss";
+        write(cache / "catalog.json", all.dump());
+    };
+    list();
+    const auto before = read_library(cache / "catalog.json");
+    CHECK(step_of(before.entries[0].models[0], "high") == 1 && step_of(before.entries[1].models[0], "engine") == 3 && step_of(before.entries[1].models[0], "rig") == -1);
+    const auto paints = paints_of(before, clock);
+    CHECK(paints.size() == 1 && paints[0].item == "Creatures/Demons/Beast" && line_of(paints[0], clock) == "painting Horn, 0:30" && paints_of(before, clock + 900).empty());
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Beast");
+    Hand hand(app);
+    hand.settle();
+    CHECK(app.jobs().size() == 5 && app.turning() && app.changes().empty() && app.next_deadline() <= 200);   // the signs turn
+    for (int i = 0; i < 3; ++i) hand.frame();
+    CHECK(!app.wants_frame());
+    Sleep(220);
+    app.poll();
+    CHECK(app.wants_frame());   // the next step of the signs, and nothing in between
+    const auto line = [&](float x) { hand.click(x, -kTabs / 2.f); hand.settle(); return app.open_id(); };
+    fs::remove(cache / "now/other.json");   // it would come first and leads nowhere
+    Sleep(1100);
+    app.poll();
+    CHECK(app.jobs().size() == 4 && line(600) == cave + "/Props" && app.area() == "Maps" && !app.in_process());   // to the scene that has the piece
+
+    pieces["scene"][0].update({{"state", "High"}, {"share", .3}});
+    level["process"][1]["state"] = "done";
+    list();
+    app.read_index();
+    CHECK(app.changes().size() == 2 && std::any_of(app.changes().begin(), app.changes().end(), [](const Change& c) { return c.piece == "Altar" && c.text == "high ready"; }));
+    CHECK(std::any_of(app.changes().begin(), app.changes().end(), [](const Change& c) { return c.piece.empty() && c.text == "high ready"; }));
+    app.read_index();
+    CHECK(app.changes().size() == 2);   // said once
+    hand.settle();
+    const auto label = [&] {   // the light green one below the piece that has just passed a step
+        hand.settle();
+        const auto screen = hand.read();
+        int found = 0;
+        for (int y = 40; y < hand.height; ++y) for (int x = 300; x < 1276; ++x) found += apart(at(screen, x, y), {0xa6, 0xd8, 0xa0}) < 6;
+        return found;
+    };
+    CHECK(label() > 300);
+    const auto sign = [&] {   // the bright part of a sign at the right end of the first title
+        hand.settle();
+        const auto screen = hand.read();
+        int found = 0;
+        for (int y = 46; y < 74; ++y) for (int x = 200; x < 290; ++x) found += apart(at(screen, x, y), {0xd6, 0xc9, 0xa6}) < 30;
+        return found;
+    };
+    CHECK(sign() == 0);
+    hand.click(150, 60);
+    CHECK(app.folded("Maps/Abyss") && sign() > 5);   // seen on the closed group too
+
+    fs::remove_all(cache / "now");
+    write(cache / "now/late.json", "{}");
+    body["process"][2]["materials"] = json::array();
+    list();
+    app.read_index();
+    CHECK(app.jobs().empty() && !app.turning() && app.next_deadline() > 200 && sign() == 0);   // nothing turns any more
+}
+
 // The first start on a project without a list: a stand-in for portal.py lists a model that has no preview and one whose preview
-// is outdated, then builds them: the one without a preview first, the other although it is never opened.
+// is outdated, then builds them: the one without a preview first, the other although it is never opened. A third may not be built again before its time.
 void test_helpers(const fs::path& work) {
     const auto root = work / "first start";
-    write(root / "Pipeline/panel/portal.py", R"(import json, pathlib, shutil, sys
+    write(root / "Pipeline/panel/portal.py", R"(import json, pathlib, shutil, sys, time
 root = pathlib.Path(__file__).parents[2]
 cache = root / 'Pipeline/panel/cache'
-def entry(name, time, before):
+turn = cache / 'turn.txt'
+if not turn.is_file():
+    turn.write_text(str(time.time() + 5))
+def entry(name, made, before, after=0):
     glb = cache / 'glb' / (name + '.glb')
     if sys.argv[1:] == ['--build', f'Creatures/Demons/{name}/00-Body']:
         glb.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(root.parent / 'red.glb', glb)
         with open(cache / 'built.txt', 'a') as log:
-            log.write(name + ';')
+            log.write(name + (';' if time.time() >= after else ' too early;'))
     done = glb.is_file()
-    model = {'piece': '00-Body', 'name': 'Body', 'label': '', 'glb': f'Pipeline/panel/cache/glb/{name}.glb' if done else before, 'key': name, 'stale': not done, 'time': time}
-    return {'id': f'Creatures/Demons/{name}', 'name': name, 'family': 'Demons', 'section': 'creatures', 'time': time, 'models': [model]}
-entries = [entry('Changed Beast', 1, 'Pipeline/panel/cache/glb/old.glb'), entry('Fresh Beast', 5, None)]
+    model = {'piece': '00-Body', 'name': 'Body', 'label': '', 'glb': f'Pipeline/panel/cache/glb/{name}.glb' if done else before, 'key': name, 'stale': not done, 'time': made, 'after': after}
+    return {'id': f'Creatures/Demons/{name}', 'name': name, 'family': 'Demons', 'section': 'creatures', 'time': made, 'models': [model]}
+entries = [entry('Later Beast', 2, 'Pipeline/panel/cache/glb/old.glb', float(turn.read_text())), entry('Changed Beast', 1, 'Pipeline/panel/cache/glb/old.glb'), entry('Fresh Beast', 5, None)]
 if sys.argv[1] == '--index':
     (cache / 'catalog.json').write_text(json.dumps({'format': 'uz.catalog/1', 'entries': entries, 'problems': []}))
 )");
@@ -990,25 +1191,27 @@ if sys.argv[1] == '--index':
     CHECK(app.library().entries.empty() && !app.status().empty());
     app.start_helpers();
     Hand hand(app);
+    bool told = false;
     const auto until = [&](auto&& done) {   // waits the way the window does: for a handle or for the next thing due
         for (const auto end = GetTickCount64() + 30000; !done() && GetTickCount64() < end;) {
             const auto handles = app.handles();
             WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), FALSE, std::min<DWORD>(app.next_deadline(), 1000));
             app.poll();
             hand.frame();
+            for (const auto& j : app.jobs()) told = told || (j.what == "the preview of Body is being built" && j.item == "Creatures/Demons/Fresh Beast" && app.turning());
         }
         return done();
     };
-    CHECK(until([&] { return app.renderer().model() != nullptr; }));
+    CHECK(until([&] { return app.renderer().model() != nullptr; }) && told);   // what this program builds itself is at work too
     CHECK(app.open_id() == "Creatures/Demons/Fresh Beast/00-Body" && app.status().empty());
-    CHECK(until([&] { return !app.helping(); }));
-    CHECK(app.next_deadline() == INFINITE);   // nothing left to do: the program sleeps
+    CHECK(until([&] { return !app.helping() && app.idle(); }));   // nothing left to do
     CHECK(app.open_id() == "Creatures/Demons/Fresh Beast/00-Body" && !find(app.library(), "Demons/Changed Beast").model->stale);
     std::string built;
     std::getline(std::ifstream(root / "Pipeline/panel/cache/built.txt"), built);
-    CHECK(built == "Fresh Beast;Changed Beast;");
+    CHECK(built == "Fresh Beast;Changed Beast;Later Beast;");
+    CHECK(app.jobs().empty() && app.next_deadline() <= 1000);   // only the notes of what is being made are looked for, once a second
     write(root / "Creatures/Demons/Fresh Beast/preview.png", "new");
-    CHECK(until([&] { return app.next_deadline() != INFINITE; }) && app.next_deadline() <= 20000);   // the list will be read again
+    CHECK(until([&] { return !app.idle(); }));   // the list will be read again
 }
 
 // The set of a photograph: a red wall 4 m wide at y = 0 with a white light on it, seen by its camera from 3 m in front.
@@ -1443,7 +1646,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"helpers", test_helpers}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}};
     for (const auto& [name, run] : tests) {
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }

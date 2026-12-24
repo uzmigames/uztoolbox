@@ -22,7 +22,7 @@ struct Photograph : Shot {    // a picture of the finished model on its own set
     std::string state;                 // of one's own: waiting for its final picture, done, failed
 };
 
-struct Coat { std::string name, state, fresh; };   // of the paint that is being made: done, now, waiting; fresh: painted, exporting (not on the model yet)
+struct Coat { std::string name, state, fresh; double since = 0; };   // of the paint that is being made: done, now, waiting; fresh: painted, exporting (not on the model yet)
 
 struct Step {   // of a creature that is being made, from its concept to its delivery
     std::string id, name, why;
@@ -52,6 +52,7 @@ struct Listed {   // one model
     bool stale = false;      // a newer version has to be built
     double after = 0;        // but not before this moment: a map is not made again for every file that is written
     bool painted = false;    // it has a base colour
+    bool sketch = false;     // the pre-high of a creature: its volumes in flat colours, until there is a high
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     bool reduced = false;    // the preview has fewer triangles than the model
     std::vector<TextureSet> textures;

@@ -42,6 +42,7 @@ Listed read_model(const json& j) {
     m.time = j.value("time", 0.0);
     m.stale = j.value("stale", false);
     m.after = j.value("after", 0.0);
+    m.sketch = j.value("sketch", false);
     if (const auto s = j.find("stats"); s != j.end()) {
         m.triangles = number(*s, "triangles"); m.vertices = number(*s, "vertices"); m.objects = number(*s, "objects");
         m.materials = number(*s, "materials"); m.bones = number(*s, "bones"); m.clips = number(*s, "clips");
@@ -61,7 +62,7 @@ Listed read_model(const json& j) {
             Step step{text(s, "id"), text(s, "name"), text(s, "why"), text(s, "state"), static_cast<int>(number(s, "attempt")), s.value("start", 0.0), s.value("end", 0.0), s.value("live", false), {}, {}, s.value("share", 0.f)};
             for (const auto& p : s.at("pictures")) step.pictures.push_back(read_shot(p));
             if (const auto made = s.find("materials"); made != s.end())
-                for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh")});
+                for (const auto& p : *made) step.materials.push_back({text(p, "name"), text(p, "state"), text(p, "fresh"), p.value("since", 0.0)});
             m.steps.push_back(std::move(step));
         }
     if (const auto taken = j.find("screenshots"); taken != j.end()) {
