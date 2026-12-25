@@ -230,7 +230,7 @@ void App::fit_screen() {
 void App::render_keys() {
     const auto& io = ImGui::GetIO();
     if (io.WantTextInput || window_open_ || io.KeyCtrl || io.KeyAlt) return;
-    if (ImGui::IsKeyPressed(ImGuiKey_H, false)) panel_ = !panel_;
+    if (ImGui::IsKeyPressed(ImGuiKey_H, false)) show_sides(list_, !panel_);
     if (ImGui::IsKeyPressed(ImGuiKey_F, false) || ImGui::IsKeyPressed(ImGuiKey_F11, false)) full_screen(!full_);
     if (full_ && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) full_screen(false);
     const auto held = [](ImGuiKey key) { return ImGui::IsKeyDown(key) ? 1.f : 0.f; };
@@ -298,8 +298,8 @@ void App::render_bar() {
     const bool room = ImGui::GetContentRegionAvail().x >= names;   // a narrow window gets the short names, so that the last button stays whole
     if (ImGui::Button(room ? "back to the view###back" : "back###back") && seen_ >= 0) look_from(seen_);
     ImGui::SameLine(0, px(8));
-    if (ImGui::Button(!room ? "controls###panel" : panel_ ? "hide the controls###panel" : "show the controls###panel")) panel_ = !panel_;
-    ImGui::SetItemTooltip("The key H.");
+    if (ImGui::Button(!room ? "controls###panel" : panel_ ? "hide the controls###panel" : "show the controls###panel")) show_sides(list_, !panel_);
+    ImGui::SetItemTooltip("The key H, or F3 as in every tab.");
     ImGui::SameLine(0, px(8));
     if (ImGui::Button("full screen")) full_screen(true);
     ImGui::SetItemTooltip("The key F; escape leads back.");
@@ -381,7 +381,7 @@ void App::render_column() {
     ImGui::TextUnformatted(far_);
     ImGui::Dummy({1, px(6)});
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("%s", "click: focus there\ndrag: turn round it\nright button: look round\nmiddle button: move\nwheel: nearer, farther\nW A S D, Q E: walk, down and up; shift: faster\nH: only the picture   \xc2\xb7   F: full screen");
+    ImGui::TextDisabled("%s", "click: focus there\ndrag: turn round it\nright button: look round\nmiddle button: move\nwheel: nearer, farther\nW A S D, Q E: walk, down and up; shift: faster\nH: this column away   \xc2\xb7   F: full screen");
     ImGui::PopTextWrapPos();
 }
 

@@ -162,6 +162,9 @@ void App::read_again(const std::string& file) {
     for (auto* pictures : {&tiles_, &shots_}) if (const auto at = pictures->find(file); at != pictures->end()) at->second.old = true;
 }
 
+// Of the previews, whose names are those of their contents; else the model is a file of somebody's folder that may change.
+static bool made_here(const Listed& model) { return model.glb.starts_with("Pipeline/panel/cache/"); }
+
 void App::take_list(const std::vector<Change>& changes, const std::vector<std::string>& old) {
     for (const auto& c : changes) changes_.push_front(c);
     if (changes_.size() > 12) changes_.resize(12);
@@ -175,7 +178,7 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
         follow(*now.entry, *now.model);
         shown_file_ = file;
         shown_time_ = now.model->time;
-    } else if (file != shown_file_ || (picture && now.model->time != shown_time_)) {
+    } else if (file != shown_file_ || ((picture || !made_here(*now.model)) && now.model->time != shown_time_)) {   // a file of somebody's folder is written again under the same name
         show(*now.entry, *now.model, true);
     } else {
         follow(*now.entry, *now.model);
@@ -253,8 +256,17 @@ void App::fold(const std::string& group, bool closed) {
     wake();
 }
 
+void App::show_sides(bool list, bool panel) {
+    if (list == list_ && panel == panel_) return;
+    list_ = list;
+    panel_ = panel;
+    listed_ = -1;   // nothing is pointed at in a list that is not there
+    keep();
+    wake();
+}
+
 void App::keep() const {
-    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}}.dump(1);
+    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"list", list_}, {"panel", panel_}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}}.dump(1);
 }
 
 void App::set_volume(float volume) {
@@ -276,6 +288,8 @@ void App::remember(const std::filesystem::path& file, bool keep) {
     try {
         const auto kept = nlohmann::json::parse(in);
         folded_ = kept.value("folded", folded_);
+        list_ = kept.value("list", list_);
+        panel_ = kept.value("panel", panel_);
         set_volume(kept.value("volume", sounds_.volume()));
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
@@ -839,9 +853,6 @@ void App::poll() {
         }
     run_helpers();
 }
-
-// Of the previews, whose names are those of their contents; else the model is a file of somebody's folder that may change.
-static bool made_here(const Listed& model) { return model.glb.starts_with("Pipeline/panel/cache/"); }
 
 // The model on the screen is a file that its maker writes in one step, and it is another one now: a high that is put together out of parts is seen moving, not three times a minute.
 bool App::open_file_changed() const {

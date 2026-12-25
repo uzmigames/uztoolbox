@@ -612,10 +612,10 @@ constexpr int kTabs = 37;   // how high the tabs are: every place below is count
 
 struct Hand {
     App& app;
-    int width = 1616, height = 869;   // of what is below the tabs
+    int width, height;   // of what is below the tabs
     gpu::Ref<gpu::Texture> screen;
     gpu::Ref<gpu::View> target;
-    explicit Hand(App& a) : app(a) {
+    explicit Hand(App& a, int w = 1616, int h = 869) : app(a), width(w), height(h) {
         screen = app.renderer().device()->texture({.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height + kTabs), .usage = gpu::Usage::RenderTarget});
         target = app.renderer().device()->view(screen, gpu::Usage::RenderTarget);
     }
@@ -1781,6 +1781,97 @@ void test_groups(const fs::path& work) {
     CHECK(again.folded("Creatures/Abyss"));
     again.open("Demons/Second");
     CHECK(!again.folded("Creatures/Abyss"));
+}
+
+// The two columns close to a strip and open again, by their button and by their keys, in every tab; what is looked at stays as it was. And a model that is written again under its own name is read again.
+void test_sides(const fs::path& work) {
+    const auto root = work / "sides";
+    const auto cache = root / "Pipeline/panel/cache";
+    const std::string file = "Creatures/Demons/First/Docs/sketch/sketch.glb";
+    fs::create_directories((root / file).parent_path());
+    fs::create_directories(root / "Environments");
+    fs::copy_file(work / "red.glb", root / file);
+    const auto list = [&](double time) {
+        auto one = entry("Creatures/Demons/First", "First", time, {listed("00-Body", file, 12, 2)});
+        one["models"][0]["time"] = time;
+        write(cache / "catalog.json", index_of({one}));
+    };
+    list(50);
+    for (const auto& [width, height] : {std::pair{1616, 869}, {944, 484}}) {   // the second: the inside of the smallest window
+        fs::remove(cache / "view.json");
+        {
+            App app(root, nullptr, 1);
+            app.remember(cache / "view.json");
+            app.read_index();
+            app.open("");
+            Hand hand(app, width, height);
+            hand.settle();
+            const float middle = height / 2.f;
+            const auto background = [&](float x) { hand.move(width / 2.f, 3); hand.settle(); return apart(at(hand.read(), static_cast<int>(x), height - 60), {0x25, 0x26, 0x28}) < 14; };   // of the middle, which has another colour than a column
+            const auto camera = [&] { const auto& c = app.view().camera; return std::array{c.yaw, c.pitch, c.zoom, c.target.x, c.target.y, c.target.z}; };
+            CHECK(app.list_open() && app.panel());
+            hand.drag(0, width / 2.f - 60, middle - 80, width / 2.f - 20, middle - 60);
+            const auto stood = camera();
+            hand.click(307, middle);
+            CHECK(!app.list_open() && app.panel() && background(24));
+            hand.click(8, middle - 90);   // the whole strip opens it
+            CHECK(app.list_open() && app.panel() && !background(24));
+            hand.click(width - 347.f, middle);
+            CHECK(app.list_open() && !app.panel() && background(width - 24.f));
+            hand.click(width - 8.f, 60);
+            CHECK(app.panel() && !background(width - 24.f));
+            hand.key(ImGuiKey_F2);
+            CHECK(!app.list_open() && app.panel());
+            hand.key(ImGuiKey_F4);   // one is open: both close
+            CHECK(!app.list_open() && !app.panel() && background(24) && background(width - 24.f));
+            CHECK(camera() == stood);
+            hand.key(ImGuiKey_F4);
+            CHECK(app.list_open() && app.panel());
+            hand.key(ImGuiKey_F3);
+            CHECK(app.list_open() && !app.panel() && camera() == stood);
+            for (const auto* area : {"Players", "Maps", "VFX", "Creatures"}) {   // also where there is nothing to open
+                app.show_area(area);
+                hand.key(ImGuiKey_F2);
+                hand.settle();
+                CHECK(!app.list_open());
+                hand.key(ImGuiKey_F2);
+                hand.settle();
+                CHECK(app.list_open());
+            }
+            app.show_area("Players");
+            app.show_moves(true);
+            hand.settle();
+            hand.key(ImGuiKey_F4);
+            hand.settle();
+            CHECK(!app.list_open() && !app.panel());
+            app.show_moves(false);
+            app.show_area("Creatures");
+            hand.settle();
+        }
+        App again(root, nullptr, 1);
+        again.remember(cache / "view.json");
+        CHECK(!again.list_open() && !again.panel());
+    }
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("");
+    Hand hand(app);
+    hand.settle();
+    hand.drag(0, 700, 300, 760, 320);
+    hand.settle();
+    const auto yaw = app.view().camera.yaw;
+    const auto seen = [&] { return at(hand.read(), 788, 435); };
+    const auto before = seen();
+    fs::copy_file(work / "blue.glb", root / file, fs::copy_options::overwrite_existing);
+    app.read_index();
+    hand.settle();
+    CHECK(apart(seen(), before) < 6);   // the list says nothing new of it
+    list(60);
+    app.read_index();
+    hand.settle();
+    const auto after = seen();
+    CHECK(before.r > before.b + 60 && after.b > after.r + 60 && app.view().camera.yaw == yaw);
 }
 
 // What is being made now: the notes of now.py that count, how they are said, and where their signs are and lead to.
@@ -3198,7 +3289,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         const int before = failures;

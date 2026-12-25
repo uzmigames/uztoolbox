@@ -17,6 +17,7 @@ using ImGui::GetWindowDrawList;
 namespace catalog {
 namespace {
 
+constexpr float kGrip = 16;   // how wide the button of a column is, and what stays of a closed one
 constexpr const char* kDot = "  \xc2\xb7  ";
 
 ImU32 step_color(const Step& s) {
@@ -135,7 +136,8 @@ void App::ui() {
     }
     if (!(renderer_.model() && in_area() && !in_screenshots() && (!in_process() || on_model())) && renderer_.leave_day()) model_changed_ = true;   // so are the shadows of a model that is not looked at
     const auto screen = ImGui::GetIO().DisplaySize;
-    const float left = std::round(px(300)), right = render && !panel_ ? 0 : std::round(px(340)), bar = std::round(ImGui::GetFrameHeight() + px(12));
+    side_keys();
+    const float left = std::round(px(list_ ? 300 : kGrip)), right = std::round(px(panel_ ? 340 : kGrip)), bar = std::round(ImGui::GetFrameHeight() + px(12));
     const float width = std::max(px(120), screen.x - left - right), top = bar;
     if (render && full_) {   // nothing but the picture, and the controls over it
         if (panel_) {
@@ -148,22 +150,58 @@ void App::ui() {
         return;
     }
     tab_bar(screen.x, top);
-    list_column({0, top}, {left, screen.y - top});
+    if (list_) list_column({0, top}, {left, screen.y - top});
+    if (!window_open_) grip(true, left, top);
     if (in_moves()) {
         moves().middle({left, top}, {width, screen.y - top}, bar);
-        moves().data({screen.x - right, top}, {right, screen.y - top});
+        if (panel_) moves().data({screen.x - right, top}, {right, screen.y - top});
+        grip(false, screen.x - right, top);
         return;
     }
     if (!in_area()) {
         nothing_here({left, top}, {screen.x - left, screen.y - top});
         return;
     }
-    if (right > 0) data_column({screen.x - right, top}, {right, screen.y - top});
+    if (panel_) data_column({screen.x - right, top}, {right, screen.y - top});
+    if (!window_open_) grip(false, screen.x - right, top);
     const bool model = renderer_.model() != nullptr && !in_process() && !in_screenshots(), clips = model && !renderer_.model()->clips.empty();
     toolbar({left, top}, width, bar);
     middle({left, top + bar}, {width, screen.y - top - bar * (clips ? 2 : 1)});
     if (clips) clip_bar({left, screen.y - bar}, width, bar);
     if (window_open_) texture_window();
+}
+
+void App::side_keys() {
+    const auto& io = ImGui::GetIO();
+    if (full_ || window_open_ || io.KeyCtrl || io.KeyAlt || io.KeyShift) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_F2, false)) show_sides(!list_, panel_);
+    if (ImGui::IsKeyPressed(ImGuiKey_F3, false)) show_sides(list_, !panel_);
+    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) show_sides(!(list_ || panel_), !(list_ || panel_));
+}
+
+// Open: a small button beside the inner edge, over the middle, at half height, where no control lies. Closed: a strip down the side, all of it the button.
+void App::grip(bool of_list, float edge, float top) {
+    const bool open = of_list ? list_ : panel_;
+    const auto screen = ImGui::GetIO().DisplaySize;
+    const float wide = std::round(px(kGrip)), high = open ? std::round(px(52)) : screen.y - top;
+    const ImVec2 lo{of_list == open ? edge : of_list ? 0 : open ? edge - wide : edge, open ? std::round(top + (screen.y - top - high) / 2) : top}, hi{lo.x + wide, lo.y + high};
+    ImGui::SetNextWindowPos(lo);
+    ImGui::SetNextWindowSize({wide, high});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, {1, 1});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::Begin(of_list ? "grip of the list" : "grip of the data", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                                                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground);   // over the middle, which never comes to the front
+    ImGui::PopStyleVar(3);
+    const bool pressed = ImGui::InvisibleButton("grip", {wide, high}), over = ImGui::IsItemHovered();
+    ImGui::SetItemTooltip("%s the %s column: %s. Both columns: F4.", open ? "Closes" : "Opens", of_list ? "left" : "right", of_list ? "F2" : "F3");
+    auto* draw = GetWindowDrawList();
+    draw->AddRectFilled(lo, hi, over ? kSelected : kRaised, open ? px(5) : 0, of_list ? ImDrawFlags_RoundRight : ImDrawFlags_RoundLeft);
+    if (!open) draw->AddLine({of_list ? hi.x - 1 : lo.x, lo.y}, {of_list ? hi.x - 1 : lo.x, hi.y}, kLine);
+    const float half = ImGui::GetFontSize() * .8f / 2;
+    ImGui::RenderArrow(draw, {(lo.x + hi.x) / 2 - half, (lo.y + hi.y) / 2 - half}, over ? kAccent : kDim, of_list == open ? ImGuiDir_Left : ImGuiDir_Right, .8f);
+    ImGui::End();
+    if (pressed) show_sides(of_list ? !list_ : list_, of_list ? panel_ : !panel_);
 }
 
 // The last time it fell, until it was read: over the foot of the middle, where no control lies.

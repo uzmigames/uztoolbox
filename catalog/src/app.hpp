@@ -97,7 +97,9 @@ public:
     void keep_picture();                         // of what is seen, in 4K, beside the photographs
     void full_screen(bool on);
     bool in_full() const { return full_; }
-    bool panel() const { return panel_; }        // the controls beside the picture
+    bool panel() const { return panel_; }        // the right column, in every tab; in the full screen the controls over the picture
+    bool list_open() const { return list_; }     // the left one
+    void show_sides(bool list, bool panel);      // a closed column is a strip with its button; kept with the closed groups
 
     void take_photograph();                    // from where the camera is: at once as it is seen, then the final one by the path tracer
     bool in_process() const { return !in_screenshots() && !shown_.steps.empty() && (tab_ == Tab::Process || shown_.glb.empty()); }   // no 3D model yet: only the steps
@@ -192,6 +194,8 @@ private:
     void ui();
     void fall_line();
     void say_what_is_open();
+    void side_keys();
+    void grip(bool of_list, float edge, float top);   // the button that closes and opens a column; edge: where the middle begins or ends
     void tab_bar(float width, float height);
     void nothing_here(ImVec2 at, ImVec2 size);
     void list_column(ImVec2 at, ImVec2 size);
@@ -323,7 +327,8 @@ private:
     Weather weather_ = Weather::Sun;
     Tab scene_tab_ = Tab::Render;                // the next scene like this one opens on it
     ImVec2 focus_mark_{-1, -1};
-    bool panel_ = true, full_ = false, covers_ = false, comparing_ = false;
+    bool list_ = true, panel_ = true;            // the columns that are open
+    bool full_ = false, covers_ = false, comparing_ = false;
     int keeping_ = 0;                            // pictures of the interface until one is kept: it is said before
     Texture compared_;
     std::string compared_file_;
