@@ -110,6 +110,7 @@ target_sources(UzAsset3D PRIVATE src/ops_production.cpp)     # phase27 productio
 target_sources(UzAsset3D PRIVATE src/ops_delivery.cpp)       # phase26 1.1-1.2 delivery.consolidate
 target_sources(UzAsset3D PRIVATE src/fbx_ops.cpp)            # phase31 export.fbx
 target_sources(UzAsset3D PRIVATE src/blend_ops.cpp)          # phase31 export.blend
+target_sources(UzAsset3D PRIVATE src/ops_surface_probe.cpp)  # phase31 geometry.thickness, geometry.distance
 target_include_directories(UzAsset3D SYSTEM PRIVATE third_party)
 target_include_directories(UzAsset3D PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # phase28 release: reproducible PE (/Brepro replaces the link timestamp with a content hash) and static imports
@@ -344,6 +345,9 @@ if(BUILD_TESTING)
     add_test(NAME blend_ops_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/blend_ops_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:blend_tests>)
     set_tests_properties(blend_ops_integration PROPERTIES TIMEOUT 120)
+    add_test(NAME surface_probe_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_probe_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:geometry_tests>)
+    set_tests_properties(surface_probe_integration PROPERTIES TIMEOUT 60)
     add_test(NAME ops_delivery_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_delivery_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D>)
     set_tests_properties(ops_delivery_integration PROPERTIES TIMEOUT 300)

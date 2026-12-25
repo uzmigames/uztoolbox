@@ -129,6 +129,10 @@ struct SurfaceDistance {
 SurfaceDistance surface_distance(const IndexedMesh& a, const IndexedMesh& b, std::size_t samples_per_side = 20000,
                                  std::uint64_t seed = 0x5eed5eedu);
 
+// For every point the distance to the nearest point of the surface. Throws std::invalid_argument for a surface without a
+// positive-area triangle and for a nonfinite point.
+std::vector<double> distances_to_surface(const std::vector<Vec3>& points, const IndexedMesh& surface);
+
 struct LodOptions {
     std::vector<double> ratios;        // strictly decreasing, each in (0, 1]
     SimplifyOptions simplify;          // target_triangles and target_ratio are ignored; each level uses its ratio

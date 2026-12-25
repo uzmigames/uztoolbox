@@ -32,7 +32,7 @@ UzToolbox is a C++20 asset processor: UV, geometry, bake, hair, rig, export and 
 
 ## Key Features
 
-- **One registry** — 44 operations with one implementation each; the CLI, the jobs API and MCP call the same code with the same parameters
+- **One registry** — 46 operations with one implementation each; the CLI, the jobs API and MCP call the same code with the same parameters
 - **Headless** — no command opens a window except `workbench` and an interactive `preview`
 - **Measured results** — every operation writes a JSON report with what it measured; a failed check is a non-zero exit code, never a silent pass
 - **Safe with sources** — inputs are read-only and hashed; outputs are published in one step and never overwrite a file
@@ -62,7 +62,7 @@ UzToolbox is at version **0.1.0**, in development — see [`CHANGELOG.md`](CHANG
 |------|------------|----------------|
 | **Inspection** | `asset.inspect` | Static triangle meshes; no animation or morphs ([details](docs/inspection.md)) |
 | **UV** | `uv.islands`, `uv.charts`, `uv.charts_locked`, `uv.charts_floor`, `uv.floor_repair`, `uv.repair`, `uv.checker` | Automatic charts do not replace a hand-planned layout ([details](docs/uv.md)) |
-| **Geometry** | `geometry.validate`, `geometry.simplify`, `geometry.lod`, `geometry.lod_chain`, `geometry.remesh`, `geometry.layers`, `geometry.layer_search` | No authored quad flow ([details](docs/geometry.md)) |
+| **Geometry** | `geometry.validate`, `geometry.simplify`, `geometry.lod`, `geometry.lod_chain`, `geometry.remesh`, `geometry.layers`, `geometry.layer_search`, `geometry.thickness`, `geometry.distance` | No authored quad flow ([details](docs/geometry.md)) |
 | **Bake** | `bake.normal_ao`, `bake.maps`, `bake.maps_cage` | CPU only; 16-bit PNG, no EXR ([details](docs/bake.md)) |
 | **References and assembly** | `references.readiness`, `assembly.measure`, `assembly.apply`, `assembly.evidence` | Rigid placement only ([details](docs/assembly.md)) |
 | **Hair** | `hair.atlas`, `hair.cards`, `hair.lod`, `hair.cards_glb`, `hair.cards_skinned_glb`, `hair.motion`, `hair.contracts` | Cards only; groom export is refused as not implemented ([details](docs/hair.md)) |

@@ -1,6 +1,9 @@
+#include "uzasset/fbx_scene.hpp"
 #include "uzasset/geometry.hpp"
 #include "uzasset/uv_islands.hpp"
 
+#include <fstream>
+#include <filesystem>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1393,8 +1396,41 @@ void test_uv_legality_guard() {
               << locked.passes << '\n';
 }
 
-int main() {
+// The scenes of surface_probe_tests.ps1: two boxes of 1 x 1 x 0.2 m, 0.5 m apart, in one mesh; and a square 3 m up.
+void write_probe_scenes(const std::filesystem::path& folder) {
+    const auto write = [&](const char* name, const std::vector<std::array<double, 3>>& positions, const std::vector<std::array<int, 4>>& faces) {
+        fbx::Scene scene;
+        scene.name = "Probe";
+        fbx::Mesh mesh;
+        mesh.name = mesh.node = "Probe";
+        mesh.positions = positions;
+        mesh.face_offsets.assign(1, 0);
+        for (const auto& f : faces) {
+            mesh.corners.insert(mesh.corners.end(), f.begin(), f.end());
+            mesh.face_offsets.push_back(static_cast<std::uint32_t>(mesh.corners.size()));
+        }
+        scene.meshes.push_back(std::move(mesh));
+        std::ofstream(folder / name, std::ios::binary) << fbx::serialize_scene(scene);
+    };
+    std::vector<std::array<double, 3>> positions;
+    std::vector<std::array<int, 4>> faces;
+    for (const double z : {0.0, 0.7}) {
+        const int b = static_cast<int>(positions.size());
+        for (const double h : {z, z + 0.2})
+            for (const auto& c : {std::array{0.0, 0.0}, std::array{1.0, 0.0}, std::array{1.0, 1.0}, std::array{0.0, 1.0}}) positions.push_back({c[0], c[1], h});
+        for (const auto& f : {std::array{0, 3, 2, 1}, std::array{4, 5, 6, 7}, std::array{0, 1, 5, 4}, std::array{1, 2, 6, 5}, std::array{2, 3, 7, 6}, std::array{3, 0, 4, 7}})
+            faces.push_back({b + f[0], b + f[1], b + f[2], b + f[3]});
+    }
+    write("boxes.uzsource", positions, faces);
+    write("square.uzsource", {{0.0, 0.0, 3.0}, {1.0, 0.0, 3.0}, {1.0, 2.0, 3.0}, {0.0, 1.0, 3.0}}, {{0, 1, 2, 3}});
+}
+
+int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string(argv[1]) == "--scene") {
+            write_probe_scenes(argv[2]);
+            return 0;
+        }
         test_validation_known_answer();
         test_self_intersections();
         test_uv_seam_kept();

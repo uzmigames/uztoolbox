@@ -236,6 +236,11 @@ Run with `UzAsset3D op <name> ...`, as jobs or MCP `<name>_submit`; tested by
 - `geometry.layer_search` (`input`, writes `layer_safe.glb`): `search_decimation`
   for the smallest target whose result reaches it with zero crossings and every
   layer within `max_error_m`; reports the full curve and rechecks the written mesh.
+- `geometry.thickness` (`input`, a `.uzsource`; writes `measured.uzsource`): per polygon the way to the next surface of the
+  same mesh behind it (`thickness`) and in front of it (`opening`), in metres, as face attributes. The rays start `--offset`
+  (2e-5) beside the middle of the polygon; `--miss` (9) stands where nothing is met. Two-sided, no gate.
+- `geometry.distance` (`input`, `against`, both `.uzsource`; writes `measured.uzsource`): per vertex of `input` the shortest
+  way to the surface of `against`, in metres, as a vertex attribute `distance`, with percentiles in the report. No gate.
 - `geometry.lod_chain`: writes every requested LOD with per-level measured distance,
   topology and UV-defect checks. Uses the same UV guard options, defaults and
   report fields as `geometry.simplify`, including the independent residual guard

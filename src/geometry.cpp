@@ -1354,6 +1354,18 @@ std::vector<std::vector<std::uint32_t>> vertex_adjacency(const IndexedMesh& m) {
 
 } // namespace
 
+std::vector<double> distances_to_surface(const std::vector<Vec3>& points, const IndexedMesh& surface) {
+    check_mesh(surface);
+    const auto target = area_triangles(surface, nullptr);
+    if (target.empty()) throw std::invalid_argument("the surface needs a positive-area triangle");
+    for (const Vec3& p : points)
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) throw std::invalid_argument("nonfinite point");
+    const Bvh bvh(surface.positions, surface.triangles, target);
+    std::vector<double> d(points.size());
+    parallel_for(points.size(), std::max(1u, std::thread::hardware_concurrency()), [&](std::size_t i) { d[i] = nearest_distance(bvh, surface, points[i]); });
+    return d;
+}
+
 DegenerateCollapseReport collapse_degenerate_triangles(IndexedMesh& m, double epsilon_m2) {
     if (!std::isfinite(epsilon_m2) || epsilon_m2 < 0.0) throw std::invalid_argument("epsilon_m2 must be finite and >= 0");
     check_mesh(m);
