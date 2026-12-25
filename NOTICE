@@ -27,6 +27,7 @@ miniz 11.0.2           MIT. Copyright 2013-2014 RAD Game Tools and Valve
 xatlas                 MIT. Copyright (c) 2018-2020 Jonathan Young.
                        Derived from thekla_atlas: MIT. Copyright (c) 2013
                        Thekla, Inc; NVIDIA Corporation.
+ufbx 0.14.3            MIT (or public domain). Copyright (c) 2020 Samuli Raivio.
 
 ------------------------------------------------------------------------------
 UzCatalog.exe (catalog/third_party/, plus cgltf and nlohmann/json above)
