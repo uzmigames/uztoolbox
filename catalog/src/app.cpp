@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "fall.hpp"
+#include "follow.hpp"
 #include "ui_draw.hpp"
 
 #include <imgui_impl_win32.h>
@@ -266,7 +267,52 @@ void App::show_sides(bool list, bool panel) {
 }
 
 void App::keep() const {
-    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"list", list_}, {"panel", panel_}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}}.dump(1);
+    if (!kept_.empty()) std::ofstream(kept_) << nlohmann::json{{"folded", folded_}, {"list", list_}, {"panel", panel_}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}, {"follow", work_.on}}.dump(1);
+}
+
+// ---- the live assembly: the part that is being worked on
+
+bool App::live_work() const { return shown_.sketch && renderer_.model() && work::live(*renderer_.model()); }
+
+void App::follow_work(bool on) {
+    work_.on = on;
+    work_.resume = 0;
+    work_.aimed = false;
+    work_.way = 1;
+    keep();
+    aim_work(false);
+    wake();
+}
+
+void App::touch_work() {   // the owner's hand wins
+    if (!work_.on || !live_work()) return;
+    work_.way = 1;
+    work_.aimed = false;
+    work_.resume = GetTickCount64() + work_rest;
+}
+
+void App::aim_work(bool fresh) {
+    if (fresh || !live_work()) work_ = {.on = work_.on};
+    if (!live_work()) return;
+    const auto& m = *renderer_.model();
+    const auto parts = work::chosen(m);
+    std::vector<std::string> names;
+    for (const int i : parts) names.push_back(m.objects[i].name);
+    const bool same = work_.aimed && names == work_.parts;
+    work_.parts = std::move(names);
+    work_.note = parts.empty() ? "" : m.objects[parts[0]].note;
+    if (!follows_work()) return;
+    Camera to = view_.camera;
+    if (same) to.yaw = work_.to.yaw;
+    if (parts.empty()) to.frame(m.box, side_of(m));
+    else to = work::framed(m, parts, to, same);
+    if (work_.aimed && work::close_to(work_.to, to)) return;   // a new version of the same: the picture stands still
+    work_.from = view_.camera;
+    work_.to = to;
+    work_.aimed = true;
+    work_.way = fresh ? 1.f : 0.f;
+    if (fresh) view_.camera = to;
+    wake();
 }
 
 void App::set_volume(float volume) {
@@ -291,6 +337,7 @@ void App::remember(const std::filesystem::path& file, bool keep) {
         list_ = kept.value("list", list_);
         panel_ = kept.value("panel", panel_);
         set_volume(kept.value("volume", sounds_.volume()));
+        work_.on = kept.value("follow", work_.on);
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
     } catch (const nlohmann::json::exception&) {}   // no file yet: all open
@@ -444,6 +491,11 @@ static bool has_meadow(const std::filesystem::path& biomes, const Entry* entry) 
     return false;
 }
 
+Side App::side_of(const Model& m) {   // a long body says little from the front
+    const bool wide_enough = m.box.hi.z - m.box.lo.z <= (m.box.hi.x - m.box.lo.x) * 1.3f;
+    return m.clips.empty() && wide_enough ? Side::Front : Side::Quarter;
+}
+
 void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought) {
     keep = keep && renderer_.model();
     std::string clip, object, piece;   // what the owner is looking at, carried over to a newer version of the same model
@@ -475,9 +527,8 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
         view_.time = 0;
         playing = window_ != nullptr;
     }
-    if (!keep) {   // a long body says little from the front
-        const bool wide_enough = m.box.hi.z - m.box.lo.z <= (m.box.hi.x - m.box.lo.x) * 1.3f;
-        show_side(m.clips.empty() && wide_enough ? Side::Front : Side::Quarter);
+    if (!keep) {
+        show_side(side_of(m));
         view_.sun_from = view_.camera.yaw;
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
@@ -487,6 +538,7 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
         if (!keep) look_at(-1);
     }
     begin_photo(keep);
+    aim_work(!keep);
     bring();
     wake();
 }
@@ -829,6 +881,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
+    if (work_.resume) at = at ? std::min(at, work_.resume) : work_.resume;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -843,6 +896,10 @@ void App::poll() {
         notes_->run_finished();   // what comes of it wakes the drawing where there is something new
     }
     if (GetTickCount64() >= look_at_) look_for_work(true);
+    if (work_.resume && GetTickCount64() >= work_.resume) {
+        work_.resume = 0;
+        aim_work(false);
+    }
     if (!helpers_) return;
     if (watches_.empty())
         for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
@@ -1040,6 +1097,11 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     }
     frame_at_ = now;
     passed_ = seconds;
+    if (work_.way < 1) {   // about a second; a frame that took long does not make it jump
+        work_.way = std::min(1.f, work_.way + std::min(seconds, .05f));
+        view_.camera = work::between(work_.from, work_.to, work_.way);
+        wake();
+    }
     if (in_moves()) {
         sounds_.hush();
         moves().advance(seconds);

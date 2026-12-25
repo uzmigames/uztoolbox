@@ -744,7 +744,12 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
         if (!n.mesh) continue;
         const int named = place[n.has_mesh_gpu_instancing && n.parent ? n.parent - data->nodes : static_cast<std::ptrdiff_t>(i)];
         const auto [object, fresh] = objects.try_emplace(named, static_cast<int>(model.objects.size()));
-        if (fresh) model.objects.push_back({model.nodes[named].name, {}, 0});
+        if (fresh) {
+            auto& o = model.objects.emplace_back(Object{.name = model.nodes[named].name});
+            if (const auto told = extras_of(n.extras); told.is_object())
+                for (const auto& [key, to] : {std::pair{"state", &o.state}, {"note", &o.note}, {"time", &o.time}})
+                    if (told.contains(key) && told[key].is_string()) *to = told[key].get<std::string>();
+        }
         for (cgltf_size p = 0; p < n.mesh->primitives_count; ++p) {
             if (n.mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
             read_primitive(n.mesh->primitives[p], model);

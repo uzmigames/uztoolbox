@@ -109,6 +109,7 @@ struct Object {   // what is chosen in a scene: a node with a mesh, or the node 
     std::string name;
     Box box;      // at rest
     std::size_t triangles = 0;
+    std::string state, note, time;   // of a part of a live assembly: the extras of its node
 };
 
 struct Pose { DirectX::XMFLOAT3 t{0, 0, 0}; DirectX::XMFLOAT4 r{0, 0, 0, 1}; DirectX::XMFLOAT3 s{1, 1, 1}; };

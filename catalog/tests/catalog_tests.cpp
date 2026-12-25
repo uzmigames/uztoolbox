@@ -2,6 +2,7 @@
 // simulated input. Everything is written below the folder given on the command line.
 #include "app.hpp"
 #include "fall.hpp"
+#include "follow.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -811,6 +812,110 @@ void test_program(const fs::path& work) {
     hand.settle();
     CHECK(app.renderer().model() && app.status().empty());
     CHECK(throws([&] { app.open("Demons/Nobody"); }));
+}
+
+// A live assembly: the camera goes to the part that is being adjusted, waits for the hand of the owner, and stands still when only the file is new.
+void test_follow(const fs::path& work) {
+    Model m;   // which parts are framed together
+    m.box = {{-1, 0, -1}, {1, 2, 1}};
+    const auto part = [&](const char* name, float x, const char* state, const char* time) { m.objects.push_back({name, {{x, 0, 0}, {x + .3f, .3f, .3f}}, 0, state, "", time}); };
+    part("Boot", 0, "adjusting", "2026-12-25T10:00:00");
+    part("Leg", .4f, "adjusting", "2026-12-25T12:00:00");
+    part("Wing", -1, "adjusting", "2026-12-25T11:00:00");
+    part("Head", .4f, "fitted", "2026-12-25T13:00:00");
+    CHECK((work::chosen(m) == std::vector<int>{1, 0}));   // the last one and what is close to it; the wing is too far away
+    m.objects[2].time = "2026-12-25T14:00:00";
+    CHECK((work::chosen(m) == std::vector<int>{2}));
+
+    const auto root = work / "following";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    int turn = 0;
+    const auto publish = [&](const char* altar, const char* bell, float rise = 0) {   // the altar stands behind the bell
+        const auto name = "v" + std::to_string(++turn);
+        write_changed(work / "scene.glb", cache / "glb" / (name + ".glb"), [&](json& doc) {
+            for (auto& n : doc["nodes"]) {
+                const bool first = n.value("name", "") == "Altar";
+                if (!first && n.value("name", "") != "Bell") continue;
+                n.erase("matrix");
+                n["translation"] = first ? json{0, 1 + rise, -2} : json{0, 0, 0};
+                n["extras"] = {{"state", first ? altar : bell}, {"note", "first form of it"}, {"time", "2026-12-25T10:00:00"}};
+            }
+        });
+        auto listing = listed("00-Body", glb_of(name.c_str()), 24, 0);
+        listing["sketch"] = true;
+        write(cache / "catalog.json", index_of({entry("Creatures/Demons/Beast", "Beast", 50, {listing})}));
+    };
+    publish("adjusting", "waiting");
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("");
+    Hand hand(app);
+    hand.settle();
+    const auto& c = app.view().camera;
+    const auto on = [&](const char* name) {
+        for (const auto& o : app.renderer().model()->objects)
+            if (o.name == name) return about(c.target.x, (o.box.lo.x + o.box.hi.x) / 2) && about(c.target.y, (o.box.lo.y + o.box.hi.y) / 2) && about(c.target.z, (o.box.lo.z + o.box.hi.z) / 2);
+        return false;
+    };
+    const auto glide = [&] { for (int i = 0; i < 25; ++i) hand.frame(.05f); };
+    CHECK(app.live_work() && app.follows_work() && on("Altar") && std::cos(c.yaw) < -.5f);   // there at once, from behind
+
+    // another part: on the way after a moment, there after a second, from the front; then nothing more to draw
+    const Camera before = c;
+    publish("fitted", "adjusting");
+    app.read_index();
+    hand.settle();
+    CHECK(c == before);
+    hand.frame(.05f);
+    CHECK(!(c == before) && !on("Bell"));
+    glide();
+    CHECK(on("Bell") && std::cos(c.yaw) > .5f);   // a square column: most of it shows from its front corner
+    for (int i = 0; i < 5; ++i) hand.frame(.05f);
+    CHECK(!app.wants_frame());
+
+    // the same part in a new file: the picture stands still
+    const Camera there = c;
+    publish("fitted", "adjusting", .01f);
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(c == there);
+
+    // the hand wins; after the rest the camera goes back
+    App::work_rest = 60'000;
+    hand.drag(0, 788, 434, 900, 434);
+    const Camera turned = c;
+    CHECK(!(turned == there) && !app.follows_work());
+    publish("adjusting", "fitted");
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(c == turned);
+    App::work_rest = 1;
+    hand.wheel(1);
+    Sleep(40);
+    app.poll();
+    glide();
+    App::work_rest = 30'000;
+    CHECK(app.follows_work() && on("Altar"));
+
+    // nothing is being adjusted: the whole figure
+    publish("fitted", "fitted");
+    app.read_index();
+    hand.settle();
+    glide();
+    const auto& whole = app.renderer().model()->box;
+    CHECK(about(c.target.y, (whole.lo.y + whole.hi.y) / 2) && c.half_height > (whole.hi.y - whole.lo.y) / 2);
+
+    // switched off it stays where it is
+    app.follow_work(false);
+    const Camera off = c;
+    publish("adjusting", "fitted");
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(c == off);
 }
 
 // A model that is being made: its list row, its steps, their pictures, and the change to the model once it is painted.
@@ -3289,7 +3394,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         const int before = failures;

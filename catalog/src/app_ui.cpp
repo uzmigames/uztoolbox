@@ -596,7 +596,14 @@ void App::toolbar(ImVec2 at, float width, float height) {
         ImGui::TextColored(ImColor(kAccent), "%s", s.name.c_str());
         ImGui::PopFont();
         ImGui::SameLine(0, px(10));
-        ImGui::TextDisabled("%s", clipped(facts, ImGui::GetContentRegionAvail().x).c_str());
+        const bool live = on_model() && live_work();
+        const float room = ImGui::GetContentRegionAvail().x, wide = live ? ImGui::CalcTextSize("follow the work").x + ImGui::GetFrameHeight() + px(20) : 0;
+        const float left = ImGui::GetCursorPosX();
+        ImGui::TextDisabled("%s", clipped(facts, room - wide).c_str());
+        if (live) {
+            ImGui::SameLine(left + room - wide + px(8));
+            work_switch();
+        }
         ImGui::End();
         return;
     }
@@ -609,7 +616,10 @@ void App::toolbar(ImVec2 at, float width, float height) {
     const auto on = std::find(modes.begin(), modes.end(), mode()) - modes.begin();
     if (const int m = segments("mode", mode_names.data(), static_cast<int>(modes.size()), static_cast<int>(on)); m >= 0) show_mode(modes[m]);
     ImGui::SameLine(0, px(14));
-    if (const int s = segments("side", sides, 4, -1); s >= 0) show_side(static_cast<Side>(s));
+    if (const int s = segments("side", sides, 4, -1); s >= 0) {
+        show_side(static_cast<Side>(s));
+        touch_work();
+    }
     if (mode() == Mode::Render) {   // its light; bones and grid belong to the studio
         static const char* const weathers[] = {"sun", "evening", "overcast"};   // as Weather
         ImGui::SameLine(0, px(14));
@@ -625,6 +635,10 @@ void App::toolbar(ImVec2 at, float width, float height) {
         }
         ImGui::SameLine(0, px(14));
         ImGui::Checkbox("grid", &view_.grid);
+    }
+    if (live_work()) {
+        ImGui::SameLine(0, px(14));
+        work_switch();
     }
     if (renderer_.cloth()) {
         ImGui::SameLine(0, px(14));
@@ -736,6 +750,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
                 c.target.z += -std::sin(c.yaw) * x - std::cos(c.yaw) * std::sin(c.pitch) * y;
             }
             if (ImGui::IsItemHovered() && io.MouseWheel != 0) c.zoom = std::clamp(c.zoom * std::pow(1.1f, io.MouseWheel), .1f, 60.f);
+            if ((ImGui::IsItemActive() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) || (ImGui::IsItemHovered() && io.MouseWheel != 0)) touch_work();
         }
         view_.maps = MapAll & ~maps_off_;
         View now = view_;
@@ -750,6 +765,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
         draw_model(now, at, size, ImGui::IsItemActive());
         if (in_scene()) object_names(at, size);
         counts(at, size.x);
+        work_caption(at, size);
     } else if (whole_.picture) {
         const float edge = px(14);
         pan_picture("whole", {at.x + edge, at.y + edge}, {size.x - edge * 2, size.y - edge * 2}, whole_, whole_pan_, {1, 1, 1, 1});
@@ -908,6 +924,46 @@ void App::object_names(ImVec2 at, ImVec2 size) {
         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
     }
     draw->AddRect(lo, hi, (kAccent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 150), px(4), px(1.5f));
+}
+
+void App::work_switch() {
+    bool on = work_.on;
+    if (ImGui::Checkbox("follow the work", &on)) follow_work(on);
+    ImGui::SetItemTooltip("The camera goes to the part that is being adjusted (blue).\nMove it yourself and it waits half a minute.");
+}
+
+void App::work_caption(ImVec2 at, ImVec2 size) {   // to be read from another screen
+    if (!work_.on || !live_work() || work_.parts.empty() || view_.mode == Mode::Uv) return;
+    std::vector<std::string> names;   // a part and its mirrored one are one name
+    for (auto name : work_.parts) {
+        if (const auto end = name.rfind(", mirrored"); end != std::string::npos) name.resize(end);
+        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    }
+    std::string title;
+    for (const auto& name : names) title += (title.empty() ? "" : " + ") + name;
+    const float edge = px(10), pad = px(10), most = size.x - edge * 2 - pad * 2;
+    if (most < px(60)) return;
+    const auto line = [&](ImFont* font, float height, const std::string& text) {   // cut to the picture, and its size
+        ImGui::PushFont(font, height);
+        const auto cut = clipped(text, most);
+        const auto takes = ImGui::CalcTextSize(cut.c_str());
+        ImGui::PopFont();
+        return std::pair{cut, takes};
+    };
+    const float base = ImGui::GetStyle().FontSizeBase;
+    const auto [name, big] = line(bold(), base * 1.9f, title);
+    const auto [note, small_] = line(nullptr, base * 1.3f, work_.note);
+    const float below = work_.note.empty() ? 0 : small_.y + px(2);
+    const ImVec2 lo{at.x + edge, at.y + size.y - edge - pad * 1.4f - big.y - below}, hi{lo.x + std::max(big.x, work_.note.empty() ? 0.f : small_.x) + pad * 2, at.y + size.y - edge};
+    auto* draw = GetWindowDrawList();
+    draw->AddRectFilled(lo, hi, (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 190), px(4));
+    ImGui::PushFont(bold(), base * 1.9f);
+    draw->AddText({lo.x + pad, lo.y + pad * .7f}, kText, name.c_str());
+    ImGui::PopFont();
+    if (work_.note.empty()) return;
+    ImGui::PushFont(nullptr, base * 1.3f);
+    draw->AddText({lo.x + pad, lo.y + pad * .7f + big.y + px(2)}, kDim, note.c_str());
+    ImGui::PopFont();
 }
 
 void App::counts(ImVec2 at, float width) {

@@ -63,6 +63,11 @@ public:
     void open_texture(const std::string& kind, int channel);
     void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
+    // A live assembly: the camera goes to the part that is being adjusted, until the owner's hand moves it.
+    inline static unsigned work_rest = 30'000;   // milliseconds without a touch before it goes on
+    bool live_work() const;
+    void follow_work(bool on);                   // kept
+    bool follows_work() const { return work_.on && !work_.resume; }
     void show_tab(Tab tab);
     bool in_screenshots() const { return tab_ == Tab::Screenshots && shown_.staged; }
     bool in_set() const { return in_screenshots() && stage_ && stage_->is_open(); }   // the set of a photograph is on the card
@@ -314,6 +319,19 @@ private:
     int warm_ = 0;                               // pictures still to draw before the time of one is worth reading
     unsigned maps_off_ = 0;                      // kept while the owner moves between models
     int frames_ = 3;
+    struct Work {
+        bool on = true, aimed = false;           // aimed: `to` is where the camera is, or goes
+        ULONGLONG resume = 0;                    // the owner has moved the camera: when it is followed again
+        float way = 1;                           // from `from` to `to`
+        Camera from, to;
+        std::vector<std::string> parts;          // their names
+        std::string note;
+    } work_;
+    static Side side_of(const Model& m);         // from where a model is seen first
+    void aim_work(bool fresh);
+    void touch_work();
+    void work_switch();
+    void work_caption(ImVec2 at, ImVec2 size);
     float passed_ = 0;                           // seconds from the last frame to this one
     std::chrono::steady_clock::time_point frame_at_{}, pace_from_{};
     int pace_frames_ = 0;
