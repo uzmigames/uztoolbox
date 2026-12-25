@@ -15,7 +15,7 @@ report (only timing and the read source path differ).
 
 - `GET /v1/operations` and the MCP tool `operations_list` return the registry:
   name, version, description, declared sources, their kinds (`source_kinds`,
-  `glb`, `json` or `uzscene`, aligned with `sources`; a descriptor without kinds is all
+  `glb`, `json`, `uzsource` or `fbx`, aligned with `sources`; a descriptor without kinds is all
   `glb`), parameters JSON schema,
   capability/runtime labels (`uv`, `geometry`, `bake`, `diagnostic`,
   `read_only_sources`, `writes_outputs`, `cpu_parallel`, `native_worker_process`)

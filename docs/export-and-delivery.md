@@ -72,7 +72,7 @@ rest-pose skinning reproducing every position within 1e-5 m, NORMAL/TANGENT pres
 
 ## FBX (`src/fbx_*.cpp`, tested by `fbx_tests` and `fbx_ops_integration`)
 
-`export.fbx` (source `input`, a `.uzscene` file; writes outputs) writes binary FBX 7.4 with our own code: no Autodesk SDK,
+`export.fbx` (source `input`, a `.uzsource` file; writes outputs) writes binary FBX 7.4 with our own code: no Autodesk SDK,
 no Blender. The meshes go into `<name>.fbx`, with the skeleton, its bind pose and the weights when a mesh has weights;
 every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton alone.
 
@@ -88,21 +88,24 @@ every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton al
 - An array whose packed form ufbx 0.14.3 cannot unpack is packed again with the fixed tables: Blender's importer uses ufbx.
 - Not written: blend shapes, cameras, lights, sockets, levels of detail in one file, embedded images, the ORM map, how the alpha of an image is meant.
 - `fbx_compare` (built with the tests, not installed) lays two FBX files, or two folders of clips, side by side.
+- The bones that neither deform nor hold a weight nor carry such a bone stay out of the file (`bones_left_out` in the report). A
+  map is named by its file name alone.
 
-The document `uzasset.scene/1` in a `.uzscene` file (`include/uzasset/fbx_scene.hpp`): the 8 bytes `UZSCENE1`, the length of
-the JSON as a 64-bit little-endian number, the JSON, then one block of arrays. An array is `{"type": "f32" | "f64" | "i32" |
-"u32" | "u8", "offset": bytes into the block, "count": numbers}`. Metres, +Z up, front toward -Y; V of a UV from the bottom.
+`import.fbx` (source `input`, an `.fbx` file; no parameters; writes outputs) reads an FBX with the pinned ufbx into
+`<first mesh object>.uzsource`; a file without a mesh gives a document under its own name.
 
-- `schema` `"uzasset.scene/1"`, `units` `"metres"`, `frame` `"z_up"`, `name`.
-- `materials`: `name`, `base_color`, `emissive_color`, `emissive_factor`, `roughness`, `metallic`, and the file names
-  `base_color_map`, `emissive_map`, `normal_map`, without a folder.
-- `bones`: `name`, `parent` (an earlier bone, or -1); `rest`: 16 numbers per bone, row by row, bone to world, no scale.
-- `meshes`: `name`, `node` (the object), `positions`, `face_sizes` (left out: triangles), `corners`, `corner_normals` or
-  `vertex_normals`, `corner_tangents` (4 numbers), `uv` and `colors` (`name`, `values` per corner), `materials` (slots),
-  `face_materials`, `face_smooth`, `skin` (`offsets` per vertex and one more, `bones`, `weights`).
-- `clips`: `name`, `fps`, `frames`, and per key and bone, relative to the parent: `translation`, `rotation` (x, y, z, w), `scale`.
+- Read: every mesh in world space with its polygons, normals, tangents, UV and colour layers, material slots and the names of
+  their maps; one skeleton with its rest pose; weights; clips, sampled on every frame and starting at 0.
+- Any right-handed axes and any unit become metres, Z-up, front toward -Y. A left-handed file and a mirrored object are refused.
+- `not_read` in the report names what the file holds beyond that: blend shapes, a second set of weights,
+  vertex caches, cameras, lights, curves, meshes without polygons. Meshes under a group of levels of detail are read as meshes of their own; the grouping is not kept.
+- `file` in the report: who wrote it, version, frame rate, keys that lie between two frames (the document has only the
+  frames), and how far the rest pose lies from the pose in which the weights were bound. Past 0.01 mm or 0.01 degrees nothing is published.
+- Two slots with one material become one. A layer without a name is called `UVMap` or `Color`. The scale of a bone at rest is
+  dropped; `rest_scale` says how far it was from 1.
+- Every document is parsed again and compared with what was read before it is published.
 
-An unknown key, an index out of range or a value that is not finite is refused.
+Both work on the source document, `.uzsource`: [its page](source-document.md).
 
 ## Creature delivery (phase26 1.1-1.2, `uzasset/delivery.hpp`, `src/ops_delivery.cpp`)
 

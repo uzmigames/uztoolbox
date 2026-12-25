@@ -32,7 +32,7 @@ UzToolbox is a C++20 asset processor: UV, geometry, bake, hair, rig, export and 
 
 ## Key Features
 
-- **One registry** — 42 operations with one implementation each; the CLI, the jobs API and MCP call the same code with the same parameters
+- **One registry** — 43 operations with one implementation each; the CLI, the jobs API and MCP call the same code with the same parameters
 - **Headless** — no command opens a window except `workbench` and an interactive `preview`
 - **Measured results** — every operation writes a JSON report with what it measured; a failed check is a non-zero exit code, never a silent pass
 - **Safe with sources** — inputs are read-only and hashed; outputs are published in one step and never overwrite a file
@@ -67,7 +67,7 @@ UzToolbox is at version **0.1.0**, in development — see [`CHANGELOG.md`](CHANG
 | **References and assembly** | `references.readiness`, `assembly.measure`, `assembly.apply`, `assembly.evidence` | Rigid placement only ([details](docs/assembly.md)) |
 | **Hair** | `hair.atlas`, `hair.cards`, `hair.lod`, `hair.cards_glb`, `hair.cards_skinned_glb`, `hair.motion`, `hair.contracts` | Cards only; groom export is refused as not implemented ([details](docs/hair.md)) |
 | **Rig** | `rig.validate_skeleton`, `rig.weights`, `rig.weights_masked`, `rig.weights_transfer`, `rig.rom`, `rig.rom_evidence` | Linear blend skinning; no physics ([details](docs/rig.md)) |
-| **Export and delivery** | `export.skinned_glb`, `export.textured_glb`, `export.skinned_textured_glb`, `export.fbx`, `delivery.consolidate`, `delivery.cook_uzengine` | GLB, UzEngine files and FBX of meshes, skeletons and clips; no blend shapes ([details](docs/export-and-delivery.md)) |
+| **Export and delivery** | `export.skinned_glb`, `export.textured_glb`, `export.skinned_textured_glb`, `export.fbx`, `import.fbx`, `delivery.consolidate`, `delivery.cook_uzengine` | GLB, UzEngine files and FBX of meshes, skeletons and clips, written and read; no blend shapes ([details](docs/export-and-delivery.md), [source document](docs/source-document.md)) |
 | **Production log** | `production.inspect` | Read-only replay of an Assets3D log ([details](docs/production.md)) |
 
 An operation report is a measurement, not the approval of an asset.
