@@ -126,10 +126,11 @@ float3 hair_in_studio(Lit i, float3 n, float3 colour) {
     return keyIrradiance * keyShadow(i.shadow) * hair_lamp(normalize(i.tangent.xyz), n, viewDir, keyDir, colour, roughness, hair_own(i.uv)) + lerp(floorFill, sky, n.y * .5 + .5) * colour * hollow;
 }
 
+static bool cut_by_sample = false;   // PSCloth has done it already
 float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;
     if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
-    if (alphaCutoff > 0) clip(albedo.a - alphaCutoff);
+    if (alphaCutoff > 0 && !cut_by_sample) clip(albedo.a - alphaCutoff);
     float side = front ? 1 : -1;
     float3 geometric = normalize(i.normal) * side, n = geometric;
     [branch] if (maps & MAP_EYE) return float4(encode(eye_in_studio(i, geometric)), 1);
@@ -161,6 +162,22 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float3 glow = emissive;
     if (maps & MAP_EMISSIVE) glow *= emissiveMap.Sample(aniso, i.uv).rgb;
     return float4(encode(color + glow), 1);
+}
+
+// Cloth is lit like everything else, but torn at each of the four samples of a pixel by itself: its edge and its loose threads are as soft as the outline of the body, not a staircase of whole pixels.
+// The sheet is read for a quarter of the pixel; from far the edge is laid further out, as in leaf.hlsli, or thin threads would be lost in the mean.
+#pragma warning(disable : 4000)   // the compiler takes the early returns of PSLit for a way out without a colour
+struct Torn { float4 color : SV_Target; uint seen : SV_Coverage; };
+Torn PSCloth(Lit i, bool front : SV_IsFrontFace) {
+    Torn o;
+    const float2 across = ddx(i.uv) * .5, down = ddy(i.uv) * .5;
+    const float whole = baseColor.a * (1 + max(0, baseMap.CalculateLevelOfDetail(aniso, i.uv) - 1) * .22);
+    o.seen = 0;
+    [unroll] for (uint s = 0; s < 4; ++s) if (baseMap.SampleGrad(aniso, EvaluateAttributeAtSample(i.uv, s), across, down).a * whole > alphaCutoff) o.seen |= 1u << s;
+    if (!o.seen) discard;
+    cut_by_sample = true;
+    o.color = PSLit(i, front);
+    return o;
 }
 
 // ---- depth passes: the key's shadow map and the contact shadow (viewProj holds the pass's own projection)

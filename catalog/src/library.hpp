@@ -104,7 +104,7 @@ int current_step(const Listed& model);      // the first one that is not done, e
 bool being_painted(const Listed& model);    // its paint has begun and is not done, and there is a model to see it on
 struct Progress { int done = 0, total = 0; const Step* now = nullptr; };   // of every piece together; now: null when all is done
 Progress progress(const Entry& entry);
-bool finished(const Entry& entry);          // every step of every piece is done: it is delivered
+bool finished(const Entry& entry);          // every step of every piece is done: it is delivered. A cloth that is made beside a delivered model does not count against it
 const char* state_title(const std::string& state);
 std::string lasted(double seconds);         // 2 h 38 min
 

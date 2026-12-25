@@ -190,8 +190,12 @@ Progress progress(const Entry& entry) {
 }
 
 bool finished(const Entry& entry) {
-    const auto p = progress(entry);
-    return p.total > 0 && !p.now;
+    if (!progress(entry).total) return false;
+    for (const auto& m : entry.models) {
+        const bool delivered = std::any_of(m.steps.begin(), m.steps.end(), [](const Step& s) { return s.id == "final" && s.done(); });
+        if (m.variant.empty() && !std::all_of(m.steps.begin(), m.steps.end(), [&](const Step& s) { return s.done() || (delivered && s.id == "cloth"); })) return false;
+    }
+    return true;
 }
 
 const char* state_title(const std::string& state) {

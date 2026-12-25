@@ -263,6 +263,92 @@ void read_places(const cgltf_node& n, Model& model, Draw& draw) {
     }
 }
 
+// The cloth that a material tells of, for every draw that wears it.
+void read_sheets(const cgltf_data& data, Model& model) {
+    for (std::size_t at = 0; at < model.draws.size(); ++at) {
+        auto& d = model.draws[at];
+        if (d.material >= static_cast<int>(data.materials_count) || d.skin < 0) continue;
+        const auto extras = extras_of(data.materials[d.material].extras);
+        if (!extras.is_object() || !extras.contains("cloth") || !extras["cloth"].is_object()) continue;
+        const auto& j = extras["cloth"];
+        const auto broken = [&](const std::string& what) { fail("the cloth of the material " + model.materials[d.material].name + ": " + what); };
+        const auto part = [&](const char* name) { return j.contains(name) && j[name].is_object() ? j[name] : nlohmann::json::object(); };
+        const auto sim = part("sim"), bind = part("bind"), material = part("material"), solver = part("solver"), forces = part("forces");
+        const auto read = [&](const nlohmann::json& from, const char* name, std::size_t width, std::size_t count) {   // count 0: any
+            const auto number = told(from, name).value_or(-1);
+            if (number < 0 || number >= static_cast<float>(data.accessors_count)) broken(std::string(name) + " is missing");
+            const auto& a = data.accessors[static_cast<cgltf_size>(number)];
+            if (cgltf_num_components(a.type) != width || !a.count || (count && a.count != count)) broken(std::string(name) + " has another size");
+            auto out = floats(&a);
+            if (!std::all_of(out.begin(), out.end(), [](float v) { return std::isfinite(v); })) broken(std::string(name) + " holds what is not a number");
+            return out;
+        };
+        const auto row = [&](const nlohmann::json& from, const char* name, XMFLOAT3 otherwise) {
+            if (!from.contains(name)) return otherwise;
+            const auto& v = from[name];
+            if (!v.is_array() || v.size() != 3 || !std::all_of(v.begin(), v.end(), [](const auto& n) { return n.is_number(); })) broken(std::string(name) + " is not three numbers");
+            return XMFLOAT3{v[0].template get<float>(), v[1].template get<float>(), v[2].template get<float>()};
+        };
+        const auto index = [&](float v, std::size_t end, const char* what) {
+            if (v < 0 || v >= static_cast<float>(end)) broken(what);
+            return static_cast<std::uint32_t>(v);
+        };
+        Sheet s;
+        s.draw = static_cast<int>(at);
+        const auto co = read(sim, "co", 3, 0);
+        const std::size_t points = co.size() / 3, joints = model.skins[d.skin].joints.size();
+        for (std::size_t i = 0; i < points; ++i) s.points.push_back({co[i * 3], co[i * 3 + 1], co[i * 3 + 2]});
+        for (const float v : read(sim, "tri", 1, 0)) s.triangles.push_back(index(v, points, "a triangle outside the sheet"));
+        if (s.triangles.size() % 3) broken("it is not made of triangles");
+        const auto by = read(sim, "joints", 4, points), much = read(sim, "weights", 4, points);
+        for (std::size_t i = 0; i < points; ++i) {
+            const float *w = &much[i * 4], sum = w[0] + w[1] + w[2] + w[3];
+            if (sum <= 0) broken("a point that no bone moves");
+            auto& to = s.joints.emplace_back();
+            for (int k = 0; k < 4; ++k) to[k] = static_cast<std::uint16_t>(index(by[i * 4 + k], joints, "a point bound to a missing bone"));
+            s.weights.push_back({w[0] / sum, w[1] / sum, w[2] / sum, w[3] / sum});
+        }
+        s.max_distance = read(sim, "max_distance", 1, points);
+        s.backstop_distance = read(sim, "backstop_distance", 1, points);
+        s.backstop_radius = read(sim, "backstop_radius", 1, points);
+        const std::size_t corners = (at + 1 < model.draws.size() ? model.draws[at + 1].base_vertex : model.vertices.size()) - d.base_vertex;
+        const auto on = read(bind, "tri", 3, corners), share = read(bind, "w", 3, corners), off = read(bind, "off", 3, corners);
+        for (std::size_t i = 0; i < corners; ++i) {
+            auto& to = s.bind.emplace_back();
+            for (int k = 0; k < 3; ++k) to[k] = index(on[i * 3 + k], points, "it hangs on a missing point");
+            s.bind_weight.push_back({share[i * 3], share[i * 3 + 1], share[i * 3 + 2]});
+            s.bind_off.push_back({off[i * 3], off[i * 3 + 1], off[i * 3 + 2]});
+        }
+        for (const auto& c : j.contains("colliders") && j["colliders"].is_array() ? j["colliders"] : nlohmann::json::array()) {
+            Capsule out;
+            out.joint = static_cast<int>(index(told(c, "joint").value_or(-1), joints, "a capsule without its bone"));
+            out.radius = told(c, "radius").value_or(0);
+            if (out.radius <= 0) broken("a capsule without a radius");
+            out.from = row(c, "from", {});
+            out.to = row(c, "to", out.from);
+            s.capsules.push_back(out);
+        }
+        const auto number = [](const nlohmann::json& from, const char* name, float& to, float low, float high) { to = std::clamp(told(from, name).value_or(to), low, high); };
+        const auto whole = [](const nlohmann::json& from, const char* name, int& to, int low, int high) { to = std::clamp(static_cast<int>(told(from, name).value_or(static_cast<float>(to))), low, high); };
+        number(material, "mass", s.mass, .01f, 100);
+        number(material, "stretch", s.stretch, 0, 1);
+        number(material, "shear", s.shear, 0, 1);
+        number(material, "bend", s.bend, 0, 1);
+        number(material, "damping", s.damping, 0, 1);
+        number(material, "friction", s.friction, 0, 2);
+        number(material, "thickness", s.thickness, 0, .1f);
+        whole(solver, "rate", s.rate, 30, 240);
+        whole(solver, "substeps", s.substeps, 1, 32);
+        whole(solver, "iterations", s.iterations, 1, 32);
+        number(solver, "teleport", s.teleport, .01f, 1000);
+        number(forces, "drag", s.drag, 0, 10);
+        s.gravity = row(forces, "gravity", s.gravity);
+        s.wind = row(forces, "wind", s.wind);
+        d.sheet = static_cast<int>(model.sheets.size());
+        model.sheets.push_back(std::move(s));
+    }
+}
+
 void read_nodes(const cgltf_data& data, Model& model, std::vector<int>& place) {
     place.assign(data.nodes_count, -1);
     model.nodes.reserve(data.nodes_count);
@@ -685,6 +771,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     }
     if (model.draws.empty()) fail("no mesh in the file");
     mark_edges(model);
+    read_sheets(*data, model);
     if (stopped()) return {};
     read_clips(*data, place, model);
     model.box = pose_box(model, -1, 0);

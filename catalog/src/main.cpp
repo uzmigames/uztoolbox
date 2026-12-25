@@ -5,7 +5,7 @@
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv|render]
 //             [--light sun|evening|overcast] [--sun DEGREES round the model]    of the mode render
 //             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
-//             [--grid] [--backdrop] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
+//             [--grid] [--backdrop] [--cloth off] [--wind METRES A SECOND] [--film N [--every S]: N pictures of the clip side by side] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
 //             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots|render] [--step ID] [--object NAME [--look High|Low|Painted|Render]]
 //             [--shot NAME: the camera of a photograph; without --ui only its set, or its scene] [--edit PIECE: its controls, with that piece chosen]
 //             [--upscale off|quality|balanced|performance]    no window: one picture (the upscale: as it looks while it moves)
@@ -22,7 +22,9 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -46,7 +48,7 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set"},
+    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every"},
         plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -144,6 +146,11 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
     return 0;
 }
 
+void tell_cloth(const Renderer& r, const View& view) {
+    if (const auto* cloth = r.cloth(); cloth && view.cloth)
+        std::printf("cloth: %zu points, %zu vertices, %llu steps of %.3f ms, dressed in %.3f ms\n", cloth->points(), cloth->vertices(), static_cast<unsigned long long>(cloth->steps()), cloth->step_ms(), cloth->dress_ms());
+}
+
 int screenshot(App& app, const Arguments& a) {
     int width = 1200, height = 900;
     if (std::sscanf(a.get("size", "1200x900").c_str(), "%dx%d", &width, &height) != 2 || width < 16 || height < 16 || width > 8192 || height > 8192)
@@ -239,6 +246,8 @@ int screenshot(App& app, const Arguments& a) {
     view.skeleton = a.has("skeleton");
     view.grid = a.has("grid");
     view.backdrop = a.has("backdrop");
+    view.cloth = choose<bool>(a.get("cloth", "on"), {{"on", true}, {"off", false}});
+    view.wind = std::clamp(std::stof(a.get("wind", "0")), 0.f, 30.f);
     if (a.has("side")) app.show_side(choose<Side>(a.get("side"), {{"front", Side::Front}, {"quarter", Side::Quarter}, {"side", Side::Profile}, {"back", Side::Back}}));
     if (model && a.has("clip")) {
         const auto at = std::find_if(model->clips.begin(), model->clips.end(), [&](const Clip& c) { return c.name == a.get("clip"); });
@@ -247,6 +256,7 @@ int screenshot(App& app, const Arguments& a) {
     }
     view.time = std::stof(a.get("time", "0"));
     from_where();
+    app.renderer().settle_cloth(view);   // as the clip has it at that time
     if (model && view.backdrop) view.camera.fit(*model, view.clip, view.time, view.only);   // a picture for the list
     std::string off = a.get("off");
     for (std::size_t at; !off.empty(); off.erase(0, at == std::string::npos ? at : at + 1)) {
@@ -259,10 +269,29 @@ int screenshot(App& app, const Arguments& a) {
         View shot = app.in_render() ? app.scene_view(static_cast<float>(width) / height) : view;
         shot.maps = MapAll & ~app.maps_off();
         const float scale = choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}});
+        if (a.has("film")) {   // played on from that time, as the window does it
+            const int count = std::clamp(std::stoi(a.get("film")), 1, 64);
+            const float every = std::clamp(std::stof(a.get("every", ".0333")), .001f, 10.f), length = model && shot.clip >= 0 ? model->clips[shot.clip].duration : 0;
+            Picture film{width * count, height, std::vector<std::uint8_t>(std::size_t{4} * width * count * height)};
+            for (int i = 0; i < count; ++i) {
+                for (float left = i ? every : 0; left > 0 && length > 0; left -= 1 / 60.f) {
+                    const float passes = std::min(left, 1 / 60.f);
+                    shot.time = std::fmod(shot.time + passes, length);
+                    r.move_cloth(shot, passes, 1);
+                }
+                do r.draw(shot, width, height, scale); while (r.unfinished());
+                const auto one = r.read_back(r.drawn());
+                for (int y = 0; y < height; ++y) std::memcpy(&film.rgba[(std::size_t(y) * film.width + std::size_t(i) * width) * 4], &one.rgba[std::size_t(y) * width * 4], std::size_t(width) * 4);
+            }
+            tell_cloth(r, view);
+            write_png(file, film);
+            return 0;
+        }
         const auto start = ticks();
         int pictures = 0;
         do { r.draw(shot, width, height, scale); ++pictures; } while (r.unfinished());   // out of doors it takes some to be done
         const auto done = r.read_back(r.drawn());
+        tell_cloth(r, view);
         if (shot.mode == Mode::Render) std::printf("%d pictures in %.1f ms\n", pictures, milliseconds(start));
         write_png(file, done);
         return 0;

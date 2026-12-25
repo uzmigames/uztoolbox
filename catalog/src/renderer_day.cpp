@@ -41,6 +41,7 @@ constexpr Air kAir[] = {
 };
 constexpr XMFLOAT3 kEarth{.150f, .122f, .096f}, kMeadow{.105f, .115f, .058f}, kTrodden{.098f, .074f, .054f};   // bare; with our photographs: with grass and without
 constexpr float kGlow = 4;                     // what shines by itself, against a white in the studio
+constexpr float kSwing = .25f;                 // metres that cloth may swing out of the clip: the maps of the shadows leave room for it
 
 struct DayData {   // as cbuffer Day
     XMFLOAT3 eye; float sun_width;
@@ -257,6 +258,7 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     if (view.clip != day.box_clip || view.only != day.box_only || looks != day.box_maps) {
         day.box = shown_box(view);
         for (int i = 0; view.clip >= 0 && i < 8; ++i) day.box = together(day.box, pose_box(model_, view.clip, model_.clips[view.clip].duration * i / 8, XMMatrixIdentity(), view.only));
+        if (wardrobe_) day.box = {{day.box.lo.x - kSwing, day.box.lo.y, day.box.lo.z - kSwing}, {day.box.hi.x + kSwing, day.box.hi.y + kSwing, day.box.hi.z + kSwing}};
         day.box_clip = view.clip;
         day.box_only = view.only;
         day.box_maps = looks;

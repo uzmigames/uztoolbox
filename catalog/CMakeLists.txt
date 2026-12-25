@@ -20,7 +20,7 @@ set(SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 file(MAKE_DIRECTORY "${SHADER_DIR}")
 set(SHADER_HEADERS)
 foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
-        PSLit PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth)
+        PSLit PSCloth PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth)
     string(SUBSTRING ${entry} 0 1 stage)
     string(TOLOWER ${stage} stage)
     add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
@@ -86,7 +86,7 @@ target_include_directories(catalog_lua SYSTEM PUBLIC third_party/lua)
 target_compile_options(catalog_lua PRIVATE /W0 /TP)
 
 set(MESHOPT ../third_party/meshoptimizer)
-add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
     src/arena.cpp src/blockout.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

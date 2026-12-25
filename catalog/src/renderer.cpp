@@ -2,6 +2,7 @@
 
 #include "shaders/PSBlur.h"
 #include "shaders/PSContact.h"
+#include "shaders/PSCloth.h"
 #include "shaders/PSCutout.h"
 #include "shaders/PSEasu.h"
 #include "shaders/PSFloor.h"
@@ -105,7 +106,7 @@ Renderer::Renderer() {
 #define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &member), "shader " #name)
     SHADER(Vertex, vs_lit_, VSLit); SHADER(Vertex, vs_depth_, VSDepth); SHADER(Vertex, vs_screen_, VSScreen);
     SHADER(Vertex, vs_floor_, VSFloor); SHADER(Vertex, vs_line_, VSLine); SHADER(Vertex, vs_uv_, VSUv); SHADER(Vertex, vs_picture_, VSPicture);
-    SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
+    SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cloth_, PSCloth); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
     SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
     SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi); SHADER(Pixel, ps_depth_, PSDepth);
     SHADER(Pixel, ps_easu_, PSEasu); SHADER(Pixel, ps_rcas_, PSRcas);
@@ -235,6 +236,8 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
 void Renderer::close() {
     loaded_ = timing_ = false;
     frame_ms_ = 0;
+    wardrobe_.reset();
+    dressed_.Reset();
     model_ = {};
     whole_mesh_.reset();
     maps_.clear();
@@ -252,7 +255,9 @@ void Renderer::close() {
 void Renderer::upload_mesh() {
     vertices_ = buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
     indices_ = buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
-    bones_ = buffer(device_.Get(), model_.palette_size * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
+    wardrobe_ = model_.sheets.empty() ? nullptr : std::make_unique<Wardrobe>(model_);
+    dressed_ = wardrobe_ ? buffer(device_.Get(), wardrobe_->vertices() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, nullptr) : nullptr;
+    bones_ = buffer(device_.Get(), (model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
     check(device_->CreateShaderResourceView(bones_.Get(), nullptr, &bones_view_), "bones");
     uv_edges_.Reset();
     uv_edge_count_ = 0;
@@ -320,6 +325,21 @@ const Texture* Renderer::map_picture(const std::string& kind, const std::string&
     return at >= 0 && maps_[at].texture ? &maps_[at] : nullptr;
 }
 
+bool Renderer::move_cloth(View& view, float seconds, float rate) {
+    view.cloth_state = 0;
+    if (!wardrobe_ || !view.cloth || view.mode == Mode::Uv || like_a_photograph(view)) return false;
+    const bool moves = wardrobe_->follow(view.clip, view.time, seconds, rate, view.wind);
+    view.cloth_state = wardrobe_->state();
+    return moves;
+}
+
+void Renderer::settle_cloth(View& view) {
+    view.cloth_state = 0;
+    if (!wardrobe_ || !view.cloth) return;
+    wardrobe_->begin(view.clip, view.time, view.wind);
+    view.cloth_state = wardrobe_->state();
+}
+
 void Renderer::draw_model(unsigned pass, const View& view) {
     const UINT stride = sizeof(Vertex), offset = 0;
     context_->IASetInputLayout(mesh_layout_.Get());
@@ -333,7 +353,8 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         if (view.only >= 0 && d.object != view.only) continue;
         const auto& m = model_.materials[d.material];
         ObjectData o;
-        o.bone_base = d.bone_base;
+        const bool moves = posed_cloth_ && d.sheet >= 0;   // cloth: its vertices are where they belong already
+        o.bone_base = moves ? model_.palette_size : d.bone_base;
         ID3D11ShaderResourceView* maps[5] = {};
         if (pass == PassBehindWire) {
             o.line = XMFLOAT4(kBackground);
@@ -387,7 +408,12 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             context_->RSSetState(cutout ? cull_none_.Get() : cull_front_.Get());
             context_->PSSetShader(cutout ? ps_cutout_.Get() : nullptr, nullptr, 0);
         }
-        context_->DrawIndexedInstanced(d.index_count, d.instances, d.first_index, static_cast<INT>(d.base_vertex), 0);
+        const bool torn = pass == PassLit && d.sheet >= 0 && cutout && o.maps & MapColor;
+        if (torn) context_->PSSetShader(ps_cloth_.Get(), nullptr, 0);
+        if (moves) context_->IASetVertexBuffers(0, 1, dressed_.GetAddressOf(), &stride, &offset);
+        context_->DrawIndexedInstanced(d.index_count, d.instances, d.first_index, static_cast<INT>(moves ? wardrobe_->first(d.sheet) : d.base_vertex), 0);
+        if (moves) context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
+        if (torn) context_->PSSetShader(ps_lit_.Get(), nullptr, 0);
     }
 }
 
@@ -573,9 +599,18 @@ void Renderer::end_clock() {
 }
 
 void Renderer::pose(const View& view) {
-    if (view.clip == posed_clip_ && view.time == posed_time_) return;
+    const unsigned cloth = view.cloth && wardrobe_ && wardrobe_->at(view.clip, view.time) ? wardrobe_->state() : 0;
+    if (view.clip == posed_clip_ && view.time == posed_time_ && cloth == posed_cloth_) return;
     pose_nodes(model_, view.clip, view.time, world_);
     palette(model_, world_, palette_);
+    if (wardrobe_) palette_.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0});   // the bone of what is in its place already
+    if (cloth) {
+        D3D11_MAPPED_SUBRESOURCE at{};
+        check(context_->Map(dressed_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &at), "cloth");
+        wardrobe_->dress(static_cast<Vertex*>(at.pData));
+        context_->Unmap(dressed_.Get(), 0);
+    }
+    posed_cloth_ = cloth;
     put(context_.Get(), bones_.Get(), palette_.data(), palette_.size());
     posed_clip_ = view.clip;
     posed_time_ = view.time;

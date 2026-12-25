@@ -280,6 +280,7 @@ private:
     int warm_ = 0;                               // pictures still to draw before the time of one is worth reading
     unsigned maps_off_ = 0;                      // kept while the owner moves between models
     int frames_ = 3;
+    float passed_ = 0;                           // seconds from the last frame to this one
     std::chrono::steady_clock::time_point frame_at_{}, pace_from_{};
     int pace_frames_ = 0;
     float pace_ = 0;                             // pictures a second in the last half second; 0: not known yet

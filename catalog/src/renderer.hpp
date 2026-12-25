@@ -1,6 +1,6 @@
 // The studio of the catalogue on Direct3D 11: one model on the card, drawn on request into a picture the window shows.
 #pragma once
-#include "model.hpp"
+#include "cloth.hpp"
 
 #include <d3d11_1.h>
 #include <dxgi1_4.h>
@@ -50,9 +50,13 @@ struct View {
     Weather weather = Weather::Sun;             // of Mode::Render
     float sun = -70, sun_from = 0;              // degrees to the side of the yaw the model is opened with: it never stands behind the viewer by chance
     std::optional<Photo> photo;                 // of a scene that is lit like a photograph: the light of this view, in place of the scene's own
+    bool cloth = true;                          // what the model wears of cloth moves; else it hangs on the bones of the clip
+    float wind = 0;                             // metres a second, on that cloth
+    unsigned cloth_state = 0;                   // set by move_cloth() and settle_cloth(): another number, another picture
     bool operator==(const View& o) const {
         return camera == o.camera && mode == o.mode && maps == o.maps && skeleton == o.skeleton && grid == o.grid && backdrop == o.backdrop && clip == o.clip && time == o.time && only == o.only &&
-               uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y && weather == o.weather && sun == o.sun && sun_from == o.sun_from && photo == o.photo;
+               uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y && weather == o.weather && sun == o.sun && sun_from == o.sun_from && photo == o.photo &&
+               cloth == o.cloth && cloth_state == o.cloth_state;
     }
 };
 
@@ -74,6 +78,10 @@ public:
     const Model* model() const { return loaded_ ? &model_ : nullptr; }
     void show_level(Model&& level);   // a level of detail in place of the open model's mesh: its bones, clips, maps and framing stay
     void show_whole();                // the model's own mesh again
+    // The cloth of the model (cloth.hpp), before draw(): on to the clip and the time of the view. seconds since the last picture; rate: how fast the clip plays, 0 when it stands. True: it still moves.
+    bool move_cloth(View& view, float seconds, float rate);
+    void settle_cloth(View& view);    // as it is there when the clip was played up to that time: always the same picture
+    const Wardrobe* cloth() const { return wardrobe_.get(); }   // none: the model has no cloth
     double frame_ms();                // what the card needed for the last measured picture; 0: not known yet
     unsigned maps() const { return available_; }        // which maps the model has
     const Texture* map_picture(const std::string& kind, const std::string& set, DirectX::XMFLOAT4& mask) const;
@@ -171,7 +179,7 @@ private:
     Com<ID3D11DeviceContext> context_;
     Com<IDXGIAdapter3> adapter_;
     Com<ID3D11VertexShader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_;
-    Com<ID3D11PixelShader> ps_lit_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_depth_, ps_easu_, ps_rcas_;
+    Com<ID3D11PixelShader> ps_lit_, ps_cloth_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_depth_, ps_easu_, ps_rcas_;
     Com<ID3D11InputLayout> mesh_layout_, line_layout_;
     Com<ID3D11Buffer> frame_, object_, vertices_, indices_, bones_, lines_, uv_edges_;
     Com<ID3D11ShaderResourceView> bones_view_;
@@ -201,6 +209,9 @@ private:
     std::vector<DirectX::XMFLOAT3X4> palette_;
     int posed_clip_ = -2;   // what the bone buffer and the shadow maps hold
     float posed_time_ = 0;
+    unsigned posed_cloth_ = 0;     // 0: on the bones
+    std::unique_ptr<Wardrobe> wardrobe_;   // only for a model with cloth
+    Com<ID3D11Buffer> dressed_;    // its vertices, where they are now
     DirectX::XMFLOAT4 shadow_key_{0, 0, 0, 0};
     DirectX::XMFLOAT4X4 light_{};
     DirectX::XMFLOAT4 floor_{0, 0, 0, 0};

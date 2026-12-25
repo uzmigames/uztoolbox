@@ -84,6 +84,25 @@ struct Draw {
     std::uint32_t instances = 1, first_place = 0;   // the same mesh in many places of its node: one bone each, from Mesh::places
     bool placed = false;                     // its places are in Mesh::places
     int object = 0;                          // into Mesh::objects
+    int sheet = -1;                          // into Mesh::sheets: cloth that moves
+};
+
+struct Capsule { int joint = 0; DirectX::XMFLOAT3 from{0, 0, 0}, to{0, 0, 0}; float radius = 0; };   // joint: into the skin of the draw; from, to: at rest, where the points are
+
+struct Sheet {   // extras.cloth of a material (Pipeline/cloth/FORMAT.md): a coarse sheet that is simulated (cloth.hpp) and carries what is drawn. Metres, Y up
+    int draw = -1;                           // into Mesh::draws
+    std::vector<DirectX::XMFLOAT3> points;   // at rest
+    std::vector<std::uint32_t> triangles;
+    std::vector<std::array<std::uint16_t, 4>> joints;   // the pose of the clip, which the limits are counted from
+    std::vector<DirectX::XMFLOAT4> weights;
+    std::vector<float> max_distance, backstop_distance, backstop_radius;
+    std::vector<std::array<std::uint32_t, 3>> bind;     // of each vertex of the draw: the points that carry it
+    std::vector<DirectX::XMFLOAT3> bind_weight, bind_off;
+    std::vector<Capsule> capsules;
+    float mass = .45f, stretch = 1, shear = .6f, bend = .08f, damping = .02f, friction = .4f, thickness = .006f;
+    int rate = 60, substeps = 4, iterations = 4;
+    float teleport = 1.5f, drag = .5f;
+    DirectX::XMFLOAT3 gravity{0, -9.81f, 0}, wind{0, 0, 0};
 };
 
 struct Object {   // what is chosen in a scene: a node with a mesh, or the node above meshes that stand in many places (a room and its stones)
@@ -113,6 +132,7 @@ struct Mesh {   // what differs between the levels of detail of one model
     std::vector<Skin> skins;
     std::vector<Object> objects;
     std::vector<DirectX::XMFLOAT4X4> places;
+    std::vector<Sheet> sheets;
     std::uint32_t palette_size = 0;
     std::size_t triangles() const;   // as drawn: a mesh in ten places counts ten times
     std::size_t points() const;   // vertices as the artist counts them: the card needs more, split at seams and hard edges

@@ -732,9 +732,16 @@ void App::poll() {
     run_helpers();
 }
 
+// Of the previews, whose names are those of their contents; else the model is a file of somebody's folder that may change.
+static bool made_here(const Listed& model) { return model.glb.starts_with("Pipeline/panel/cache/"); }
+
 std::filesystem::path App::tile_file(const Listed& model) const {
     if (!model.picture.empty()) return root_ / wide(model.picture);
-    return model.glb.empty() ? std::filesystem::path() : cache_ / "tiles" / wide(model.glb).stem().concat(".png");
+    if (model.glb.empty()) return {};
+    if (made_here(model)) return cache_ / "tiles" / wide(model.glb).stem().concat(".png");
+    std::string name = model.glb.substr(0, model.glb.rfind('.'));   // every creature may have a sketch.glb: such a file is told from the others by its folders
+    std::replace(name.begin(), name.end(), '/', '-');
+    return cache_ / "tiles" / wide(name + ".png");
 }
 
 void App::run_helpers() {
@@ -785,7 +792,7 @@ void App::run_helpers() {
                     if (lister_.running() || m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
                     std::error_code none;
                     const auto file = tile_file(m);
-                    if (std::filesystem::exists(file, none)) continue;
+                    if (std::filesystem::exists(file, none) && (made_here(m) || stamp(file) >= stamp(root_ / wide(m.glb)))) continue;
                     std::filesystem::create_directories(file.parent_path(), none);
                     tile_glb_ = m.glb;
                     tile_path_ = file.string();
@@ -871,6 +878,7 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
         pace_frames_ = 0;
     }
     frame_at_ = now;
+    passed_ = seconds;
     if (in_moves()) {
         sounds_.hush();
         moves().advance(seconds);
@@ -1128,7 +1136,8 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             if (now >= hidden_seconds / 3 * (phase + 1)) {
                 static const char* names[] = {"playing", "idle", "minimised"};
                 phases.push_back({{"phase", names[phase]}, {"seconds", now - phase_start}, {"frames", shell.frames - phase_frames},
-                                  {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}, {"card_ms_per_picture", app.renderer().frame_ms()}});
+                                  {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}, {"card_ms_per_picture", app.renderer().frame_ms()},
+                                  {"cloth_step_ms", app.renderer().cloth() ? app.renderer().cloth()->step_ms() : 0}, {"cloth_dress_ms", app.renderer().cloth() ? app.renderer().cloth()->dress_ms() : 0}});
                 if (++phase == 1) app.playing = false;
                 if (phase == 2) { app.playing = true; unseen = true; }
                 if (phase == 3) break;

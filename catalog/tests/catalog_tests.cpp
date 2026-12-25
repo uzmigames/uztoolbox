@@ -288,6 +288,17 @@ void test_steps(const fs::path& work) {
     CHECK(current_step(made.models[0]) == 2 && !finished(made));   // its sword is not
     for (auto& s : made.models[2].steps) s.state = "done";
     CHECK(finished(made));
+    auto extra = made.models[0].steps[2];
+    extra.id = "cloth";
+    extra.state = "working";
+    made.models[0].steps.push_back(extra);
+    CHECK(!finished(made));
+    extra.id = "final";
+    extra.state = "done";
+    made.models[0].steps.push_back(extra);
+    CHECK(finished(made) && progress(made).now && progress(made).now->id == "cloth");   // it is delivered, and a new cloth for it is at work
+    made.models[0].steps[1].state = "redo";
+    CHECK(!finished(made));
     CHECK(std::string(state_title("redo")) == "being redone" && lasted(20) == "under 1 min" && lasted(9000) == "2 h 30 min" && lasted(7200) == "2 h" && lasted(300) == "5 min");
 }
 
@@ -1505,6 +1516,14 @@ void test_map(const fs::path& work) {
     flat(cache / "tiles/newer.png", new_face);
     app.read_index();
     CHECK(count(old_face, 0, 298) == 0 && count(new_face, 0, 298) > 300);
+
+    const Pixel own_face{40, 90, 200};
+    flat(cache / "tiles/sketch.png", old_face);   // what the sketch of another one has left there: they all have that name
+    flat(cache / "tiles/Environments-The Cave-Docs-sketch-sketch.png", own_face);
+    pieces["glb"] = "Environments/The Cave/Docs/sketch/sketch.glb";
+    list();
+    app.read_index();
+    CHECK(count(old_face, 0, 298) == 0 && count(own_face, 0, 298) > 300);
 }
 
 // A piece of a map that is looked at alone: a file of its own takes the place of its copy in the scene, once it is made, and the scene comes back when the piece is left.
@@ -2494,11 +2513,269 @@ end)";
     CHECK(Game(s, m, work / "no such folder", play / "none.json").error().find("cannot be read") != std::string::npos);
 }
 
+// ---- cloth
+
+// A sheet of 5 x 9 points, 10 cm apart, that hangs in front of the block (z = .56) from 1.8 m down to 1 m on the bone "tip"; its first row is sewn on.
+Sheet hanging() {
+    Sheet s;
+    s.draw = 0;
+    for (int y = 0; y < 9; ++y) for (int x = 0; x < 5; ++x) {
+        s.points.push_back({x * .1f - .2f, 1.8f - y * .1f, .56f});
+        s.joints.push_back({1, 0, 0, 0});
+        s.weights.push_back({1, 0, 0, 0});
+        s.max_distance.push_back(y ? 5.f : 0.f);
+        s.backstop_distance.push_back(0);
+        s.backstop_radius.push_back(0);
+        if (const auto i = static_cast<std::uint32_t>(y * 5 + x); y < 8 && x < 4) for (const auto k : {i, i + 5, i + 6, i, i + 6, i + 1}) s.triangles.push_back(k);
+    }
+    return s;
+}
+// The pose of a sheet that nothing moves, with the sheet laid flat towards the front if it is asked for.
+Cloth::Pose standing(const Cloth& c, const Sheet& s, bool flat = false) {
+    Cloth::Pose p;
+    for (const auto& q : s.points) p.at.push_back(flat ? Mass{q.x, 1.8f, .56f + (1.8f - q.y), 0} : Mass{q.x, q.y, q.z, 0});
+    for (const auto& k : s.capsules) { p.from.push_back(k.from); p.to.push_back(k.to); }
+    c.posed(p);
+    return p;
+}
+float between(const Mass& a, const Mass& b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); }
+bool sound(Cloth& c) { return std::all_of(c.points().begin(), c.points().begin() + c.count(), [](const Mass& p) { return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z); }); }
+
+// The block with that sheet in the extras of its material: its corners hang on the first and on the last triangle of the sheet.
+void write_cloth(const fs::path& from, const fs::path& to, const Sheet& s, const std::function<void(json&)>& change = [](json&) {}) {
+    std::string block;
+    json accessors = json::array();
+    const auto add = [&](const auto& data, int component, const char* type, std::size_t count) {
+        accessors.push_back({{"byteOffset", block.size()}, {"componentType", component}, {"type", type}, {"count", count}});
+        block.append(reinterpret_cast<const char*>(data.data()), data.size() * sizeof(data[0]));
+        while (block.size() % 4) block += '\0';
+        return accessors.size() - 1;
+    };
+    const auto block_mesh = load_glb(from);
+    std::vector<std::uint32_t> on;
+    std::vector<float> share, off;
+    for (const auto& v : block_mesh.vertices) {   // the edges of these triangles go down and to the side: along -Y, across +X, normal +Z
+        const std::size_t t = v.position.y > 1 ? 0 : s.triangles.size() - 6;
+        const auto& p = s.points[s.triangles[t]];
+        for (int k = 0; k < 3; ++k) { on.push_back(s.triangles[t + k]); share.push_back(k == 0); }
+        off.insert(off.end(), {p.y - v.position.y, v.position.x - p.x, v.position.z - p.z});
+    }
+    const std::size_t n = s.points.size(), corners = block_mesh.vertices.size();
+    json sim{{"co", add(s.points, 5126, "VEC3", n)}, {"tri", add(s.triangles, 5125, "SCALAR", s.triangles.size())}, {"joints", add(s.joints, 5123, "VEC4", n)}, {"weights", add(s.weights, 5126, "VEC4", n)},
+             {"max_distance", add(s.max_distance, 5126, "SCALAR", n)}, {"backstop_distance", add(s.backstop_distance, 5126, "SCALAR", n)}, {"backstop_radius", add(s.backstop_radius, 5126, "SCALAR", n)}};
+    json bind{{"tri", add(on, 5125, "VEC3", corners)}, {"w", add(share, 5126, "VEC3", corners)}, {"off", add(off, 5126, "VEC3", corners)}};
+    json capsules = json::array();
+    for (const auto& c : s.capsules) capsules.push_back({{"joint", c.joint}, {"from", {c.from.x, c.from.y, c.from.z}}, {"to", {c.to.x, c.to.y, c.to.z}}, {"radius", c.radius}});
+    write_changed(from, to, [&](json& doc) {
+        const auto first = doc["accessors"].size(), view = doc["bufferViews"].size() - 1;
+        for (auto* part : {&sim, &bind}) for (auto& at : *part) at = at.get<std::size_t>() + first;
+        for (auto& a : accessors) { a["bufferView"] = view; doc["accessors"].push_back(a); }
+        json cloth{{"version", 1}, {"sim", sim}, {"bind", bind}, {"material", {{"stretch", s.stretch}, {"friction", s.friction}}}, {"solver", {{"rate", s.rate}}}, {"forces", {{"drag", s.drag}, {"gravity", {0, -9.81, 0}}}}, {"colliders", capsules}};
+        change(cloth);
+        doc["materials"][0]["extras"]["cloth"] = cloth;
+    }, block);
+}
+
+void test_cloth(const fs::path& work) {
+    constexpr float step = 1 / 60.f;
+    const DirectX::XMFLOAT3 calm{0, 0, 0};
+    {   // laid flat it falls, swings and hangs straight down, as long as it is
+        const auto s = hanging();
+        Cloth c(s);
+        const auto pose = standing(c, s, true);
+        c.reset(pose);
+        CHECK(c.count() == 45 && c.speed() == 0);
+        float longest = 0;
+        for (int i = 0; i < 1200; ++i) {
+            c.step(pose, pose, calm, 0, i * step, i > 600 ? .1f : 0);
+            for (int k = 0; k < 5; ++k) longest = std::max(longest, between(c.points()[40 + k], c.points()[k]));
+        }
+        CHECK(sound(c) && c.speed() < .05f && longest < .82f);
+        for (int k = 0; k < 5; ++k) CHECK(about(c.points()[40 + k].y, 1, .02f) && about(c.points()[40 + k].z, .56f, .03f) && about(c.points()[k].y, 1.8f, 1e-5f));
+        for (int i = 0; i < 240; ++i) c.step(pose, pose, {0, 0, 8}, 0, i * step, .02f);   // a wind from behind lifts it to the front
+        CHECK(sound(c) && c.points()[42].z > .7f);
+    }
+    {   // no further from the clip than it may, and never into the ball behind it
+        auto s = hanging();
+        for (std::size_t i = 5; i < s.points.size(); ++i) { s.max_distance[i] = .1f; s.backstop_radius[i] = .4f; s.backstop_distance[i] = .02f; }
+        Cloth c(s);
+        const auto pose = standing(c, s);
+        c.reset(pose);
+        float widest = 0, deep = 0;
+        for (int i = 0; i < 300; ++i) {
+            c.step(pose, pose, {3, 0, i < 150 ? 30.f : -30.f}, .8f, i * step, 0);
+            for (std::size_t k = 5; k < 45; ++k) {
+                widest = std::max(widest, between(c.points()[k], pose.at[k]));
+                deep = std::max(deep, .4f - between(c.points()[k], {pose.at[k].x, pose.at[k].y, pose.at[k].z - .42f, 0}));
+            }
+        }
+        CHECK(widest < .1001f && widest > .05f && deep < 1e-4f);
+        CHECK(c.points()[42].z < .56f && c.points()[42].z > .5f);
+    }
+    {   // a leg that swings through it takes it along
+        auto s = hanging();
+        s.capsules.push_back({0, {-.5f, 1.2f, .3f}, {.5f, 1.2f, .3f}, .1f});
+        Cloth c(s);
+        auto from = standing(c, s);
+        c.reset(from);
+        float deep = 0, front = 0;
+        for (int i = 0; i < 240; ++i) {
+            auto to = from;
+            const float z = .56f - .26f * std::cos(i * step * 2 * DirectX::XM_PI);   // from .3 to .82 and back, once a second
+            to.from[0].z = to.to[0].z = z;
+            c.step(from, to, calm, 0, i * step, 0);
+            for (std::size_t k = 5; k < 45; ++k) deep = std::max(deep, .1f + s.thickness - std::hypot(c.points()[k].y - 1.2f, c.points()[k].z - z));
+            front = std::max(front, c.points()[32].z);
+            from = to;
+        }
+        CHECK(sound(c) && deep < .004f && front > .85f);
+    }
+    {   // a floor, and points that have failed
+        auto s = hanging();
+        Cloth c(s);
+        c.floor = 1.3f;
+        const auto pose = standing(c, s, true);
+        c.reset(pose);
+        for (int i = 0; i < 300; ++i) {
+            if (i == 100) { c.points()[20].x = std::nanf(""); c.points()[31].y = INFINITY; c.points()[44] = {1e30f, 0, 0, c.points()[44].w}; }
+            c.step(pose, pose, calm, 0, i * step, 0);
+            CHECK(sound(c));
+        }
+        CHECK(std::all_of(c.points().begin(), c.points().begin() + 45, [](const Mass& p) { return p.y > 1.2999f && p.y < 1.81f && std::abs(p.z) < 2; }));
+    }
+
+    // out of a file, with the clips
+    auto s = hanging();
+    s.rate = 90;
+    s.drag = .9f;
+    s.capsules.push_back({1, {-.3f, 1.2f, .3f}, {.3f, 1.2f, .3f}, .15f});
+    const auto file = work / "worn.glb";
+    write_cloth(work / "red.glb", file, s);
+    const auto m = load_glb(file);
+    CHECK(load_glb(work / "red.glb").sheets.empty() && m.sheets.size() == 1 && m.draws[0].sheet == 0);
+    if (m.sheets.empty()) return;
+    const auto& read = m.sheets[0];
+    CHECK(read.points.size() == 45 && read.triangles == s.triangles && read.max_distance == s.max_distance && read.rate == 90 && about(read.drag, .9f) && read.capsules.size() == 1 && about(read.capsules[0].radius, .15f) && read.bind.size() == m.vertices.size());
+    for (const auto& change : std::vector<std::function<void(json&)>>{[](json& c) { c["sim"].erase("co"); }, [](json& c) { c["sim"]["max_distance"] = c["sim"]["tri"]; }, [](json& c) { c["bind"]["tri"] = 0; }, [](json& c) { c["sim"]["weights"] = 99999; },
+                                                                     [](json& c) { c["colliders"][0]["joint"] = 2; }, [](json& c) { c["colliders"][0]["radius"] = 0; }, [](json& c) { c["forces"]["gravity"] = {0, 1}; }}) {
+        write_cloth(work / "red.glb", work / "torn-cloth.glb", s, change);
+        CHECK(throws([&] { load_glb(work / "torn-cloth.glb"); }));
+    }
+    Wardrobe w(m);
+    const auto clip = [&](const char* name) { return static_cast<int>(std::find_if(m.clips.begin(), m.clips.end(), [&](const Clip& c) { return c.name == name; }) - m.clips.begin()); };
+    const auto dressed = [&] { std::vector<Vertex> v(w.vertices()); w.dress(v.data()); return v; };
+    const auto farthest = [&](const std::vector<Vertex>& v, const std::vector<Vertex>& other) {
+        float widest = 0;
+        for (std::size_t i = 0; i < v.size(); ++i) widest = std::max(widest, std::hypot(v[i].position.x - other[i].position.x, v[i].position.y - other[i].position.y, v[i].position.z - other[i].position.z));
+        return widest;   // NaN fails every comparison below
+    };
+    CHECK(w.points() == 45 && w.vertices() == m.vertices.size() && !w.at(-1, 0));
+    w.begin(-1, 0, 0);
+    CHECK(w.at(-1, 0) && farthest(dressed(), m.vertices) < .02f);   // at rest it hangs as it was made
+    for (const auto& v : dressed()) CHECK(about(std::hypot(v.normal.x, v.normal.y, v.normal.z), 1) && about(std::hypot(v.tangent.x, v.tangent.y, v.tangent.z), 1) && v.weights[0] == 65535 && v.joints[0] == 0);
+    w.begin(clip("Attack"), 1.3f, 0);
+    const auto once = dressed();
+    w.follow(clip("idle"), .4f, .02f, 1, 5);
+    w.begin(clip("Attack"), 1.3f, 0);
+    CHECK(std::memcmp(once.data(), dressed().data(), once.size() * sizeof(Vertex)) == 0);   // always the same
+    float time = 1.3f;
+    std::vector<Vertex> before = once;
+    float jump = 0;
+    for (int i = 0; i < 30; ++i) {   // played on, picture by picture: no jump between two of them
+        time += .02f;
+        CHECK(w.follow(clip("Attack"), time, .02f, 1, 0));
+        const auto now = dressed();
+        jump = std::max(jump, farthest(now, before));
+        before = now;
+    }
+    CHECK(jump < .15f && jump > 1e-4f);
+    CHECK(w.follow(clip("Attack"), 0, .02f, 1, 0) && farthest(dressed(), m.vertices) < .05f);   // it starts again, another clip comes, somebody pulls the slider: from the pose
+    CHECK(w.follow(clip("idle"), 0, .02f, 1, 0));
+    for (time = 0; time < .9f; time += step) w.follow(clip("idle"), time, step, 1, 0);
+    int pictures = 0;
+    while (w.follow(clip("idle"), .9f, step, 0, 0) && pictures < 2000) ++pictures;
+    CHECK(w.at(clip("idle"), .9f) && pictures > 20 && pictures < 600);   // the clip stops: it swings out and comes to rest
+    const auto steps = w.steps();
+    CHECK(!w.follow(clip("idle"), .9f, step, 0, 0) && w.steps() == steps);
+    CHECK(w.follow(clip("idle"), .9f, step, 0, 6) && w.steps() > steps);   // until a wind comes up
+    for (int i = 0; i < 700; ++i) w.follow(clip("idle"), .9f, step, 0, 6);
+    CHECK(w.follow(clip("idle"), .9f, step, 0, 6) && w.steps() > steps + 900);
+
+    // on the card
+    Renderer r;
+    View v;
+    const auto draw = [&] { r.draw(v, 200, 150); return r.read_back(r.drawn()); };
+    r.open(load_glb(work / "red.glb"), true);
+    v.camera.frame(r.model()->box, Side::Quarter);
+    v.clip = clip("Attack");
+    v.time = 1;
+    CHECK(!r.cloth() && !r.move_cloth(v, .02f, 1) && v.cloth_state == 0);
+    const auto bones = draw();
+    r.open(load_glb(file), true);
+    CHECK(r.cloth() && draw().rgba == bones.rgba);   // nobody asked for its moment yet: on its bones
+    r.settle_cloth(v);
+    const auto moved = draw();
+    CHECK(v.cloth_state && moved.rgba != bones.rgba && draw().rgba == moved.rgba);
+    const auto same = v;
+    CHECK(r.move_cloth(v, .02f, 1) && v == same);   // no time went by: nothing to draw
+    v.time = 1.1f;
+    CHECK(r.move_cloth(v, .1f, 1) && !(v == same));
+    v.time = 1;
+    r.settle_cloth(v);
+    CHECK(draw().rgba == moved.rgba);
+    v.cloth = false;
+    CHECK(!r.move_cloth(v, .02f, 1) && v.cloth_state == 0 && draw().rgba == bones.rgba);
+    v.mode = Mode::Render;   // out of doors a view at rest gets better: with cloth that moves it begins anew
+    v.cloth = true;
+    r.settle_cloth(v);
+    r.stand(v);
+    for (int i = 0; i < 100 && (i == 0 || r.unfinished()); ++i) r.draw(v, 200, 150);
+    CHECK(!r.unfinished());
+    v.time = 1.05f;
+    r.move_cloth(v, .05f, 1);
+    r.draw(v, 200, 150);
+    CHECK(r.unfinished());
+    r.close();
+    CHECK(!r.cloth());
+
+    // in the program: a clip that stands is drawn until the cloth has come to rest, then nothing is drawn any more
+    const auto root = work / "dressed";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::copy_file(file, cache / "glb/one.glb", fs::copy_options::overwrite_existing);
+    write_png(root / "paint.png", Picture{8, 8, std::vector<std::uint8_t>(256, 200)});
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/First", "First", 50, {listed("00-Body", glb_of("one"), 12, 2)})}));
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("");
+    Hand hand(app);
+    hand.settle();
+    app.playing = true;
+    CHECK(app.renderer().cloth() && app.view().cloth && app.animating());
+    for (int i = 0; i < 20; ++i) hand.frame(step);
+    const auto count = [&] { return app.renderer().cloth()->steps(); };
+    app.playing = false;
+    app.wake();
+    int frames = 0;
+    for (; app.wants_frame() && frames < 2000; ++frames) hand.frame(step);
+    CHECK(frames > 5 && frames < 700);
+    const auto rested = count();
+    for (int i = 0; i < 5; ++i) hand.frame(step);
+    CHECK(count() == rested && !app.wants_frame());
+    app.view().wind = 6;
+    app.wake();
+    for (int i = 0; i < 30; ++i) hand.frame(step);
+    CHECK(count() > rested + 20 && app.wants_frame());
+    app.view().cloth = false;
+    for (int i = 0; i < 5; ++i) hand.frame(step);
+    CHECK(!app.wants_frame());
+}
+
 }  // namespace
 
 int main(int count, char** list) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // what was found before a crash is worth reading
-    if (count != 2) { std::printf("usage: catalog_tests FOLDER\n"); return 2; }
+    if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
     const auto work = fs::absolute(list[1]);
     fs::remove_all(work);
     fs::create_directories(work);
@@ -2509,8 +2786,9 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}};
     for (const auto& [name, run] : tests) {
+        if (count > 2 && std::string(list[2]) != name) continue;
         const int before = failures;
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }
         std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", name);

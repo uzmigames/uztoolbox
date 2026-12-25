@@ -551,6 +551,16 @@ void App::toolbar(ImVec2 at, float width, float height) {
         ImGui::SameLine(0, px(14));
         ImGui::Checkbox("grid", &view_.grid);
     }
+    if (renderer_.cloth()) {
+        ImGui::SameLine(0, px(14));
+        ImGui::Checkbox("cloth", &view_.cloth);
+        ImGui::SetItemTooltip("Off: the cloth hangs on the bones of the clip, as in a far level of detail.");
+        ImGui::SameLine(0, px(8));
+        ImGui::SetNextItemWidth(px(110));
+        ImGui::BeginDisabled(!view_.cloth);
+        ImGui::SliderFloat("##wind", &view_.wind, 0, 12, "wind %.0f m/s", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
+    }
     ImGui::EndDisabled();
     ImGui::SameLine(0, px(14));
     ImGui::SetNextItemWidth(std::min(px(150), ImGui::GetContentRegionAvail().x));
@@ -677,6 +687,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
 
 void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     View now = asked;
+    const bool swings = renderer_.move_cloth(now, passed_, animating() ? speed : 0);
     const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
     const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
     const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging
@@ -707,6 +718,7 @@ void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
         model_changed_ = false;
         if (warm_ > 0 && warm_--) wake();
     }
+    if (swings && !animating()) wake(2);   // the clip stands, the cloth not yet
     GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(drawn_), at, {at.x + w, at.y + h});
 }
 
