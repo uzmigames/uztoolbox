@@ -1,13 +1,11 @@
-# The scene document (`.uzscene`, `uzasset.scene/2`)
+# The source document (`.uzsource`, `uzasset.source/2`)
 
 One scene as it goes from stage to stage: meshes with their layers and weights, materials, one skeleton at rest, clips.
 Code: `include/uzasset/fbx_scene.hpp`, `src/fbx_scene.cpp`; tests: `fbx_tests`. Taken by `export.fbx`, written by `import.fbx`.
 
-It is not the `.uzscene` of the preview (`docs/workbench.md`), which is a scene of the game engine and only shares the ending.
-
 ## The file
 
-1. the 8 bytes `UZSCENE1`;
+1. the 8 bytes `UZSOURCE`;
 2. the length of the JSON, a 64-bit little-endian number;
 3. the JSON, UTF-8, filled up with spaces to a multiple of 8;
 4. one block with all the arrays, little-endian.
@@ -19,7 +17,7 @@ columns: the place of a bone is the 4th, 8th and 12th number.
 
 ## The JSON
 
-Top: `schema` (`"uzasset.scene/2"`), `units` (`"metres"`), `frame` (`"z_up"`), `name`, `materials`, `bones`, `rest`, `meshes`, `clips`.
+Top: `schema` (`"uzasset.source/2"`), `units` (`"metres"`), `frame` (`"z_up"`), `name`, `materials`, `bones`, `rest`, `meshes`, `clips`.
 What is marked with 2 came with version 2.
 
 **`materials`**

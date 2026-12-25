@@ -1,6 +1,6 @@
 // The scene document, the FBX writer and the comparison. The files are read back with ufbx, which shares no code with
 // the writer. `fbx_tests --scene DIR` writes the small scenes that tests/fbx_ops_tests.ps1 runs through the program;
-// `fbx_tests --rewrite IN.uzscene OUT.uzscene` reads a document and writes it again.
+// `fbx_tests --rewrite IN.uzsource OUT.uzsource` reads a document and writes it again.
 #include "uzasset/fbx_read.hpp"
 #include "uzasset/fbx_write.hpp"
 
@@ -187,7 +187,7 @@ void document() {
     // Version 1: read without the new keys, refused with one of them. The version is one letter, so the file keeps its length.
     const auto first = [](Scene c) {
         std::string old = serialize_scene(c);
-        old.replace(old.find("uzasset.scene/2"), 15, "uzasset.scene/1");
+        old.replace(old.find("uzasset.source/2"), 16, "uzasset.source/1");
         return old;
     };
     Scene plain = tube();
@@ -200,7 +200,7 @@ void document() {
     const auto too_new = [&](const char* what, const std::function<void(Scene&)>& change) {
         Scene c = plain;
         change(c);
-        refused([&] { parse_scene(first(c)); }, std::string("version 1 with ") + what, "needs the schema uzasset.scene/2");
+        refused([&] { parse_scene(first(c)); }, std::string("version 1 with ") + what, "needs the schema uzasset.source/2");
     };
     too_new("an attribute", [](Scene& c) { c.meshes[0].attributes = tube().meshes[0].attributes; });
     too_new("a property", [](Scene& c) { c.meshes[0].properties["a"] = "b"; });
@@ -210,9 +210,9 @@ void document() {
     too_new("a cut-out", [](Scene& c) { c.materials[0].alpha_cutoff = 0.5; });
     too_new("a map in a folder", [](Scene& c) { c.materials[0].base_color_map = "maps/a.png"; });
     std::string third = bytes;
-    third.replace(third.find("uzasset.scene/2"), 15, "uzasset.scene/3");
+    third.replace(third.find("uzasset.source/2"), 16, "uzasset.source/3");
     refused([&] { parse_scene(third); }, "a version to come", "schema must be");
-    refused([&] { parse_scene("nothing"); }, "a file that is no scene", "not a .uzscene");
+    refused([&] { parse_scene("nothing"); }, "a file that is no scene", "not a .uzsource");
     refused([&] { parse_scene(bytes.substr(0, bytes.size() - 8)); }, "a scene cut short", "runs out of the block");
     refused([&] { parse_scene(bytes.substr(0, 60)); }, "a scene cut in its head", "runs out of the file");
     std::string other = bytes;
@@ -486,8 +486,8 @@ int main(int argc, char** argv) {
         if (argc == 3 && std::string(argv[1]) == "--scene") {
             const std::filesystem::path dir(argv[2]);
             const std::string good = serialize_scene(tube());
-            save(dir / "tube.uzscene", good);
-            save(dir / "cut.uzscene", good.substr(0, good.size() - 8));
+            save(dir / "tube.uzsource", good);
+            save(dir / "cut.uzsource", good.substr(0, good.size() - 8));
             return 0;
         }
         if (argc == 4 && std::string(argv[1]) == "--rewrite") {  // a document read and written again, for the checks from outside

@@ -15,9 +15,9 @@ namespace uzasset::fbx {
 namespace {
 
 using Json = nlohmann::json;
-constexpr std::string_view kMagic = "UZSCENE1";
-constexpr const char* kSchema = "uzasset.scene/2";
-constexpr const char* kFirstSchema = "uzasset.scene/1";
+constexpr std::string_view kMagic = "UZSOURCE";
+constexpr const char* kSchema = "uzasset.source/2";
+constexpr const char* kFirstSchema = "uzasset.source/1";
 
 [[noreturn]] void refuse(const std::string& what) { throw std::invalid_argument("Scene: " + what); }
 
@@ -416,7 +416,7 @@ void validate_scene(const Scene& scene) {
 }
 
 Scene parse_scene(std::string_view bytes) {
-    if (bytes.size() < 16 || bytes.substr(0, 8) != kMagic) refuse("not a .uzscene file");
+    if (bytes.size() < 16 || bytes.substr(0, 8) != kMagic) refuse("not a .uzsource file");
     std::uint64_t length = 0;
     std::memcpy(&length, bytes.data() + 8, 8);
     if (length > bytes.size() - 16) refuse("the JSON runs out of the file");

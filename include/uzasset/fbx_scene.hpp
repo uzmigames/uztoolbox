@@ -115,11 +115,11 @@ struct Scene {
     std::vector<Clip> clips;
 };
 
-// The document uzasset.scene/2 in one file (.uzscene): the 8 bytes "UZSCENE1", the length of the JSON as a little-endian
+// The document uzasset.source/2 in one file (.uzsource): the 8 bytes "UZSOURCE", the length of the JSON as a little-endian
 // 64-bit number, the JSON (UTF-8), then one block of arrays. In the JSON an array is
 // {"type": "f32" | "f64" | "i32" | "u32" | "u8", "offset": bytes into the block, "count": numbers}.
 // Keys: schema, units "metres", frame "z_up", name, materials, bones [{name, parent}], rest (array, 16 per bone),
-// meshes, clips; see docs/scene-document.md. Version 1 is read too; written is always version 2.
+// meshes, clips; see docs/source-document.md. Version 1 is read too; written is always version 2.
 // Throws std::invalid_argument on an unknown key, a missing or misshapen array, an index out of range, a value that is
 // not finite or a bone before its parent; std::runtime_error when the file cannot be read.
 // A rest matrix that is a rotation only up to the rounding of 32-bit numbers is made one.

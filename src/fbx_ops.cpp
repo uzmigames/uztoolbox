@@ -188,7 +188,7 @@ Result import_fbx(const std::map<std::string, fs::path>& sources, const fs::path
     fs::create_directories(out);
     std::vector<fs::path> written;
     if (wrong.empty()) {
-        const fs::path path = out / utf8_path(scene.name + ".uzscene");
+        const fs::path path = out / utf8_path(scene.name + ".uzsource");
         std::ofstream stream(path, std::ios::binary);
         stream.write(document.data(), static_cast<std::streamsize>(document.size()));
         stream.close();
@@ -207,7 +207,7 @@ Result import_fbx(const std::map<std::string, fs::path>& sources, const fs::path
     report["not_read"] = facts.not_read;
     report["mismatches"] = wrong;
     report["document"] = {{"bytes", document.size()}, {"sha256", assembly::sha256_hex(document)}};
-    report["files"] = written.empty() ? Json::array() : Json::array({scene.name + ".uzscene"});
+    report["files"] = written.empty() ? Json::array() : Json::array({scene.name + ".uzsource"});
     report["limitations"] = {
         "Read: meshes, UV and colour layers, normals, tangents, material slots with the names of their maps, one skeleton, weights, and clips sampled on every frame.",
         "What the file holds beyond that is named under not_read. The scale of a bone at rest is dropped; rest_scale says how far it was from 1.",
@@ -227,12 +227,12 @@ Family fbx_family() {
                boolean_parameter("tangents", "--tangents", "Write MikkTSpace tangents (needs a UV layer and normals, triangles and quads)"),
                boolean_parameter("keep_root", "--keep-root", "Keep the axes of the bone 'root' instead of turning them to the axes of the world")},
               {"export", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
-              "Binary FBX from a uzasset.scene/2 document (version 1 is read too): <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
+              "Binary FBX from a uzasset.source/2 document (version 1 is read too): <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
               "A_<name>_<clip>.fbx per clip; every file read back with ufbx and compared before publishing",
-              {"uzscene"}},
+              {"uzsource"}},
              {"import.fbx", 1, {"input"}, {},
               {"import", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
-              "An FBX as a uzasset.scene/2 document: <first mesh object>.uzscene with meshes in world space, UVs, normals, colours, material slots, "
+              "An FBX as a uzasset.source/2 document: <first mesh object>.uzsource with meshes in world space, UVs, normals, colours, material slots, "
               "skeleton, weights and clips, in metres and Z-up whatever the axes and the unit of the file",
               {"fbx"}}},
             &run_fbx};
