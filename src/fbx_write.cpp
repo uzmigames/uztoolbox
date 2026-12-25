@@ -387,6 +387,7 @@ void model(File& f, std::int64_t id, const std::string& name, const char* type, 
 }
 
 const Place kStanding{{0, 0, 0}, {-90, 0, 0}, {1, 1, 1}};
+const Place kInGroup{{0, 0, 0}, {0, 0, 0}, {1, 1, 1}};
 
 // The node above the skeleton. It has no attribute object: Unreal takes a parent with a "Null" attribute for one more
 // bone, unless the file says that Blender wrote it (FFbxImporter::GetRootSkeleton).
@@ -749,6 +750,8 @@ void add_tangents(Scene& scene) {
 std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
     validate_scene(scene);
     if (scene.meshes.empty()) throw std::invalid_argument("The scene has no mesh");
+    if (options.levels && std::any_of(scene.meshes.begin(), scene.meshes.end(), [](const Mesh& m) { return m.skin.has_value(); }))
+        throw std::invalid_argument("Levels of detail in one file are written for meshes without weights only");
     for (const Material& m : scene.materials)
         for (const std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map})
             if (map->find('/') != std::string::npos) throw std::invalid_argument("material " + m.name + ": a map is written without a folder");
@@ -779,6 +782,7 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
         meshes.push_back(std::move(i));
     }
     for (auto& [slot, id] : material_ids) id = ids.take();
+    const std::int64_t group = options.levels ? ids.take() : 0, group_attribute = options.levels ? ids.take() : 0;
     struct Map {
         std::int64_t texture{}, video{};
         std::string file;
@@ -804,7 +808,7 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
     File f;
     head(f, options.metres ? 100.0 : 1.0, 24, false);
     const std::size_t bones = skinned ? scene.bones.size() : 0;
-    definitions(f, {{"NodeAttribute", bones}, {"Geometry", scene.meshes.size()}, {"Model", scene.meshes.size() + bones + (skinned ? 1 : 0)}, {"Pose", skins}, {"Deformer", skins * (bones + 1)},
+    definitions(f, {{"NodeAttribute", bones + (group ? 1 : 0)}, {"Geometry", scene.meshes.size()}, {"Model", scene.meshes.size() + bones + (skinned || group ? 1 : 0)}, {"Pose", skins}, {"Deformer", skins * (bones + 1)},
                     {"Material", material_ids.size()}, {"Texture", maps.size()}, {"Video", videos.size()}});
     f.open("Objects");
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) geometry(f, meshes[i].geometry, scene.meshes[i], unit);
@@ -816,10 +820,19 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
         }
         skeleton_objects(f, scene, skeleton, places, false);
     }
+    if (group) {  // the turn stands on the group, the levels lie in it without a place of their own
+        model(f, group, scene.name, "Null", kStanding, false);
+        f.open("NodeAttribute");
+        f.value(group_attribute).value(class_name(scene.name, "NodeAttribute")).value("LodGroup");
+        f.leaf("TypeFlags", "Null");
+        f.close();
+        links.push_back({group, 0, {}});
+        links.push_back({group_attribute, group, {}});
+    }
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
         const Mesh& m = scene.meshes[i];
-        model(f, meshes[i].model, m.node, "Mesh", kStanding, false);
-        links.push_back({meshes[i].model, 0, {}});
+        model(f, meshes[i].model, m.node, "Mesh", group ? kInGroup : kStanding, false);
+        links.push_back({meshes[i].model, group, {}});
         links.push_back({meshes[i].geometry, meshes[i].model, {}});
         for (const auto slot : m.materials) links.push_back({material_ids.at(slot), meshes[i].model, {}});
     }

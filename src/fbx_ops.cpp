@@ -49,13 +49,15 @@ std::string asset_name(const std::string& name) {
     return name;
 }
 
-Json check(const Written& file, const fbx::Scene& expected, bool clip, bool& pass) {
+Json check(const Written& file, const fbx::Scene& expected, bool clip, bool& pass, bool levels = false) {
     const fbx::File back = fbx::read_fbx(file.bytes);
     const fbx::Difference d = fbx::compare_scenes(expected, back.scene, clip);
     std::vector<std::string> wrong = d.unequal;
     for (const auto& [kind, value] : d.largest)
         if (!(value <= limits().at(kind))) wrong.push_back(kind + " " + std::to_string(value) + " is over the limit");
     if (back.facts.bind_place_mm > limits().at("bone_place_mm") || back.facts.bind_turn_deg > limits().at("bone_turn_deg")) wrong.push_back("the bind matrices do not match the rest pose");
+    const auto& other = back.facts.not_read;
+    if (levels != std::any_of(other.begin(), other.end(), [](const std::string& what) { return what.find("groups of levels") != std::string::npos; })) wrong.push_back("the group of levels of detail");
     for (const std::string& w : back.facts.warnings) wrong.push_back("ufbx warns: " + w);
     pass = pass && wrong.empty();
     return {{"file", file.name}, {"bytes", file.bytes.size()}, {"sha256", assembly::sha256_hex(file.bytes)}, {"ok", wrong.empty()}, {"largest_difference", d.largest}, {"mismatches", wrong}};
@@ -82,7 +84,7 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
     fbx::Scene scene = fbx::parse_scene(bytes);
     bytes = {};
 
-    const fbx::WriteOptions options{p.at("metres").get<bool>()};
+    const fbx::WriteOptions options{p.at("metres").get<bool>(), p.at("levels").get<bool>()};
     const bool tangents = p.at("tangents").get<bool>(), keep_root = p.at("keep_root").get<bool>();
     const std::size_t bones_in_document = scene.bones.size();
     fbx::keep_for_fbx(scene);
@@ -104,7 +106,7 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
         files.push_back({scene.name + ".fbx", fbx::write_mesh_file(scene, options)});
         const auto bones = scene.bones;
         if (std::none_of(scene.meshes.begin(), scene.meshes.end(), [](const auto& m) { return m.skin.has_value(); })) scene.bones.clear();  // not in the file
-        checks.push_back(check(files.back(), scene, false, pass));
+        checks.push_back(check(files.back(), scene, false, pass, options.levels));
         scene.bones = bones;
         scene.meshes.clear();
     }
@@ -136,13 +138,13 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
                                      {"source_frame", "metres, right-handed Z-up, front toward -Y"},
                                      {"file_frame", "FBX 7.4 binary, Y-up, front toward +Z; points keep their Z-up numbers under objects turned by -90 degrees about X"},
                                      {"uv", "V from the bottom, as in the scene"}};
-    report["options"] = {{"metres", options.metres}, {"tangents", tangents}, {"keep_root", keep_root}};
+    report["options"] = {{"metres", options.metres}, {"tangents", tangents}, {"keep_root", keep_root}, {"levels", options.levels}};
     report["diagnostics_pass"] = pass;
     report["summary"] = {{"name", scene.name}, {"vertices", vertices}, {"polygons", polygons}, {"bones", scene.bones.size()}, {"bones_left_out", bones_in_document - scene.bones.size()}, {"clips", clips.size()}, {"files", names.size()}, {"bytes", total}};
     report["verification"] = {{"reader", "pinned ufbx 0.14.3"}, {"ok", pass}, {"limits", limits()}, {"files", std::move(checks)}};
     report["files"] = std::move(names);
     report["limitations"] = {
-        "Meshes, one skeleton, weights and clips with a key on every frame; no blend shapes, cameras, lights, sockets or levels of detail in one file.",
+        "Meshes, one skeleton, weights and clips with a key on every frame; no blend shapes, cameras, lights or sockets; levels of detail in one file only for meshes without weights.",
         "FBX has no roughness and metallic channel that every engine reads: the maps are named, not embedded, and no ORM map is named.",
         "Read back with one reader. How an engine imports the file is checked in the engine, not by this report."};
     return {std::move(report), std::move(written), pass};
@@ -225,7 +227,8 @@ Family fbx_family() {
     return {{{"export.fbx", 1, {"input"},
               {boolean_parameter("metres", "--metres", "Write metres instead of centimetres"),
                boolean_parameter("tangents", "--tangents", "Write MikkTSpace tangents (needs a UV layer and normals, triangles and quads)"),
-               boolean_parameter("keep_root", "--keep-root", "Keep the axes of the bone 'root' instead of turning them to the axes of the world")},
+               boolean_parameter("keep_root", "--keep-root", "Keep the axes of the bone 'root' instead of turning them to the axes of the world"),
+               boolean_parameter("levels", "--levels", "The meshes are levels of detail of one object, the finest first: under one group with the name of the scene (no weights)")},
               {"export", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
               "Binary FBX from a uzasset.source/2 document (version 1 is read too): <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
               "A_<name>_<clip>.fbx per clip; every file read back with ufbx and compared before publishing",

@@ -12,6 +12,7 @@ namespace uzasset::fbx {
 
 struct WriteOptions {
     bool metres{};  // the numbers in metres (UnitScaleFactor 100); otherwise centimetres, the unit of Unreal
+    bool levels{};  // the meshes are the levels of detail of one object, the first the finest: under a group with the name of the scene
 };
 
 // Every mesh of the scene; with weights also the skeleton, its bind pose and the clusters. No clips. A map with a folder

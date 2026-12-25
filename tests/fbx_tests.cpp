@@ -285,6 +285,18 @@ check(file.facts.top_nodes == std::vector<std::string>{"Armature (plain)", "SKM_
     still.bones.clear();
     still.materials.clear();
     expect_same(compare_scenes(still, plain.scene), 1e-6, "the mesh without weights");
+
+    // The same mesh twice as levels of detail under one group.
+    still.name = "SM_Tube";
+    still.meshes.push_back(still.meshes[0]);
+    still.meshes[0].name = still.meshes[0].node = "Tube_LOD0";
+    still.meshes[1].name = still.meshes[1].node = "Tube_LOD1";
+    const File levels = read_fbx(write_mesh_file(still, {true, true}));
+    expect_same(compare_scenes(still, levels.scene), 1e-6, "the levels stand where the meshes stood");
+    check(levels.facts.top_nodes.size() == 1 && levels.facts.top_nodes[0].rfind("SM_Tube", 0) == 0, "one group at the top, named like the scene");
+    check(levels.facts.not_read == std::vector<std::string>{"1 groups of levels of detail (their meshes are read)"}, "the group is one of levels of detail");
+    check(levels.facts.warnings.empty(), "ufbx has nothing to say about the levels");
+    refused([&] { write_mesh_file(s, {false, true}); }, "levels with weights", "without weights only");
 }
 
 void tangents() {

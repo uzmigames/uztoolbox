@@ -47,6 +47,7 @@ try {
     Check ($b.verification.files[0].largest_difference.ContainsKey('tangent_deg')) 'tangents are written and read back'
     Check ((Hash (Join-Path $work 'a/SKM_Tube.fbx')) -ne (Hash (Join-Path $work 'b/SKM_Tube.fbx'))) 'the options change the file'
 
+    Check ((Export 'tube.uzsource' 'l' @('--levels')) -ne 0 -and $said -match 'without weights only') 'levels of detail in one file are refused for a mesh with weights'
     Check ((Export 'tube.uzsource' 'a') -ne 0 -and $said -match 'already exists') 'an existing directory is refused'
     Check ((Export 'cut.uzsource' 'c') -ne 0 -and $said -match 'runs out of the block') 'a broken scene is refused'
     Check (-not (Test-Path -LiteralPath (Join-Path $work 'c'))) 'a refused scene writes nothing'
