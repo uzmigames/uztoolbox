@@ -544,7 +544,7 @@ try {
     Check ($cr.skeleton.bone_table[1].parent -eq 0 -and [Math]::Abs($cr.skeleton.bone_table[1].translation_cm[2] - 50.0) -lt 1e-3) 'upper bone 50 cm above its parent along the engine Z axis'
     Check ($cr.mesh.skin_source.posed_joints -eq 0 -and $cr.mesh.skin_source.bind_preservation.max_translation_error_cm -le 1e-3 -and
         $cr.mesh.skin_source.bind_source -like 'inverse of each joint*') 'bind taken from the inverse bind matrices and proven preserved'
-    Check ($cr.engine_contract.commit -eq 'bb5b55656ea16dd25700ca66701245da6673df59' -and @($cr.engine_contract.pins).Count -eq 4) 'engine contract pins reported'
+    Check ($cr.engine_contract.commit -eq 'de6d24990894af1baf7f5b254986f94bea634996' -and @($cr.engine_contract.pins).Count -eq 4) 'engine contract pins reported'
     Check ($cr.coordinate_contract.engine_frame -like '*X = z, Y = -x, Z = y*' -and $cr.coordinate_contract.units -like 'centimetres*') 'coordinate contract stated'
     if ($engineDir) {
         Check ($cr.engine_contract.checked -and -not $cr.engine_contract.drift -and @($cr.engine_contract.headers | Where-Object { $_.matches }).Count -eq 4) "engine headers match the pins ($engineDir)"
