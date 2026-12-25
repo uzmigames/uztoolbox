@@ -49,17 +49,18 @@ endif()
 string(SUBSTRING "${XATLAS_HEADER}" ${THEKLA_NOTICE_START} -1 THEKLA_TAIL)
 string(FIND "${THEKLA_TAIL}" "*/" THEKLA_NOTICE_END)
 string(SUBSTRING "${THEKLA_TAIL}" 0 ${THEKLA_NOTICE_END} THEKLA_NOTICE)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ufbx/LICENSE" UFBX_NOTICE)
 configure_file(src/notices.hpp.in generated/uzasset/notices.hpp @ONLY)
 include(cmake/sbom.cmake)
 uzasset_generate_sbom("${CMAKE_CURRENT_SOURCE_DIR}/third_party/README.md" "${CMAKE_CURRENT_BINARY_DIR}/UzAsset3D.sbom.json")
 
 # Pinned C sources for the bake: MikkTSpace tangents and 16-bit PNG (spng over miniz). Warnings are
 # suppressed per file for these third-party sources only.
-set(UZASSET_THIRD_PARTY_C third_party/mikktspace/mikktspace.c third_party/spng/spng.c third_party/miniz/miniz.c)
+set(UZASSET_THIRD_PARTY_C third_party/mikktspace/mikktspace.c third_party/spng/spng.c third_party/miniz/miniz.c third_party/ufbx/ufbx.c)
 add_library(uzasset_third_party STATIC ${UZASSET_THIRD_PARTY_C})
 set_source_files_properties(${UZASSET_THIRD_PARTY_C} PROPERTIES COMPILE_OPTIONS "/W0")
 target_compile_definitions(uzasset_third_party PUBLIC SPNG_STATIC SPNG_USE_MINIZ)
-target_include_directories(uzasset_third_party SYSTEM PUBLIC third_party/mikktspace third_party/spng third_party/miniz)
+target_include_directories(uzasset_third_party SYSTEM PUBLIC third_party/mikktspace third_party/spng third_party/miniz third_party/ufbx)
 
 # Pinned xatlas compiles alone with its warnings suppressed; our code keeps /W4.
 add_library(uzasset_xatlas OBJECT third_party/xatlas/xatlas.cpp)
@@ -86,6 +87,7 @@ target_sources(uzasset_core PRIVATE src/rom.cpp)             # phase25 1.3 ROM e
 target_sources(uzasset_core PRIVATE src/uzpainter_client.cpp) # phase23 1.1-1.2 UzPainter public-MCP client
 target_sources(uzasset_core PRIVATE src/production_inspect.cpp)  # phase27 read-only production log replay
 target_sources(uzasset_core PRIVATE src/generation_client.cpp)  # phase19 provider-neutral generation job client
+target_sources(uzasset_core PRIVATE src/fbx_scene.cpp src/fbx_write.cpp src/fbx_read.cpp)  # phase31 FBX writer, and ufbx to read it back
 target_compile_features(uzasset_core PUBLIC cxx_std_20)
 target_include_directories(uzasset_core PUBLIC include)
 target_include_directories(uzasset_core SYSTEM PRIVATE third_party third_party/meshoptimizer third_party/xatlas)
@@ -105,6 +107,7 @@ target_sources(UzAsset3D PRIVATE src/ops_rig.cpp)            # phase25 rig opera
 target_sources(UzAsset3D PRIVATE src/ops_export.cpp src/gltf_skin_import.cpp)  # phase26 1.3-1.4 skinned GLB export
 target_sources(UzAsset3D PRIVATE src/ops_production.cpp)     # phase27 production.inspect (read-only)
 target_sources(UzAsset3D PRIVATE src/ops_delivery.cpp)       # phase26 1.1-1.2 delivery.consolidate
+target_sources(UzAsset3D PRIVATE src/fbx_ops.cpp)            # phase31 export.fbx
 target_include_directories(UzAsset3D SYSTEM PRIVATE third_party)
 target_include_directories(UzAsset3D PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # phase28 release: reproducible PE (/Brepro replaces the link timestamp with a content hash) and static imports
@@ -257,6 +260,18 @@ if(BUILD_TESTING)
     target_compile_options(public_headers_tests PRIVATE /W4 /permissive- /utf-8)
     add_test(NAME public_headers_tests COMMAND public_headers_tests)
     set_tests_properties(public_headers_tests PROPERTIES TIMEOUT 30)
+    add_executable(fbx_tests tests/fbx_tests.cpp)
+    target_link_libraries(fbx_tests PRIVATE uzasset_core)
+    target_compile_options(fbx_tests PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(fbx_tests PRIVATE NOMINMAX)
+    add_test(NAME fbx_tests COMMAND fbx_tests)
+    set_tests_properties(fbx_tests PROPERTIES TIMEOUT 60)
+    # Lays two FBX side by side (phase31); a tool for the comparison with Blender's files, no CTest entry.
+    add_executable(fbx_compare tests/fbx_compare.cpp)
+    target_link_libraries(fbx_compare PRIVATE uzasset_core)
+    target_include_directories(fbx_compare SYSTEM PRIVATE third_party)
+    target_compile_options(fbx_compare PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(fbx_compare PRIVATE NOMINMAX)
     add_executable(delivery_tests tests/delivery_tests.cpp src/gltf_import.cpp src/gltf_skin_import.cpp)
     target_link_libraries(delivery_tests PRIVATE uzasset_core uzasset_third_party)
     target_include_directories(delivery_tests SYSTEM PRIVATE third_party)
@@ -315,6 +330,9 @@ if(BUILD_TESTING)
     add_test(NAME ops_export_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_export_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D>)
     set_tests_properties(ops_export_integration PROPERTIES TIMEOUT 300)
+    add_test(NAME fbx_ops_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/fbx_ops_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:fbx_tests>)
+    set_tests_properties(fbx_ops_integration PROPERTIES TIMEOUT 120)
     add_test(NAME ops_delivery_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_delivery_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D>)
     set_tests_properties(ops_delivery_integration PROPERTIES TIMEOUT 300)

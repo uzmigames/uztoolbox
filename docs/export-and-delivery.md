@@ -70,6 +70,40 @@ rest-pose skinning reproducing every position within 1e-5 m, NORMAL/TANGENT pres
     after the write).
   - Out of scope: skinned plus textured in one file, resize/atlas/KTX2, appearance and engine-import checks.
 
+## FBX (`src/fbx_*.cpp`, tested by `fbx_tests` and `fbx_ops_integration`)
+
+`export.fbx` (source `input`, a `.uzscene` file; writes outputs) writes binary FBX 7.4 with our own code: no Autodesk SDK,
+no Blender. The meshes go into `<name>.fbx`, with the skeleton, its bind pose and the weights when a mesh has weights;
+every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton alone.
+
+- `--metres` writes metres (UnitScaleFactor 100) instead of centimetres; `--tangents` adds MikkTSpace tangents; `--keep-root`
+  keeps the axes of the bone `root`, which is otherwise turned to the axes of the world at rest (no vertex moves).
+- The file is Y-up with the front toward +Z. Points keep their Z-up numbers under objects turned by -90 degrees about X.
+- A clip has a key on every frame for place, turn and scale of every bone, straight lines between them. Besides its keys
+  a file holds one pose without a time: the last key.
+- The node `Armature` above the skeleton has no attribute object. By its source, Unreal takes a parent with a `Null` attribute for one
+  more bone unless Blender is named as the writer; without the attribute it should stop there. Not yet confirmed in Unreal.
+- Every file is read back with the pinned ufbx and compared with the scene; one file over a limit (report,
+  `verification`) and nothing is published. The same scene gives the same bytes.
+- An array whose packed form ufbx 0.14.3 cannot unpack is packed again with the fixed tables: Blender's importer uses ufbx.
+- Not written: blend shapes, cameras, lights, sockets, levels of detail in one file, embedded images, the ORM map, how the alpha of an image is meant.
+- `fbx_compare` (built with the tests, not installed) lays two FBX files, or two folders of clips, side by side.
+
+The document `uzasset.scene/1` in a `.uzscene` file (`include/uzasset/fbx_scene.hpp`): the 8 bytes `UZSCENE1`, the length of
+the JSON as a 64-bit little-endian number, the JSON, then one block of arrays. An array is `{"type": "f32" | "f64" | "i32" |
+"u32" | "u8", "offset": bytes into the block, "count": numbers}`. Metres, +Z up, front toward -Y; V of a UV from the bottom.
+
+- `schema` `"uzasset.scene/1"`, `units` `"metres"`, `frame` `"z_up"`, `name`.
+- `materials`: `name`, `base_color`, `emissive_color`, `emissive_factor`, `roughness`, `metallic`, and the file names
+  `base_color_map`, `emissive_map`, `normal_map`, without a folder.
+- `bones`: `name`, `parent` (an earlier bone, or -1); `rest`: 16 numbers per bone, row by row, bone to world, no scale.
+- `meshes`: `name`, `node` (the object), `positions`, `face_sizes` (left out: triangles), `corners`, `corner_normals` or
+  `vertex_normals`, `corner_tangents` (4 numbers), `uv` and `colors` (`name`, `values` per corner), `materials` (slots),
+  `face_materials`, `face_smooth`, `skin` (`offsets` per vertex and one more, `bones`, `weights`).
+- `clips`: `name`, `fps`, `frames`, and per key and bone, relative to the parent: `translation`, `rotation` (x, y, z, w), `scale`.
+
+An unknown key, an index out of range or a value that is not finite is refused.
+
 ## Creature delivery (phase26 1.1-1.2, `uzasset/delivery.hpp`, `src/ops_delivery.cpp`)
 
 Derived delivery of a monster as one combined skinned mesh (AGENTS.override.md, "Monster anatomy and final
@@ -142,7 +176,7 @@ Tested by `delivery_tests` (library) and `ops_delivery_integration` (CLI and job
   - Atlas groups name combined sections; they are packed after the texture conversion, on LOD0 and on every LOD.
   - Outputs: `SKM_<name>.glb`, `SKM_<name>_LOD<n>.glb`, `UCX_SKM_<name>_<NN>.glb` and `SKM_<name>.lineage.json`.
     The report's `source_files` names the manifest; `tree_files` lists every referenced file with its hash.
-- FBX route (unanimous panel, 2026-11-02): keep the headless Blender bridge in
+- FBX route (unanimous panel, 2026-11-02; since 2026-12-25 `export.fbx`, below, is built to replace it by the owner's order): keep the headless Blender bridge in
   `Pipeline/engine/engine_export_stage.py` and `export_split_regions_blender.py`; no FBX SDK is bundled.
 - `delivery.cook_uzengine` takes `mesh` (delivery GLB) and `cook` (JSON schema `uzasset.uzengine-cook/1`).
   Configuration: `uzpainter_exe`, optional `engine_dir`, `skeleton_name`, `timeout_s`, `textures`. It writes

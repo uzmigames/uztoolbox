@@ -36,5 +36,8 @@ libpng-derived SIMD filters in spng
 
 miniz 11.0.2
 @MINIZ_NOTICE@
+
+ufbx 0.14.3
+@UFBX_NOTICE@
 )UZASSET_NOTICE";
 }

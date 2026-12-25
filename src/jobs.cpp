@@ -1223,7 +1223,7 @@ struct JobService::Impl {
                                             "input_too_large", "input must be 1 byte to 64 MiB");
         if (copied.sha256 != expected_sha) bad(409, "hash_mismatch", "source_sha256 does not match the input bytes");
         if (kind == "json") check_json(snapshot, copied.bytes);
-        else check_glb(snapshot, copied.bytes);
+        else if (kind == "glb") check_glb(snapshot, copied.bytes);  // a .uzscene is checked by its operation, in the worker
         return copied.bytes;
     }
 

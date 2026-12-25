@@ -8,3 +8,4 @@ httplib.LICENSE -text
 cgltf.h -text
 meshoptimizer/** -text
 xatlas/** -text
+ufbx/** -text

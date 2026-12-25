@@ -1,0 +1,367 @@
+// The scene document, the FBX writer and the comparison. The files are read back with ufbx, which shares no code with
+// the writer. `fbx_tests --scene DIR` writes the small scenes that tests/fbx_ops_tests.ps1 runs through the program.
+#include "uzasset/fbx_read.hpp"
+#include "uzasset/fbx_write.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+
+using namespace uzasset::fbx;
+
+namespace {
+
+int failures = 0;
+
+void check(bool ok, const std::string& what) {
+    if (ok) return;
+    ++failures;
+    std::cerr << "FAIL: " << what << '\n';
+}
+
+void near(double have, double want, double limit, const std::string& what) { check(std::abs(have - want) <= limit, what + ": " + std::to_string(have) + " instead of " + std::to_string(want)); }
+
+void refused(const std::function<void()>& f, const std::string& what, const std::string& says) {
+    try {
+        f();
+    } catch (const std::invalid_argument& e) {
+        check(std::string(e.what()).find(says) != std::string::npos, what + " says: " + e.what());
+        return;
+    }
+    check(false, what + " is accepted");
+}
+
+constexpr double kPi = 3.14159265358979323846;
+Double4 about(int axis, double degrees) {
+    Double4 q{0, 0, 0, std::cos(degrees * kPi / 360)};
+    q[static_cast<std::size_t>(axis)] = std::sin(degrees * kPi / 360);
+    return q;
+}
+
+// A square tube along Z on three bones: quads and one triangle fan end, two materials, UV with a seam, colours, a root
+// whose axes are turned at rest, and two clips.
+Scene tube() {
+    Scene s;
+    s.name = "SKM_Tube";
+    s.materials = {{"Skin", {0.6, 0.4, 0.3}, {1, 0.2, 0}, 0.5, 0.7, 0, "T_Skin.png", "T_Skin_Emissive.png", "T_Skin_Normal.png"}, {"Iron", {0.2, 0.2, 0.25}, {1, 1, 1}, 0, 0.3, 1, "", "", ""}};
+    const Mat4 root = compose({0, 0, 0}, about(0, 90), {1, 1, 1});
+    const Mat4 low = compose({0.1, 0, 0.2}, about(1, 30), {1, 1, 1}), high = compose({0.1, 0.05, 1.1}, about(2, -70), {1, 1, 1});
+    s.bones = {{"root", -1, root}, {"spine_01", 0, low}, {"head", 1, high}};
+    Mesh m;
+    m.name = "Tube_Low";
+    m.node = "SKM_Tube";
+    m.materials = {0, 1};
+    m.uv_layers.push_back({"UVMap", {}});
+    m.color_layers.push_back({"ID", {}});
+    Skin skin;
+    skin.offsets.push_back(0);
+    const int rings = 5;
+    for (int r = 0; r < rings; ++r)
+        for (int c = 0; c < 4; ++c) {
+            m.positions.push_back({0.2 * std::cos(c * kPi / 2 + 0.1), 0.3 * std::sin(c * kPi / 2 + 0.1), 0.4 * r});
+            const double up = r / double(rings - 1);
+            if (r == 0) skin.weights.push_back({0, 1});
+            else {
+                skin.weights.push_back({1, 1 - up * 0.75});
+                skin.weights.push_back({2, up * 0.75});
+            }
+            skin.offsets.push_back(static_cast<std::uint32_t>(skin.weights.size()));
+        }
+    m.face_offsets.push_back(0);
+    const auto corner = [&](std::uint32_t v, double u, double w) {
+        m.corners.push_back(v);
+        const Double3& p = m.positions[v];
+        const double n = std::hypot(p[0], p[1]);
+        m.corner_normals.push_back({p[0] / n, p[1] / n, 0});
+        m.uv_layers[0].values.push_back({u, w});
+        m.color_layers[0].values.push_back({u, w, 0.25, 1});
+    };
+    const auto face = [&](std::uint32_t slot, bool smooth) {
+        m.face_offsets.push_back(static_cast<std::uint32_t>(m.corners.size()));
+        m.face_materials.push_back(slot);
+        m.face_smooth.push_back(smooth);
+    };
+    for (std::uint32_t r = 0; r + 1 < rings; ++r)
+        for (std::uint32_t c = 0; c < 4; ++c) {
+            const std::uint32_t d = (c + 1) % 4;
+            corner(r * 4 + c, c / 4.0, r / 4.0);
+            corner(r * 4 + d, (c + 1) / 4.0, r / 4.0);
+            corner(r * 4 + 4 + d, (c + 1) / 4.0, (r + 1) / 4.0);
+            corner(r * 4 + 4 + c, c / 4.0, (r + 1) / 4.0);
+            face(r == 2, r != 3);
+        }
+    for (std::uint32_t t = 0; t < 2; ++t) {
+        corner(16, 0, 0.5);
+        corner(17 + t, 0.5, 0.5);
+        corner(18 + t, 0.5, 1);
+        face(1, false);
+    }
+    m.skin = skin;
+    s.meshes.push_back(m);
+
+    Clip turn;
+    turn.name = "turn";
+    turn.fps = 30;
+    turn.frames = 12;
+    for (std::uint32_t k = 0; k <= turn.frames; ++k)
+        for (std::size_t b = 0; b < 3; ++b) {
+            const Mat4 local = b == 0 ? s.bones[0].rest : multiply(inverse_rigid(s.bones[b - 1].rest), s.bones[b].rest);
+            turn.translation.push_back({local[3] + 0.01 * k, local[7], local[11]});
+            // 40 degrees a frame: past half a turn and past a whole one. The head goes through 90 degrees about Y.
+            turn.rotation.push_back(b == 0 ? about(0, 90) : b == 1 ? about(2, 40.0 * k) : about(1, 15.0 * k));
+            turn.scale.push_back(b == 1 ? Double3{1.1, 1, 0.9} : b == 2 ? Double3{1, 1 + 0.01 * k, 1} : Double3{1, 1, 1});
+        }
+    s.clips.push_back(turn);
+    Clip still = turn;
+    still.name = "still";
+    still.fps = 24;
+    still.frames = 1;
+    still.translation.resize(6);
+    still.rotation.resize(6);
+    still.scale.clear();
+    s.clips.push_back(still);
+    return s;
+}
+
+double worst(const Difference& d, const char* kind) {
+    const auto it = d.largest.find(kind);
+    return it == d.largest.end() ? -1 : it->second;
+}
+
+void expect_same(const Difference& d, double limit, const std::string& what) {
+    for (const auto& u : d.unequal) check(false, what + ": " + u);
+    for (const auto& [kind, value] : d.largest) check(value <= limit, what + ": " + kind + " " + std::to_string(value));
+}
+
+Scene one_clip(const Scene& s, std::size_t i) {
+    Scene out = s;
+    out.meshes.clear();
+    out.clips = {s.clips[i]};
+    out.clips[0].name = "Scene";
+    return out;
+}
+
+void document() {
+    const Scene s = tube();
+    const std::string bytes = serialize_scene(s);
+    const Scene back = parse_scene(bytes);
+    check(serialize_scene(back) == bytes, "a scene survives its document");
+    expect_same(compare_scenes(s, back), 0, "the document");
+    Scene rough = s;  // as stored in 32 bits
+    for (double& v : rough.bones[2].rest) v = static_cast<float>(v * (1 + 1e-6));
+    const Mat4 made = parse_scene(serialize_scene(rough)).bones[2].rest, unit = multiply(inverse_rigid(made), made);
+    for (std::size_t e = 0; e < 16; ++e) {
+        near(unit[e], e % 5 == 0, 1e-14, "a rough rest matrix becomes a rotation");
+        near(made[e], s.bones[2].rest[e], 3e-6, "the rotation it was");
+    }
+    refused([&] { parse_scene("nothing"); }, "a file that is no scene", "not a .uzscene");
+    refused([&] { parse_scene(bytes.substr(0, bytes.size() - 8)); }, "a scene cut short", "runs out of the block");
+    refused([&] { parse_scene(bytes.substr(0, 60)); }, "a scene cut in its head", "runs out of the file");
+    std::string other = bytes;
+    other.replace(other.find("\"units\""), 7, "\"unitz\"");
+    refused([&] { parse_scene(other); }, "an unknown key", "unknown key");
+
+    const auto broken = [&](const char* what, const char* says, const std::function<void(Scene&)>& change) {
+        Scene c = tube();
+        change(c);
+        refused([&] { write_mesh_file(c); }, what, says);
+    };
+    broken("a corner without its vertex", "does not exist", [](Scene& c) { c.meshes[0].corners[0] = 99; });
+    broken("a value that is not finite", "not finite", [](Scene& c) { c.meshes[0].positions[0][1] = std::nan(""); });
+    broken("a bone before its parent", "after its parent", [](Scene& c) { std::swap(c.bones[1], c.bones[2]); });
+    broken("a rest matrix with a scale", "not a rotation", [](Scene& c) { c.bones[1].rest[0] *= 2; });
+    broken("two bones of one name", "two bones", [](Scene& c) { c.bones[2].name = "root"; });
+    broken("a weight for a bone that is not there", "does not exist", [](Scene& c) { c.meshes[0].skin->weights[0].bone = 7; });
+    broken("a negative weight", "negative", [](Scene& c) { c.meshes[0].skin->weights[0].weight = -0.1; });
+    broken("a map with a folder", "without a folder", [](Scene& c) { c.materials[0].normal_map = "maps/n.png"; });
+    broken("a clip with a key too few", "needs one value", [](Scene& c) { c.clips[0].rotation.pop_back(); });
+    broken("a slot that is not there", "slot", [](Scene& c) { c.meshes[0].face_materials[0] = 5; });
+}
+
+void mesh_file() {
+    Scene s = tube();
+    const std::string bytes = write_mesh_file(s);
+    check(bytes == write_mesh_file(s), "the same scene gives the same bytes");
+    check(bytes.compare(0, 23, std::string("Kaydara FBX Binary  \0\x1a\0", 23)) == 0, "the head of the file");
+    std::uint32_t version = 0;
+    std::memcpy(&version, bytes.data() + 23, 4);
+    check(version == 7400, "version 7.4");
+
+    const File file = read_fbx(bytes);
+    Scene want = s;
+    want.clips.clear();
+    expect_same(compare_scenes(want, file.scene), 1e-6, "the mesh file");
+    check(file.facts.warnings.empty(), "ufbx has nothing to say about the mesh file");
+    near(file.facts.unit_metres, 0.01, 0, "centimetres");
+    near(file.facts.bind_place_mm, 0, 1e-6, "bind and rest");
+    near(file.facts.bind_turn_deg, 0, 1e-6, "bind and rest, turned");
+check(file.facts.top_nodes == std::vector<std::string>{"Armature (plain)", "SKM_Tube (mesh)"}, "an armature without an attribute, and the mesh beside it");
+    check(file.facts.edges.at("SKM_Tube") == 4 * 5 + 4 * 4 + 1, "every edge once");  // rings, sides, the diagonal of the lid
+    check(file.scene.bones.size() == 3 && file.scene.bones[2].parent == 1, "the chain of the bones");
+
+    near(worst(compare_scenes(want, read_fbx(write_mesh_file(s, {true})).scene), "position_mm"), 0, 1e-6, "the same mesh in metres");
+    near(read_fbx(write_mesh_file(s, {true})).facts.unit_metres, 1, 0, "metres");
+
+    // Without weights: no bones in the file. Normals per vertex, no material, two UV layers.
+    Scene still = want;
+    Mesh& m = still.meshes[0];
+    m.skin.reset();
+    m.corner_normals.clear();
+    for (const auto& p : m.positions) m.vertex_normals.push_back({p[0] / std::hypot(p[0], p[1]), p[1] / std::hypot(p[0], p[1]), 0});
+    m.materials.clear();
+    m.face_materials.clear();
+    m.face_smooth.clear();
+    m.uv_layers.push_back({"Second", m.uv_layers[0].values});
+    for (auto& v : m.uv_layers[1].values) v[0] += 0.5;
+    const File plain = read_fbx(write_mesh_file(still));
+    check(plain.scene.bones.empty(), "no skeleton without weights");
+    still.bones.clear();
+    still.materials.clear();
+    expect_same(compare_scenes(still, plain.scene), 1e-6, "the mesh without weights");
+}
+
+void tangents() {
+    Scene s;
+    s.name = "Square";
+    Mesh m;
+    m.name = m.node = "Square";
+    m.positions = {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}};
+    m.corners = {0, 1, 2, 3};
+    m.face_offsets = {0, 4};
+    m.corner_normals.assign(4, {0, -1, 0});
+    m.uv_layers = {{"UVMap", {{1, 0}, {0, 0}, {0, 1}, {1, 1}}}};  // U runs against X
+    s.meshes = {m};
+    add_tangents(s);
+    for (const auto& t : s.meshes[0].corner_tangents) {
+        near(t[0], -1, 1e-6, "the tangent follows U");
+        near(t[3], -1, 0, "a mirrored UV has the other side");
+    }
+    expect_same(compare_scenes(s, read_fbx(write_mesh_file(s)).scene), 1e-6, "tangents in the file");
+    s.meshes[0].uv_layers.clear();
+    refused([&] { add_tangents(s); }, "tangents without a UV", "no UV layer");
+}
+
+void clip_file() {
+    const Scene s = tube();
+    for (std::size_t i = 0; i < 2; ++i) {
+        const std::string bytes = write_clip_file(s, i);
+        const File file = read_fbx(bytes);
+        const Scene want = one_clip(s, i);
+        const Difference d = compare_scenes(want, file.scene, true);
+        expect_same(d, 1e-4, "clip " + s.clips[i].name);  // keys are floats
+        check(file.scene.meshes.empty(), "a clip file holds no mesh");
+        Mat4 last{};  // the head where the clip leaves it
+        for (std::size_t b = 0; b < 3; ++b) {
+            const std::size_t at = want.clips[0].frames * 3 + b;
+            const Mat4 local = compose(want.clips[0].translation[at], want.clips[0].rotation[at], want.clips[0].scale.empty() ? Double3{1, 1, 1} : want.clips[0].scale[at]);
+            last = b ? multiply(last, local) : local;
+        }
+        for (const std::size_t e : {3, 7, 11}) near(file.scene.bones[2].rest[e], last[e], 1e-9, "the pose without a time is the last key");
+        check(file.facts.warnings.empty(), "ufbx has nothing to say about the clip");
+        check(file.facts.curves == 4 * 9 && file.facts.animated_nodes == 4 && !file.facts.keys_differ, "nine curves for every node");
+        check(file.facts.key_times.size() == s.clips[i].frames + 1, "a key on every frame");
+        near(file.facts.key_times.back(), s.clips[i].frames / s.clips[i].fps, 1e-9, "the time of the last key");
+        near(file.facts.fps, s.clips[i].fps, 0, "the frame rate");
+        near(compare_motion(s, want, s, file.scene, 0), 0, 1e-3, "the moved vertices");
+    }
+    // Halfway between two keys the turning bone stands halfway: no jump where the angle passes 180 degrees.
+    const Scene between = read_fbx(write_clip_file(s, 0), 2).scene;
+    for (std::size_t k = 0; k <= 24; ++k) {
+        const Mat4 have = compose({}, between.clips[0].rotation[k * 3 + 1], {1, 1, 1}), want = compose({}, about(2, 20.0 * k), {1, 1, 1});
+        for (std::size_t e = 0; e < 16; ++e) near(have[e], want[e], 1e-6, "sample " + std::to_string(k) + " of the turn");
+    }
+}
+
+// Keys of a real clip whose packed form ufbx refused (code lengths that run from one table into the other).
+void packing() {
+    static constexpr int steps[] = {-2, 0, -2, 0, -2, -2, 0, 0, -2, 0, 2, 0, 0, 2, 2, 0, -2, 0, -4, 0, 2, 0, 0, -1, -2, 0, 0, 0, 2, 0, 2, -2, -2, 0, -2, 0, -2};
+    Scene s = tube();
+    Clip& c = s.clips[0];
+    const std::size_t keys = std::size(steps);
+    c.frames = static_cast<std::uint32_t>(keys - 1);
+    c.translation.assign(keys * 3, {});
+    c.rotation.assign(keys * 3, {0, 0, 0, 1});
+    c.scale.clear();
+    for (std::size_t k = 0; k < keys; ++k) c.translation[k * 3 + 1][0] = steps[k] * 1.1102230246251565e-14 / 100;
+    expect_same(compare_scenes(one_clip(s, 0), read_fbx(write_clip_file(s, 0)).scene, true), 1e-3, "an array that miniz packs in a form ufbx refuses");
+}
+
+void root() {
+    const Scene before = tube();
+    Scene s = before;
+    straighten_root(s);
+    const Mat4 want{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    for (std::size_t e = 0; e < 16; ++e) near(s.bones[0].rest[e], want[e], 1e-12, "the root stands along the axes of the world");
+    check(s.bones[1].rest == before.bones[1].rest, "no other bone moves");
+    for (std::size_t c = 0; c < 2; ++c) near(compare_motion(before, before, s, s, c), 0, 1e-9, "no vertex moves with a straight root");
+    s.clips[0].scale[0] = {2, 2, 2};
+    s.bones[0].rest = before.bones[0].rest;
+    refused([&] { straighten_root(s); }, "a root that is scaled", "scales the root");
+}
+
+// The comparison must see what is wrong, and how much.
+void comparison() {
+    const Scene a = tube();
+    const auto changed = [&](const std::function<void(Scene&)>& change) {
+        Scene b = tube();
+        change(b);
+        return compare_scenes(a, b);
+    };
+    near(worst(changed([](Scene& b) { b.meshes[0].positions[3][2] += 2e-5; }), "position_mm"), 0.02, 1e-9, "a vertex moved by 0.02 mm");
+    near(worst(changed([](Scene& b) { b.meshes[0].corner_normals[5] = {0, 0, 1}; }), "normal_deg"), 90, 1e-9, "a normal turned by 90 degrees");
+    near(worst(changed([](Scene& b) { b.meshes[0].uv_layers[0].values[2][1] += 0.001; }), "uv"), 0.001, 1e-12, "a UV moved by 0.001");
+    near(worst(changed([](Scene& b) { b.meshes[0].skin->weights[1].weight -= 0.01; }), "weight"), 0.01, 1e-12, "a weight changed by 0.01");
+    near(worst(changed([](Scene& b) { b.bones[2].rest[3] += 0.001; }), "bone_place_mm"), 1, 1e-9, "a bone moved by 1 mm");
+    near(worst(changed([](Scene& b) { b.bones[2].rest = multiply(b.bones[2].rest, compose({}, about(0, 0.01), {1, 1, 1})); }), "bone_turn_deg"), 0.01, 1e-9, "a bone turned by 0.01 degrees");
+    near(worst(changed([](Scene& b) { b.clips[0].translation[4][0] += 0.001; }), "clip_place_mm"), 1, 1e-9, "a key moved by 1 mm");
+    const auto says = [&](const char* what, const std::function<void(Scene&)>& change) { check(!changed(change).unequal.empty(), std::string("the comparison sees ") + what); };
+    says("a polygon turned round", [](Scene& b) { std::swap(b.meshes[0].corners[0], b.meshes[0].corners[1]); });
+    says("another material on a polygon", [](Scene& b) { b.meshes[0].face_materials[0] = 1; });
+    says("a flat polygon", [](Scene& b) { b.meshes[0].face_smooth[0] = 0; });
+    says("another parent", [](Scene& b) { b.bones[2].parent = 0; });
+    says("another bone name", [](Scene& b) { b.bones[2].name = "Head"; });
+    says("another map", [](Scene& b) { b.materials[0].normal_map = "other.png"; });
+    says("a missing clip", [](Scene& b) { b.clips.pop_back(); });
+    says("another frame rate", [](Scene& b) { b.clips[0].fps = 24; });
+    Scene moved = tube();
+    moved.clips[0].translation[3 * 5 + 2][0] += 0.01;  // the head, which holds the lid at 0.75, under a bone scaled by 1.1 along X
+    near(compare_motion(a, a, moved, moved, 0), 7.5 * 1.1, 1e-6, "a vertex held to three quarters moves by three quarters");
+}
+
+void save(const std::filesystem::path& path, const std::string& bytes) {
+    std::ofstream out(path, std::ios::binary);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (!out) throw std::runtime_error("Cannot write the fixture");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc == 3 && std::string(argv[1]) == "--scene") {
+            const std::filesystem::path dir(argv[2]);
+            const std::string good = serialize_scene(tube());
+            save(dir / "tube.uzscene", good);
+            save(dir / "cut.uzscene", good.substr(0, good.size() - 8));
+            return 0;
+        }
+        document();
+        mesh_file();
+        tangents();
+        clip_file();
+        packing();
+        root();
+        comparison();
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        ++failures;
+    }
+    if (failures) std::cerr << failures << " failed\n";
+    else std::cout << "fbx tests passed\n";
+    return failures ? 1 : 0;
+}

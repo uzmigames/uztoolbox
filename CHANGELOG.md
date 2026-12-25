@@ -25,6 +25,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
   sockets, collision boxes and LODs. `delivery.cook_uzengine` writes the UzEngine files of a delivery.
 - **Export:** `export.skinned_glb`, `export.textured_glb` and `export.skinned_textured_glb`, each verified by importing
   the written file again. `--preserve-normals` keeps authored normals.
+- **FBX:** `export.fbx` writes binary FBX (meshes, material slots, skeleton, weights, clips) from a `.uzscene` document,
+  without the Autodesk SDK and without Blender. Every file is read back with ufbx before it is published.
 - **UV:** `uv.charts_locked` (caller's seams), `uv.floor_repair`, `uv.charts_floor`, `uv.repair` (re-charts only the
   changed region) and `uv.checker` (checker images).
 - **Geometry:** `geometry.lod_chain` writes every level; `geometry.remesh` rebuilds a closed solid from voxels.

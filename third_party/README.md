@@ -134,6 +134,20 @@ list items, each value in backticks:
 - Compiled into `uzasset_core` as a separate object library with its warnings
   suppressed (`/W0`); Toolbox code keeps `/W4`. No local modification.
 
+## ufbx 0.14.3 (reads our FBX back)
+
+- SBOM component: `ufbx` `0.14.3` `MIT OR Unlicense`
+- SBOM notice: `Copyright (c) 2020 Samuli Raivio`
+- SBOM file: `ufbx/ufbx.c` `4e534839b4e5aeb713d223ce67afdb5bd0e73b262b348624e193b25c582fbc5b`
+- SBOM file: `ufbx/ufbx.h` `cbfd088001200dc081c52549bff20b004403b0e9b292dad8e9ec2a74d437cbb2`
+- SBOM file: `ufbx/LICENSE` `0dd48ebadf52273c736256325c8f078c03c8bb4facee22a4122de0ad3f615391`
+- Upstream: https://github.com/ufbx/ufbx/tree/v0.14.3
+- Copied byte-for-byte from https://raw.githubusercontent.com/ufbx/ufbx/v0.14.3/ (`ufbx.c`, `ufbx.h`,
+  `LICENSE`) on 2026-12-25; the licence was read there.
+- License: MIT or public domain (Unlicense), at the user's choice; used under MIT.
+- It only reads. The FBX writer (`src/fbx_write.cpp`) is our own code; no Autodesk SDK is used.
+- Compiled in `uzasset_third_party` with per-file `/W0`.
+
 ## Distribution
 
 Retain the full license and copyright notices with any redistributed executable.
