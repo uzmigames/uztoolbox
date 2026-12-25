@@ -170,6 +170,8 @@ V3 direction(const Fan& fan, std::array<std::int16_t, 2> pair) {
 
 }  // namespace
 
+constexpr double most_doubt = 1;  // Degrees
+
 PackedNormals pack_normals(const NormalSurface& surface, std::span<const std::array<double, 3>> corner_normals) {
     Fans fans(surface);
     PackedNormals out;
@@ -183,18 +185,21 @@ PackedNormals pack_normals(const NormalSurface& surface, std::span<const std::ar
     }
     // Where the faces round a point nearly cancel each other the axis is the rest of a rounding, and Blender's may point elsewhere.
     // There every corner gets the frame of its own face. That opens fans at the other ends of the edges, so look again.
+    // Only where a whole degree is in doubt: an edge marked sharp also parts the tangents of the normal map on both its sides,
+    // and that shows far more than a normal a few hundredths of a degree off.
     std::vector<Fan> all;
     for (bool again = true; again;) {
         again = false;
         all = fans.all(out.sharp);
         for (const Fan& fan : all) {
-            if (fan.corners.size() < 2 || fan.doubt < 0.002) continue;
+            if (fan.corners.size() < 2 || fan.doubt < most_doubt) continue;
             for (std::int32_t c : fan.corners) out.sharp[surface.corner_edge[c]] = out.sharp[fans.edge_before(c)] = 1;
             ++out.split;
             again = true;
         }
     }
     for (const Fan& fan : all) {
+        if (fan.corners.size() > 1 && fan.doubt > 0.01) ++out.unsure;
         V3 want{};
         for (std::int32_t c : fan.corners) want = want + unit(corner_normals[c]);
         want = unit(want);

@@ -609,6 +609,7 @@ private:
             layer("sharp_edge", 0, 1, n.sharp);
             std::ostringstream said;
             said << what << "the normals are packed so that they follow the pose, at most " << n.largest << " degrees off";
+            if (n.unsure) said << "; at " << n.unsure << " points whose faces nearly cancel each other Blender's rounding decides, up to 1 degree";
             if (n.split) said << "; at " << n.split << " folded points every face stands alone (marked sharp)";
             note(said.str());
         } else if (!m.corner_normals.empty()) layer("custom_normal", 7, 3, narrowed<float, 3>(m.corner_normals));
