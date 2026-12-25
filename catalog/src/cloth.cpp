@@ -335,7 +335,7 @@ void Cloth::collide(const Pose& from, const Pose& to, float before, float now) {
 }
 
 void Cloth::limit(const Pose& from, const Pose& to, float now) {
-    const __m128 t = _mm_set1_ps(now), one = _mm_set1_ps(1), tiny = _mm_set1_ps(kTiny), ground = _mm_set1_ps(floor), lost = _mm_set1_ps(kFar);
+    const __m128 t = _mm_set1_ps(now), one = _mm_set1_ps(1), tiny = _mm_set1_ps(kTiny), ground = _mm_set1_ps(floor + thickness_), lost = _mm_set1_ps(kFar);
     for (std::size_t i = 0; i < off_.size(); i += 4) {
         Four p = take(&at_[i]);
         const Four start = take(&from.at[i]), goal = more(start, less(take(&to.at[i]), start), t);
@@ -345,10 +345,17 @@ void Cloth::limit(const Pose& from, const Pose& to, float now) {
             const __m128 far = _mm_sqrt_ps(_mm_add_ps(dot(d, d), tiny)), in = _mm_cmplt_ps(far, ball);
             p = more(p, d, _mm_and_ps(in, _mm_sub_ps(_mm_div_ps(ball, far), one)));
         }
-        p.y = _mm_max_ps(p.y, _mm_min_ps(ground, goal.y));
+        p.y = _mm_max_ps(p.y, ground);
         const Four d = less(p, goal);
         const __m128 far = _mm_sqrt_ps(_mm_add_ps(dot(d, d), tiny)), most = _mm_loadu_ps(&reach_[i]);
         p = more(p, d, _mm_and_ps(_mm_cmpgt_ps(far, most), _mm_sub_ps(_mm_div_ps(most, far), one)));
+        if (const __m128 under = _mm_cmplt_ps(p.y, ground); _mm_movemask_ps(under)) {   // the clip carries it under the ground (a body that lies down): on the ground, as far as its limit lets it
+            const __m128 up = _mm_min_ps(_mm_sub_ps(ground, goal.y), most), side = _mm_sqrt_ps(_mm_max_ps(_mm_setzero_ps(), _mm_sub_ps(_mm_mul_ps(most, most), _mm_mul_ps(up, up))));
+            const __m128 x = _mm_sub_ps(p.x, goal.x), z = _mm_sub_ps(p.z, goal.z), flat = _mm_sqrt_ps(_mm_add_ps(_mm_add_ps(_mm_mul_ps(x, x), _mm_mul_ps(z, z)), tiny)), back = _mm_min_ps(one, _mm_div_ps(side, flat));
+            p.x = pick(under, _mm_add_ps(goal.x, _mm_mul_ps(x, back)), p.x);
+            p.y = pick(under, _mm_add_ps(goal.y, up), p.y);
+            p.z = pick(under, _mm_add_ps(goal.z, _mm_mul_ps(z, back)), p.z);
+        }
         const __m128 sound = _mm_and_ps(_mm_cmplt_ps(far, lost), _mm_cmpgt_ps(most, _mm_setzero_ps()));   // false for what is no number any more
         put(&at_[i], {pick(sound, p.x, goal.x), pick(sound, p.y, goal.y), pick(sound, p.z, goal.z), p.w});
     }
@@ -424,6 +431,8 @@ void Cloth::dress(const std::vector<Mass>& points, const Vertex* rest, Vertex* o
         const XMVECTOR n = XMVector3Normalize(normal[i]), t = XMVector3Normalize(tangent[i] - n * XMVector3Dot(n, tangent[i])), b = XMVector3Cross(n, t);
         turned[i] = {t * r.tangent.x + n * r.normal.x + b * r.across.x, t * r.tangent.y + n * r.normal.y + b * r.across.y, t * r.tangent.z + n * r.normal.z + b * r.across.z};
     }
+    // Threads hang off the sheet by up to a hand. What would go into the ground is pressed into the last millimetres above it; the deeper, the lower, so that folds that lie on each other stay in their order.
+    const float low = floor + thickness_, give = .05f;
     for (std::size_t i = 0; i < bind_.size(); ++i) {
         const auto& on = bind_[i];
         XMVECTOR p = XMVectorZero(), x = p, y = p, z = p;
@@ -436,6 +445,7 @@ void Cloth::dress(const std::vector<Mass>& points, const Vertex* rest, Vertex* o
         const auto goes = [&](const float* v) { return x * v[0] + y * v[1] + z * v[2]; };
         Vertex v = rest[i];
         XMStoreFloat3(&v.position, p + goes(&on.off.x));
+        if (const float deep = low - v.position.y; deep > 0) v.position.y = floor + thickness_ * give / (give + deep);
         XMStoreFloat3(&v.normal, XMVector3Normalize(goes(&rest[i].normal.x)));
         XMStoreFloat4(&v.tangent, XMVectorSetW(XMVector3Normalize(goes(&rest[i].tangent.x)), rest[i].tangent.w));
         v.joints = {};

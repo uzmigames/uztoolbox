@@ -2644,6 +2644,36 @@ void test_cloth(const fs::path& work) {
         CHECK(std::all_of(c.points().begin(), c.points().begin() + 45, [](const Mass& p) { return p.y > 1.2999f && p.y < 1.81f && std::abs(p.z) < 2; }));
     }
 
+    for (const float ground : {1.05f, 1.3f}) {   // a clip that lies under the ground, by less than a point may leave it and by more: up as far as it may, from the first step, and at rest there
+        auto s = hanging();
+        for (std::size_t i = 5; i < s.points.size(); ++i) s.max_distance[i] = .1f;
+        for (std::size_t t = 0; t < s.triangles.size(); t += 3) {   // a thread off the middle of every triangle
+            s.bind.push_back({s.triangles[t], s.triangles[t + 1], s.triangles[t + 2]});
+            s.bind_weight.push_back({1 / 3.f, 1 / 3.f, 1 / 3.f});
+            s.bind_off.push_back({.02f, -.1f, .02f});
+        }
+        Cloth c(s);
+        c.floor = ground;
+        const auto pose = standing(c, s);
+        const auto right = [&] {
+            for (std::size_t k = 5; k < 45; ++k) if (c.points()[k].y < std::min(ground, pose.at[k].y + .1f) - 1e-4f || between(c.points()[k], pose.at[k]) > .1001f) return false;
+            return sound(c);
+        };
+        c.reset(pose);
+        CHECK(pose.at[42].y < ground - .04f);
+        for (int i = 0; i < 300; ++i) {
+            c.step(pose, pose, {i < 150 ? 0.f : 12.f, 0, 0}, .8f, i * step, 0);
+            CHECK(right());
+            if (i == 140) CHECK(c.speed() < .05f);
+        }
+        std::vector<Vertex> rest(s.bind.size()), drawn(s.bind.size());
+        std::vector<Mass> points;
+        c.shown(pose, 1, points);
+        points[42].y = ground - .2f;   // and nothing that is drawn, also where a point could not come up
+        c.dress(points, rest.data(), drawn.data());
+        CHECK(!drawn.empty() && std::all_of(drawn.begin(), drawn.end(), [&](const Vertex& v) { return v.position.y > ground; }));
+    }
+
     // out of a file, with the clips
     auto s = hanging();
     s.rate = 90;

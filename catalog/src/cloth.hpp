@@ -30,7 +30,7 @@ public:
 
     std::vector<Mass>& points() { return at_; }
     std::size_t count() const { return count_; }
-    float floor = -1e9f;                                // nothing falls below it
+    float floor = -1e9f;                                // nothing goes below it, whatever the clip asks for, but what is sewn on
 
 private:
     struct alignas(16) Links { float rest[4], give[4]; std::uint32_t a[4], b[4]; };   // four that share no point: solved at once
