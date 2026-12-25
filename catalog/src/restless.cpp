@@ -14,14 +14,12 @@ Restless be_restless(App& app, int steps, unsigned seed, const std::function<voi
     Restless out;
     auto& r = app.renderer();
     constexpr int width = 960, height = 600;
-    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
-    Com<ID3D11Texture2D> screen;
-    Com<ID3D11RenderTargetView> target;
-    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target))) throw std::runtime_error("no memory for the picture");
+    const auto screen = r.device()->texture({.width = width, .height = height, .usage = gpu::Usage::RenderTarget});
+    const auto target = r.device()->view(screen, gpu::Usage::RenderTarget);
     const auto frames = [&](int count) {
         for (int i = 0; i < count; ++i, ++out.pictures) {
             app.poll();
-            app.draw_frame(target.Get(), width, height, .05f);
+            app.draw_frame(target, width, height, .05f);
         }
         out.most = std::max(out.most, r.video_memory());
     };

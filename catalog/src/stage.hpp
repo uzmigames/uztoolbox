@@ -59,7 +59,7 @@ public:
     void close();
     bool is_open() const { return vertices_ != nullptr; }
     const Set& set() const { return set_; }
-    ID3D11ShaderResourceView* draw(const Lens& lens, int width, int height, bool marked = false);   // marked: the chosen piece has a bright edge
+    gpu::View* draw(const Lens& lens, int width, int height, bool marked = false);   // marked: the chosen piece has a bright edge
 
     // A live set: its light is gathered round after round, so it is there at once and gets finer while nothing changes.
     static constexpr int kRounds = 96;
@@ -69,19 +69,19 @@ public:
     void changed();                                   // what Live has moved goes to the card, and the light begins again
     void choose(int piece) { chosen_ = piece + 1; }   // -1: none; -2 and less: one of the actors
     int piece_at(const Lens& lens, float x, float y, int width, int height);   // -1: the room
-    ID3D11Texture2D* drawn() const { return shown_.texture.Get(); }
+    gpu::Texture* drawn() const { return shown_.texture; }
     std::optional<float> distance_at(float x, float y);   // to what is seen there, 0 to 1 from the left and the top, in the last picture
 
 private:
-    struct Target { Com<ID3D11Texture2D> texture; Com<ID3D11RenderTargetView> rtv; Com<ID3D11ShaderResourceView> srv; int width = 0, height = 0; };
-    Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
+    struct Target { gpu::Ref<gpu::Texture> texture; gpu::Ref<gpu::View> rtv; gpu::Ref<gpu::View> srv; int width = 0, height = 0; };
+    Target target(int width, int height, gpu::Format format, int samples = 1);
     void resize(int width, int height);
-    void pass(ID3D11PixelShader* shader, const Target& to, const Target& from, const Target* glow = nullptr);
+    void pass(gpu::Shader* shader, const Target& to, const Target& from, const Target* glow = nullptr);
     static DirectX::XMFLOAT4X4 seen_through(const Lens& lens, int width, int height);
     void draw_pieces(const FrameData& frame, bool with_model, int chosen);
     void open_measured();
 
-    struct Shadow { Com<ID3D11DepthStencilView> dsv; Com<ID3D11ShaderResourceView> srv; int side = 0; };   // stage_light.cpp
+    struct Shadow { gpu::Ref<gpu::View> dsv; gpu::Ref<gpu::View> srv; int side = 0; };   // stage_light.cpp
     Shadow shadow(int side);
     void open_live();
     void prepare_light();
@@ -95,34 +95,29 @@ private:
     void draw_air(const Lens& lens);
 
     Renderer& renderer_;
-    ID3D11Device* device_;
-    ID3D11DeviceContext* context_;
-    Com<ID3D11VertexShader> vs_set_, vs_whole_;
-    Com<ID3D11PixelShader> ps_set_, ps_lens_, ps_bright_, ps_halve_, ps_double_, ps_finish_;
-    Com<ID3D11InputLayout> layout_;
-    Com<ID3D11Buffer> frame_, draw_, vertices_, indices_, parts_;
-    Com<ID3D11ShaderResourceView> parts_view_, round_, cube_;
-    Com<ID3D11SamplerState> tiling_, edge_, around_;
-    Com<ID3D11RasterizerState> both_sides_;
-    Com<ID3D11BlendState> opaque_, added_;
-    Com<ID3D11DepthStencilState> depth_on_, depth_off_;
+    gpu::Device* device_;
+    gpu::Context* context_;
+    gpu::Ref<gpu::Shader> vs_set_, vs_whole_;
+    gpu::Ref<gpu::Shader> ps_set_, ps_lens_, ps_bright_, ps_halve_, ps_double_, ps_finish_;
+    gpu::Ref<gpu::Layout> layout_;
+    gpu::Ref<gpu::Buffer> frame_, draw_, vertices_, indices_, parts_;
+    gpu::Ref<gpu::View> parts_view_, round_, cube_;
     Target samples_, folded_, open_, shown_, air_;   // air_: the light that hangs in it, at half the size
     std::vector<Target> glow_;
-    Com<ID3D11Texture2D> depth_;
-    Com<ID3D11DepthStencilView> dsv_;
+    gpu::Ref<gpu::Texture> depth_;
+    gpu::Ref<gpu::View> dsv_;
 
-    Com<ID3D11VertexShader> vs_cast_;
-    Com<ID3D11ComputeShader> cs_gather_, cs_bounce_, cs_forget_;
-    Com<ID3D11PixelShader> ps_round_, ps_smaller_, ps_rough_, ps_pick_, ps_air_;
-    Com<ID3D11InputLayout> cast_layout_;
-    Com<ID3D11SamplerState> nearer_;
-    Com<ID3D11Buffer> round_data_, look_data_, casts_, places_, points_, gathered_, shining_, beams_, air_data_;
-    Com<ID3D11ShaderResourceView> casts_view_, places_view_, points_view_, gathered_view_, shining_view_, sides_view_;
-    Com<ID3D11UnorderedAccessView> casts_to_, gathered_to_;
+    gpu::Ref<gpu::Shader> vs_cast_;
+    gpu::Ref<gpu::Shader> cs_gather_, cs_bounce_, cs_forget_;
+    gpu::Ref<gpu::Shader> ps_round_, ps_smaller_, ps_rough_, ps_pick_, ps_air_;
+    gpu::Ref<gpu::Layout> cast_layout_;
+    gpu::Ref<gpu::Buffer> round_data_, look_data_, casts_, places_, points_, gathered_, shining_, beams_, air_data_;
+    gpu::Ref<gpu::View> casts_view_, places_view_, points_view_, gathered_view_, shining_view_, sides_view_;
+    gpu::Ref<gpu::View> casts_to_, gathered_to_;
     Shadow shadow_, small_shadow_, beam_shadows_[4];
-    Com<ID3D11ShaderResourceView> beams_view_;
-    std::vector<Com<ID3D11RenderTargetView>> sides_;
-    Com<ID3D11DepthStencilView> sides_depth_;
+    gpu::Ref<gpu::View> beams_view_;
+    std::vector<gpu::Ref<gpu::View>> sides_;
+    gpu::Ref<gpu::View> sides_depth_;
     std::vector<Target> mirrors_;               // round_, one for every roughness
     Target few_;                                // the same small, for the rough ones and for the matt light
     std::vector<Lamp> lamps_;

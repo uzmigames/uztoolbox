@@ -19,66 +19,48 @@ add_link_options("$<$<CONFIG:Release>:/DEBUG:FULL;/OPT:REF;/OPT:ICF;/INCREMENTAL
 # Shaders become headers at build time: nothing to compile, or to miss, when the program starts.
 file(TO_CMAKE_PATH "$ENV{ProgramFiles\(x86\)}/Windows Kits/10/bin" KITS)
 find_program(FXC fxc REQUIRED HINTS "${KITS}/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64" "${KITS}/10.0.26100.0/x64" "${KITS}/10.0.22621.0/x64")
+find_program(DXC dxc REQUIRED HINTS "${KITS}/${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}/x64" "${KITS}/10.0.26100.0/x64" "${KITS}/10.0.22621.0/x64" NO_DEFAULT_PATH)   # the one of the Windows SDK, that signs what it makes
 set(SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 file(MAKE_DIRECTORY "${SHADER_DIR}")
 set(SHADER_HEADERS)
-foreach(entry VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
-        PSLit PSCloth PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth)
-    string(SUBSTRING ${entry} 0 1 stage)
-    string(TOLOWER ${stage} stage)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders.hlsl"
-        DEPENDS src/shaders.hlsl src/tiling.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
-foreach(entry VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish
-        VSCast CSGather CSBounce CSForget PSRound PSSmaller PSRough PSPick PSAir)
-    string(SUBSTRING ${entry} 0 1 stage)
-    string(TOLOWER ${stage} stage)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/stage.hlsl"
-        DEPENDS src/stage.hlsl VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
-foreach(entry VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
-    string(SUBSTRING ${entry} 0 1 stage)
-    string(TOLOWER ${stage} stage)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/render.hlsl"
-        DEPENDS src/render.hlsl src/shaders.hlsl src/tiling.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
-foreach(entry VSDay PSDay PSDayCut)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h" APPEND DEPENDS src/leaf.hlsli)
-endforeach()
-foreach(entry VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSBehind PSNear PSShow)
-    string(SUBSTRING ${entry} 0 1 stage)
-    string(TOLOWER ${stage} stage)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/arena.hlsl"
-        DEPENDS src/arena.hlsl src/skin.hlsli VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
-foreach(entry VSPlant VSEarth VSBehind HSEarth DSEarth PSCut PSCutOne PSLeaf PSHard PSEarth PSClouds PSPanorama PSSides PSBeams PSCount PSGather PSBloom PSBloomWide PSFilm CSMatter CSShine CSFollow)
-    string(SUBSTRING ${entry} 0 1 stage)
-    string(TOLOWER ${stage} stage)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /WX /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/photo.hlsl"
-        DEPENDS src/photo.hlsl src/shaders.hlsl src/tiling.hlsli src/eye.hlsli src/hair.hlsli VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
-foreach(entry PSEasu PSRcas)
-    add_custom_command(OUTPUT "${SHADER_DIR}/${entry}.h"
-        COMMAND "${FXC}" /nologo /O3 /T ps_5_0 /E ${entry} /Vn g_${entry} /Fh "${SHADER_DIR}/${entry}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/fsr.hlsl"
-        DEPENDS src/fsr.hlsl third_party/fsr1/ffx_a.h third_party/fsr1/ffx_fsr1.h VERBATIM)
-    list(APPEND SHADER_HEADERS "${SHADER_DIR}/${entry}.h")
-endforeach()
+# Every entry of a file twice: Shader Model 5.0 for Direct3D 11, and 6.6 for Direct3D 12, the one UzEngine compiles for (bindless.hlsli). <Entry>.hpp has both, as shader_<Entry>.
+function(shaders file)
+    cmake_parse_arguments(PARSE_ARGV 1 S "" "" "READS;ENTRIES")
+    foreach(entry ${S_ENTRIES})
+        string(SUBSTRING ${entry} 0 1 stage)
+        string(TOLOWER ${stage} stage)
+        set(out "${SHADER_DIR}/${entry}")
+        set(wx /WX)
+        if(file STREQUAL "fsr.hlsl")
+            set(wx)
+        endif()
+        add_custom_command(OUTPUT "${out}.h"
+            COMMAND "${FXC}" /nologo ${wx} /O3 /T ${stage}s_5_0 /E ${entry} /Vn g_${entry} /Fh "${out}.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/${file}"
+            DEPENDS src/${file} src/bindless.hlsli ${S_READS} VERBATIM)
+        add_custom_command(OUTPUT "${out}_6.h"
+            COMMAND "${DXC}" -nologo ${wx} -O3 -HV 2018 -D UZ_BINDLESS -Qstrip_debug -T ${stage}s_6_6 -E ${entry} -Vn g6_${entry} -Fh "${out}_6.h" "${CMAKE_CURRENT_SOURCE_DIR}/src/${file}"
+            DEPENDS src/${file} src/bindless.hlsli ${S_READS} VERBATIM)
+        file(CONFIGURE OUTPUT "${out}.hpp" CONTENT "#pragma once\n#include \"gpu.hpp\"\nusing BYTE = unsigned char;\n#include \"@entry@.h\"\n#include \"@entry@_6.h\"\ninline constexpr catalog::gpu::Code shader_@entry@{g_@entry@, sizeof g_@entry@, g6_@entry@, sizeof g6_@entry@};\n" @ONLY)
+        list(APPEND SHADER_HEADERS "${out}.h" "${out}_6.h")
+    endforeach()
+    set(SHADER_HEADERS ${SHADER_HEADERS} PARENT_SCOPE)
+endfunction()
+shaders(shaders.hlsl READS src/tiling.hlsli src/eye.hlsli src/hair.hlsli ENTRIES VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
+    PSLit PSCloth PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth)
+shaders(stage.hlsl ENTRIES VSSet PSSet VSWhole PSLens PSBright PSHalve PSDouble PSFinish VSCast CSGather CSBounce CSForget PSRound PSSmaller PSRough PSPick PSAir)
+shaders(render.hlsl READS src/shaders.hlsl src/tiling.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli src/leaf.hlsli
+    ENTRIES VSDay VSGround VSGrass VSSky PSDayCut PSDay PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
+shaders(arena.hlsl READS src/skin.hlsli ENTRIES VSWorld VSWorldShadow VSBody VSBodyShadow VSAll PSWorld PSBody PSBehind PSNear PSShow)
+shaders(photo.hlsl READS src/shaders.hlsl src/tiling.hlsli src/eye.hlsli src/hair.hlsli ENTRIES VSPlant VSEarth VSBehind HSEarth DSEarth PSCut PSCutOne PSLeaf PSHard PSEarth PSClouds PSPanorama
+    PSSides PSBeams PSCount PSGather PSBloom PSBloomWide PSFilm CSMatter CSShine CSFollow)
+shaders(fsr.hlsl READS third_party/fsr1/ffx_a.h third_party/fsr1/ffx_fsr1.h ENTRIES PSEasu PSRcas)
+shaders(ui.hlsl ENTRIES VSUi PSUi PSSmallerLevel)
 
 set(IMGUI third_party/imgui)
 add_library(catalog_imgui STATIC ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
-    ${IMGUI}/imgui_impl_win32.cpp ${IMGUI}/imgui_impl_dx11.cpp)
+    ${IMGUI}/imgui_impl_win32.cpp)
 target_include_directories(catalog_imgui SYSTEM PUBLIC ${IMGUI})
-target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS IMGUI_DISABLE_OBSOLETE_FUNCTIONS)
+target_compile_definitions(catalog_imgui PUBLIC IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS IMGUI_DISABLE_OBSOLETE_FUNCTIONS "ImDrawIdx=unsigned int")
 target_compile_options(catalog_imgui PRIVATE /W0)
 
 # Lua as C++: its errors are exceptions then, and pass through our functions without leaving anything behind.
@@ -91,16 +73,17 @@ target_compile_options(catalog_lua PRIVATE /W0 /TP)
 set(MESHOPT ../third_party/meshoptimizer)
 add_custom_target(catalog_version COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" VERBATIM)
-add_library(catalog_core STATIC src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
-    src/arena.cpp src/blockout.cpp src/motion.cpp src/play.cpp
+add_library(catalog_core STATIC src/rhi/dx11/device.cpp src/rhi/dx12/device.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/picture.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+    src/arena.cpp src/bench.cpp src/blockout.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
-target_link_libraries(catalog_core PUBLIC d3d11 dxgi windowscodecs ole32 shell32 xaudio2 dbghelp delayimp PRIVATE catalog_lua)
+target_link_libraries(catalog_core PUBLIC d3d11 d3d12 dxgi windowscodecs ole32 shell32 xaudio2 dbghelp delayimp PRIVATE catalog_lua)
 target_link_options(catalog_core INTERFACE /DELAYLOAD:dbghelp.dll)   # only the process that reads a fall needs it
 add_dependencies(catalog_core catalog_version)
 
-add_library(catalog_app STATIC src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/background.cpp src/moves_room.cpp src/restless.cpp)
+add_library(catalog_app STATIC src/ui_draw.cpp src/app.cpp src/app_ui.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/background.cpp src/moves_room.cpp src/restless.cpp)
+target_include_directories(catalog_app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui dwmapi user32 shell32 xinput)
 
 add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)
@@ -120,6 +103,8 @@ if(BUILD_TESTING)
     add_executable(catalog_tests tests/catalog_tests.cpp)
     target_link_libraries(catalog_tests PRIVATE catalog_app)
     target_compile_options(catalog_tests PRIVATE /W4 /permissive- /utf-8)
-    add_test(NAME catalog_tests COMMAND catalog_tests "${CMAKE_CURRENT_BINARY_DIR}/test-work")
-    set_tests_properties(catalog_tests PROPERTIES TIMEOUT 120)
+    foreach(backend d3d11 d3d12)
+        add_test(NAME catalog_tests_${backend} COMMAND catalog_tests "${CMAKE_CURRENT_BINARY_DIR}/test-work-${backend}" --backend ${backend})
+    endforeach()
+    set_tests_properties(catalog_tests_d3d11 catalog_tests_d3d12 PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
 endif()

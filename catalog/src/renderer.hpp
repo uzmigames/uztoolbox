@@ -1,17 +1,12 @@
-// The studio of the catalogue on Direct3D 11: one model on the card, drawn on request into a picture the window shows.
+// The studio of the catalogue: one model on the card, drawn on request into a picture the window shows.
 #pragma once
 #include "cloth.hpp"
-
-#include <d3d11_1.h>
-#include <dxgi1_4.h>
-#include <wrl/client.h>
+#include "gpu.hpp"
 
 #include <memory>
 #include <optional>
 
 namespace catalog {
-
-template <class T> using Com = Microsoft::WRL::ComPtr<T>;
 
 enum class Mode { Textured, Clay, Wire, Uv, Render };   // Render: out of doors, with a sun and a sky (renderer_day.cpp); all others in the studio
 enum Map : unsigned { MapColor = 1, MapNormal = 2, MapOrm = 4, MapAo = 8, MapGlow = 16, MapAll = 31 };
@@ -61,20 +56,21 @@ struct View {
 };
 
 struct Texture {
-    Com<ID3D11Texture2D> texture;
-    Com<ID3D11ShaderResourceView> view, picture;   // as the material reads it; as stored, for the interface
+    gpu::Ref<gpu::Texture> texture;
+    gpu::Ref<gpu::View> view, picture;   // as the material reads it; as stored, for the interface
     int width = 0, height = 0;
     Texel texel = Texel::Color;
 };
 
 class Renderer {
 public:
+    static inline uz::RHIDeviceDesc wanted;   // the card and how to talk to it, of every Renderer that is made after it was set
     Renderer();
     ~Renderer();
-    ID3D11Device* device() const { return device_.Get(); }
-    ID3D11DeviceContext* context() const { return context_.Get(); }
+    gpu::Device* device() const { return device_.get(); }
+    gpu::Context* context() const { return context_; }
 
-    struct Brought { std::vector<Texture> maps; Com<ID3D11Buffer> vertices, indices; };
+    struct Brought { std::vector<Texture> maps; gpu::Ref<gpu::Buffer> vertices, indices; };
     // By any thread: what is heavy of a model, put on the card so that the drawing does not wait for it. None: there was no room, open() tries it all again when the open one is gone.
     std::optional<Brought> bring(Model& model);
     void open(Model&& model, bool painted, std::optional<Brought> brought = {});   // releases the model on the card first
@@ -89,14 +85,21 @@ public:
     bool move_cloth(View& view, float seconds, float rate);
     void settle_cloth(View& view);    // as it is there when the clip was played up to that time: always the same picture
     const Wardrobe* cloth() const { return wardrobe_.get(); }   // none: the model has no cloth
+    bool begin_clock();               // of one picture: laps() after it are what each part of it took on the card
+    void lap(const char* name);
+    void end_clock();
+    struct Lap { std::string name; double ms; };
+    const std::vector<Lap>& laps() const { return laps_; }
+    void flush() { context_->flush(); }
+    bool timing() const { return timing_; }   // the card has not told yet: frame_ms() asks it
     double frame_ms();                // what the card needed for the last measured picture; 0: not known yet
     unsigned maps() const { return available_; }        // which maps the model has
     const Texture* map_picture(const std::string& kind, const std::string& set, DirectX::XMFLOAT4& mask) const;
 
     // scale below 1: drawn that much smaller and brought to full size by FSR 1, for a picture that moves
-    ID3D11ShaderResourceView* draw(const View& view, int width, int height, float scale = 1);
-    Picture read_back(ID3D11Texture2D* texture);
-    ID3D11Texture2D* drawn() const { return shown_.Get(); }
+    gpu::View* draw(const View& view, int width, int height, float scale = 1);
+    Picture read_back(gpu::Texture* texture);
+    gpu::Texture* drawn() const { return shown_; }
     // Mode::Render: the camera of the view gets its eye, as draw() does it; whoever asks the camera where something is asks after this.
     void stand(View& view) const;
     bool unfinished() const { return day_ && (day_->left > 0 || day_->rounds < day_->wanted); }   // drawn again, the same view gets better: more of the sky, softer edges
@@ -106,22 +109,22 @@ public:
     bool leave_day();                 // gives back what Mode::Render holds; true: it held something, and what it drew last is gone
 
     Texture upload(const Picture& picture, Texel texel, bool mipmaps, bool beside = false);   // beside: by any thread; its smaller levels are for the drawing thread to make
-    void begin_picture_ui(ID3D11ShaderResourceView* source, const DirectX::XMFLOAT4& mask);   // inside an ImGui callback
-    std::uint64_t video_memory() const;   // dedicated bytes this process uses, from DXGI
+    void begin_picture_ui(gpu::View* source, const DirectX::XMFLOAT4& mask);   // inside an ImGui callback
+    std::uint64_t video_memory() const;   // dedicated bytes this process uses
 
 private:
-    struct Target { Com<ID3D11Texture2D> texture; Com<ID3D11RenderTargetView> rtv; Com<ID3D11ShaderResourceView> srv; };
+    struct Target { gpu::Ref<gpu::Texture> texture; gpu::Ref<gpu::View> rtv; gpu::Ref<gpu::View> srv; };
     struct Canvas {   // what a picture of one size needs
         int width = 0, height = 0;
         Target color, shown;   // with its samples; resolved
-        Com<ID3D11Texture2D> depth;
-        Com<ID3D11DepthStencilView> dsv;
+        gpu::Ref<gpu::Texture> depth;
+        gpu::Ref<gpu::View> dsv;
     };
     static constexpr int kSides = 32, kRounds = 32;   // sides of the sky; pictures of a view at rest that are brought together
     struct Depths {   // what lies in the way of one light, or of several of the same size
-        Com<ID3D11Texture2D> texture;
-        std::vector<Com<ID3D11DepthStencilView>> dsv;
-        Com<ID3D11ShaderResourceView> srv;
+        gpu::Ref<gpu::Texture> texture;
+        std::vector<gpu::Ref<gpu::View>> dsv;
+        gpu::Ref<gpu::View> srv;
     };
     struct Outdoors;       // of a scene that is lit like a photograph (renderer_photo.cpp)
     struct PhotoShaders;
@@ -129,12 +132,12 @@ private:
         std::shared_ptr<Outdoors> outdoors;
         Depths sun, sky, under;       // under: seen from below, for what grows on the ground
         int width = 0, height = 0;    // of the whole picture; one that moves takes a corner of it
-        Com<ID3D11Texture2D> light, depth;
-        Com<ID3D11RenderTargetView> light_rtv;
-        Com<ID3D11ShaderResourceView> light_srv;
-        Com<ID3D11DepthStencilView> depth_dsv, depth_kept;   // kept: it can be read while it is used
-        Com<ID3D11ShaderResourceView> depth_srv;
-        Com<ID3D11ShaderResourceView> air, ground_colour, ground_shape;   // the sky of this weather; our photographs of ground
+        gpu::Ref<gpu::Texture> light, depth;
+        gpu::Ref<gpu::View> light_rtv;
+        gpu::Ref<gpu::View> light_srv;
+        gpu::Ref<gpu::View> depth_dsv, depth_kept;   // kept: it can be read while it is used
+        gpu::Ref<gpu::View> depth_srv;
+        gpu::Ref<gpu::View> air, ground_colour, ground_shape;   // the sky of this weather; our photographs of ground
         int air_of = -1, sun_size = 0;
         bool ground_asked = false;
         Target sum, halo, halo_temp, whole, part;   // the rounds so far; what shines beyond white; the finished picture, and the small one of what moves
@@ -146,33 +149,29 @@ private:
         bool sun_drawn = false;
         DirectX::XMFLOAT2 planes{0, 0};   // the nearest and the farthest that the last picture shows
         View view;                    // of the last picture
-        Com<ID3D11ShaderResourceView> shown;
+        gpu::Ref<gpu::View> shown;
         int view_width = 0, view_height = 0, rounds = 0, wanted = kRounds;
     };
     struct DayShaders {   // made at the first picture, then kept
-        Com<ID3D11VertexShader> model, ground, sky, grass;
-        Com<ID3D11PixelShader> cut, lit, earth, blade, behind, average, glare, glare_wide, develop;
-        Com<ID3D11Buffer> constants;
-        Com<ID3D11SamplerState> outside;
-        Com<ID3D11BlendState> mix;
+        gpu::Ref<gpu::Shader> model, ground, sky, grass;
+        gpu::Ref<gpu::Shader> cut, lit, earth, blade, behind, average, glare, glare_wide, develop;
+        gpu::Ref<gpu::Buffer> constants;
     };
     void enter_day(int width, int height);
     void day_canvas(int width, int height);
     const Target& day_picture(bool reduced, int width, int height);
-    ID3D11ShaderResourceView* show_day(bool reduced, int width, int height, int full_width, int full_height, bool measure);
+    gpu::View* show_day(bool reduced, int width, int height, int full_width, int full_height, bool measure);
     bool like_a_photograph(const View& view) const;
     void enter_photo();
     void forget_mesh();
     void draw_standing(int as, unsigned which, const DirectX::XMFLOAT4X4& clip, float pixels, float fine, float least);
-    ID3D11ShaderResourceView* draw_photo(const View& view, int width, int height, float scale);
+    gpu::View* draw_photo(const View& view, int width, int height, float scale);
     Depths depths(int size, int count);
     void load_ground();
-    Com<ID3D11ShaderResourceView> pictures(const std::vector<Picture>& layers, bool colour);
-    ID3D11ShaderResourceView* draw_day(const View& view, int width, int height, float scale);
+    gpu::Ref<gpu::View> pictures(const std::vector<Picture>& layers, bool colour);
+    gpu::View* draw_day(const View& view, int width, int height, float scale);
     void pose(const View& view);
-    bool begin_clock();
-    void end_clock();
-    Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
+    Target target(int width, int height, gpu::Format format, int samples = 1);
     void resize(Canvas& canvas, int width, int height);
     void enlarge(const Canvas& from, int width, int height);   // into large_
     void upload_mesh(Brought* brought = nullptr);
@@ -181,33 +180,29 @@ private:
     void draw_shadows(const View& view);
     void draw_uv(const View& view, int width, int height);
     void draw_lines(const std::vector<DirectX::XMFLOAT3>& points, const DirectX::XMFLOAT4& color);
-    void fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int width, int height);
+    void fill(gpu::Shader* shader, const Target& to, gpu::View* from, int width, int height);
 
-    Com<ID3D11Device> device_;
-    Com<ID3D11DeviceContext> context_;
-    Com<IDXGIAdapter3> adapter_;
-    Com<ID3D11VertexShader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_;
-    Com<ID3D11PixelShader> ps_lit_, ps_cloth_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_depth_, ps_easu_, ps_rcas_;
-    Com<ID3D11InputLayout> mesh_layout_, line_layout_;
-    Com<ID3D11Buffer> frame_, object_, vertices_, indices_, bones_, lines_, uv_edges_;
-    Com<ID3D11ShaderResourceView> bones_view_;
-    Com<ID3D11SamplerState> aniso_, bilinear_;
-    Com<ID3D11RasterizerState> cull_back_, cull_front_, cull_none_, behind_, wire_;
-    Com<ID3D11BlendState> opaque_, over_, darkest_;
-    Com<ID3D11DepthStencilState> depth_on_, depth_read_, depth_off_;
-    Com<ID3D11Texture2D> shadow_depth_;
-    Com<ID3D11DepthStencilView> shadow_dsv_;
-    Com<ID3D11ShaderResourceView> shadow_srv_;
+    std::unique_ptr<gpu::Device> device_;   // before all that lies on it
+    gpu::Context* context_ = nullptr;
+    gpu::Ref<gpu::Shader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_;
+    gpu::Ref<gpu::Shader> ps_lit_, ps_cloth_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_depth_, ps_easu_, ps_rcas_;
+    gpu::Ref<gpu::Layout> mesh_layout_, line_layout_;
+    gpu::Ref<gpu::Buffer> frame_, object_, vertices_, indices_, bones_, lines_, uv_edges_;
+    gpu::Ref<gpu::View> bones_view_;
+    gpu::Ref<gpu::Texture> shadow_depth_;
+    gpu::Ref<gpu::View> shadow_dsv_;
+    gpu::Ref<gpu::View> shadow_srv_;
     Target moments_, moments_temp_, contact_, contact_temp_;
     Canvas full_, small_;          // small_ is made with the first picture that moves
     Target enlarged_, large_;      // of FSR, before and after its sharpening
     int large_width_ = 0, large_height_ = 0;
-    Com<ID3D11Texture2D> shown_;   // the last picture: of full_ or large_
-    UINT uv_edge_count_ = 0;
+    gpu::Ref<gpu::Texture> shown_;   // the last picture: of full_ or large_
+    unsigned uv_edge_count_ = 0;
 
     Model model_;
     std::optional<Mesh> whole_mesh_;   // the model's own mesh while a level of detail is on the card
-    Com<ID3D11Query> clock_, clock_start_, clock_end_;
+    std::vector<Lap> laps_;
+    bool ticking_ = false;
     bool timing_ = false, first_time_ = true;   // the first picture of a mesh also brings it to the card: not counted
     double frame_ms_ = 0;
     bool away_ = false;
@@ -220,7 +215,7 @@ private:
     float posed_time_ = 0;
     unsigned posed_cloth_ = 0;     // 0: on the bones
     std::unique_ptr<Wardrobe> wardrobe_;   // only for a model with cloth
-    Com<ID3D11Buffer> dressed_;    // its vertices, where they are now
+    gpu::Ref<gpu::Buffer> dressed_;    // its vertices, where they are now
     DirectX::XMFLOAT4 shadow_key_{0, 0, 0, 0};
     DirectX::XMFLOAT4X4 light_{};
     DirectX::XMFLOAT4 floor_{0, 0, 0, 0};

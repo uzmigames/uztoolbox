@@ -1,5 +1,6 @@
 // The test ground of the player animations: a body on blocks under a sun, or on a dark stage. Its own picture; the studio of the models is not touched by it.
-cbuffer Frame : register(b0) {
+#include "bindless.hlsli"
+cbuffer Frame : BLOCK(0) {
     float4x4 view_proj, sun_near, sun_far;
     float3 eye; float stage;                 // stage: 0 the yard by day, 1 the dark stage
     float3 sun; float edge;
@@ -9,17 +10,17 @@ cbuffer Frame : register(b0) {
     float far_plane, normal_way, ao_reach, body_only;
 };
 struct Bone { float4 x, y, z; };
-StructuredBuffer<Bone> bones : register(t0);
-Texture2D colour_map : register(t1);
-Texture2D normal_map : register(t2);
-Texture2D orm_map : register(t3);
-Texture2DArray<float> shadows : register(t4);
-Texture2DMS<float, 4> depth_map : register(t5);
-Texture2D<float4> light_map : register(t6);
-Texture2D<float2> ao_map : register(t7);
+BOUND StructuredBuffer<Bone> bones SLOT(0);
+BOUND Texture2D colour_map SLOT(1);
+BOUND Texture2D normal_map SLOT(2);
+BOUND Texture2D orm_map SLOT(3);
+BOUND Texture2DArray<float> shadows SLOT(4);
+BOUND Texture2DMS<float, 4> depth_map SLOT(5);
+BOUND Texture2D<float4> light_map SLOT(6);
+BOUND Texture2D<float2> ao_map SLOT(7);
 SamplerState smooth_repeat : register(s0);
-SamplerComparisonState in_shadow : register(s1);
-SamplerState smooth_clamp : register(s2);
+SamplerComparisonState in_shadow : register(s6);
+SamplerState smooth_clamp : register(s1);
 
 static const float PI = 3.14159265;
 #include "skin.hlsli"

@@ -130,8 +130,8 @@ void App::ui() {
     }
     if (!window_open_ && source_.texture) {
         source_ = {};
-        renderer_.context()->ClearState();
-        renderer_.context()->Flush();
+        renderer_.context()->reset();
+        renderer_.context()->flush();
     }
     if (!(renderer_.model() && in_area() && !in_screenshots() && (!in_process() || on_model())) && renderer_.leave_day()) model_changed_ = true;   // so are the shadows of a model that is not looked at
     const auto screen = ImGui::GetIO().DisplaySize;
@@ -390,7 +390,7 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
     if (!sub && entry.scenery)
         for (const auto& m : entry.models) if (!m.picture.empty()) { face = &m; break; }
     const auto* t = tile(entry, *face);
-    if (t && t->texture.picture) draw->AddImageRounded(reinterpret_cast<ImTextureID>(t->texture.picture.Get()), lo, hi, {0, 0}, {1, 1}, IM_COL32_WHITE, px(3));
+    if (t && t->texture.picture) draw->AddImageRounded(reinterpret_cast<ImTextureID>(t->texture.picture.get()), lo, hi, {0, 0}, {1, 1}, IM_COL32_WHITE, px(3));
     else draw->AddRectFilled(lo, hi, IM_COL32(0x3f, 0x40, 0x44, 255), px(3));
     const float x = hi.x + px(9), room = end.x - x - pad, line = ImGui::GetTextLineHeight();
     if (sub) {
@@ -614,13 +614,13 @@ void App::toolbar(ImVec2 at, float width, float height) {
 }
 
 void App::picture(ImDrawList* draw, const Texture& texture, ImVec2 lo, ImVec2 hi, ImVec2 uv0, ImVec2 uv1, DirectX::XMFLOAT4 mask) {
-    struct Data { Renderer* renderer; ID3D11ShaderResourceView* view; DirectX::XMFLOAT4 mask; };
-    const Data data{&renderer_, texture.picture.Get(), mask};
+    struct Data { Renderer* renderer; gpu::View* view; DirectX::XMFLOAT4 mask; };
+    const Data data{&renderer_, texture.picture.get(), mask};
     draw->AddCallback([](const ImDrawList*, const ImDrawCmd* cmd) {
         const auto& d = *static_cast<const Data*>(cmd->UserCallbackData);
         d.renderer->begin_picture_ui(d.view, d.mask);
     }, const_cast<Data*>(&data), sizeof data);
-    draw->AddImage(reinterpret_cast<ImTextureID>(texture.picture.Get()), lo, hi, uv0, uv1);
+    draw->AddImage(reinterpret_cast<ImTextureID>(texture.picture.get()), lo, hi, uv0, uv1);
     draw->AddCallback(ImGui::GetPlatformIO().DrawCallback_ResetRenderState);
 }
 

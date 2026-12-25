@@ -16,27 +16,24 @@ public:
     void set_body(const Skeleton& skeleton, const BodyMesh& body, const std::map<std::string, Picture>& maps);
     void set_world(const Blockout& world);
     struct Shot { Eye eye; Vec3 focus; bool stage = false; bool body = true; };   // focus: where the body stands, for its shadows
-    ID3D11ShaderResourceView* draw(const Shot& shot, const std::vector<Matrix34>& bones, int width, int height);
-    ID3D11Texture2D* drawn() const { return shown_.texture.Get(); }
+    gpu::View* draw(const Shot& shot, const std::vector<Matrix34>& bones, int width, int height);
+    gpu::Texture* drawn() const { return shown_.texture; }
 
 private:
-    struct Target { Com<ID3D11Texture2D> texture; Com<ID3D11RenderTargetView> rtv; Com<ID3D11ShaderResourceView> srv; };
-    Target target(int width, int height, DXGI_FORMAT format, int samples);
+    struct Target { gpu::Ref<gpu::Texture> texture; gpu::Ref<gpu::View> rtv; gpu::Ref<gpu::View> srv; };
+    Target target(int width, int height, gpu::Format format, int samples);
     void resize(int width, int height);
     Renderer* renderer_;
-    Com<ID3D11VertexShader> vs_world_, vs_world_shadow_, vs_body_, vs_body_shadow_, vs_all_;
-    Com<ID3D11PixelShader> ps_world_, ps_body_, ps_behind_, ps_near_, ps_show_;
-    Com<ID3D11InputLayout> world_layout_, body_layout_;
-    Com<ID3D11Buffer> frame_, bones_, body_vertices_, body_indices_, world_vertices_, world_indices_;
-    Com<ID3D11ShaderResourceView> bones_view_, shadow_view_, depth_view_;
-    Com<ID3D11Texture2D> shadow_, depth_;
-    Com<ID3D11DepthStencilView> shadow_to_[2], depth_to_;
-    Com<ID3D11SamplerState> repeat_, compare_, clamp_;
-    Com<ID3D11RasterizerState> solid_, casting_;
-    Com<ID3D11DepthStencilState> depth_on_, depth_last_, depth_off_;
+    gpu::Ref<gpu::Shader> vs_world_, vs_world_shadow_, vs_body_, vs_body_shadow_, vs_all_;
+    gpu::Ref<gpu::Shader> ps_world_, ps_body_, ps_behind_, ps_near_, ps_show_;
+    gpu::Ref<gpu::Layout> world_layout_, body_layout_;
+    gpu::Ref<gpu::Buffer> frame_, bones_, body_vertices_, body_indices_, world_vertices_, world_indices_;
+    gpu::Ref<gpu::View> bones_view_, shadow_view_, depth_view_;
+    gpu::Ref<gpu::Texture> shadow_, depth_;
+    gpu::Ref<gpu::View> shadow_to_[2], depth_to_;
     Target light_, resolved_, near_, shown_;
     Texture colour_, normal_, orm_;
-    UINT body_count_ = 0, world_count_ = 0;
+    unsigned body_count_ = 0, world_count_ = 0;
     int width_ = 0, height_ = 0;
     float edge_ = 60;
 };

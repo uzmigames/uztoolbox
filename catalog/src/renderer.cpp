@@ -1,29 +1,30 @@
 #include "renderer_tools.hpp"
 
-#include "shaders/PSBlur.h"
-#include "shaders/PSContact.h"
-#include "shaders/PSCloth.h"
-#include "shaders/PSCutout.h"
-#include "shaders/PSEasu.h"
-#include "shaders/PSFloor.h"
-#include "shaders/PSLine.h"
-#include "shaders/PSLit.h"
-#include "shaders/PSMomentsH.h"
-#include "shaders/PSMomentsV.h"
-#include "shaders/PSPicture.h"
-#include "shaders/PSPictureUi.h"
-#include "shaders/PSDepth.h"
-#include "shaders/PSRcas.h"
-#include "shaders/VSDepth.h"
-#include "shaders/VSFloor.h"
-#include "shaders/VSLine.h"
-#include "shaders/VSLit.h"
-#include "shaders/VSPicture.h"
-#include "shaders/VSScreen.h"
-#include "shaders/VSUv.h"
+#include "shaders/PSBlur.hpp"
+#include "shaders/PSContact.hpp"
+#include "shaders/PSCloth.hpp"
+#include "shaders/PSCutout.hpp"
+#include "shaders/PSEasu.hpp"
+#include "shaders/PSFloor.hpp"
+#include "shaders/PSLine.hpp"
+#include "shaders/PSLit.hpp"
+#include "shaders/PSMomentsH.hpp"
+#include "shaders/PSMomentsV.hpp"
+#include "shaders/PSPicture.hpp"
+#include "shaders/PSPictureUi.hpp"
+#include "shaders/PSDepth.hpp"
+#include "shaders/PSRcas.hpp"
+#include "shaders/VSDepth.hpp"
+#include "shaders/VSFloor.hpp"
+#include "shaders/VSLine.hpp"
+#include "shaders/VSLit.hpp"
+#include "shaders/VSPicture.hpp"
+#include "shaders/VSScreen.hpp"
+#include "shaders/VSUv.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -92,19 +93,21 @@ void XM_CALLCONV Camera::ray(float x, float y, float aspect, XMVECTOR& from, XMV
 }
 
 Renderer::Renderer() {
-    const D3D_FEATURE_LEVEL wanted[] = {D3D_FEATURE_LEVEL_11_0};
-    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, wanted, 1,
-                                   D3D11_SDK_VERSION, &device_, nullptr, &context_);
-    if (FAILED(hr))   // no usable card (a remote session, a test machine): the software renderer draws the same picture
-        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, wanted, 1, D3D11_SDK_VERSION,
-                               &device_, nullptr, &context_);
-    check(hr, "no Direct3D 11 device");
-    fall::card_of(device_.Get());
-    Com<IDXGIDevice> dxgi;
-    Com<IDXGIAdapter> adapter;
-    if (SUCCEEDED(device_.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter))) adapter.As(&adapter_);
+    auto card = wanted;
+    card.onError = fall::card;
+    try {
+        device_ = std::make_unique<gpu::Device>(card);
+    } catch (const std::runtime_error& e) {   // no Shader Model 6.6 here: Direct3D 11 draws the same picture
+        if (card.backend == uz::RHIBackend::DX11) throw;
+        fall::note("Direct3D 11 in place of 12: %s", e.what());
+        std::fprintf(stderr, "UzCatalog: Direct3D 11 in place of 12: %s\n", e.what());
+        card.backend = uz::RHIBackend::DX11;
+        device_ = std::make_unique<gpu::Device>(card);
+    }
+    context_ = &device_->context();
+    fall::card_of(&device_->rhi());
 
-#define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &member), "shader " #name)
+#define SHADER(kind, member, name) member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
     SHADER(Vertex, vs_lit_, VSLit); SHADER(Vertex, vs_depth_, VSDepth); SHADER(Vertex, vs_screen_, VSScreen);
     SHADER(Vertex, vs_floor_, VSFloor); SHADER(Vertex, vs_line_, VSLine); SHADER(Vertex, vs_uv_, VSUv); SHADER(Vertex, vs_picture_, VSPicture);
     SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cloth_, PSCloth); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
@@ -112,94 +115,41 @@ Renderer::Renderer() {
     SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi); SHADER(Pixel, ps_depth_, PSDepth);
     SHADER(Pixel, ps_easu_, PSEasu); SHADER(Pixel, ps_rcas_, PSRcas);
 #undef SHADER
-    const D3D11_INPUT_ELEMENT_DESC mesh[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, tangent), D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv), D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"JOINTS", 0, DXGI_FORMAT_R16G16B16A16_UINT, 0, offsetof(Vertex, joints), D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"WEIGHTS", 0, DXGI_FORMAT_R16G16B16A16_UNORM, 0, offsetof(Vertex, weights), D3D11_INPUT_PER_VERTEX_DATA, 0}};
-    check(device_->CreateInputLayout(mesh, ARRAYSIZE(mesh), g_VSLit, sizeof(g_VSLit), &mesh_layout_), "mesh layout");
-    check(device_->CreateInputLayout(mesh, 1, g_VSLine, sizeof(g_VSLine), &line_layout_), "line layout");
-    frame_ = buffer(device_.Get(), sizeof(FrameData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
-    object_ = buffer(device_.Get(), sizeof(ObjectData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
+    mesh_layout_ = device_->layout({{"POSITION", 0, gpu::Format::RGB32Float, offsetof(Vertex, position)}, {"NORMAL", 0, gpu::Format::RGB32Float, offsetof(Vertex, normal)},
+                                    {"TANGENT", 0, gpu::Format::RGBA32Float, offsetof(Vertex, tangent)}, {"TEXCOORD", 0, gpu::Format::RG32Float, offsetof(Vertex, uv)},
+                                    {"JOINTS", 0, gpu::Format::RGBA16Uint, offsetof(Vertex, joints)}, {"WEIGHTS", 0, gpu::Format::RGBA16Unorm, offsetof(Vertex, weights)}});
+    line_layout_ = device_->layout({{"POSITION", 0, gpu::Format::RGB32Float, 0}});
+    frame_ = device_->constants(sizeof(FrameData));
+    object_ = device_->constants(sizeof(ObjectData));
 
-    D3D11_SAMPLER_DESC s{D3D11_FILTER_ANISOTROPIC, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP,
-                         0, 8, D3D11_COMPARISON_NEVER, {}, 0, D3D11_FLOAT32_MAX};
-    check(device_->CreateSamplerState(&s, &aniso_), "sampler");
-    s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-    s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-    check(device_->CreateSamplerState(&s, &bilinear_), "sampler");
-
-    D3D11_RASTERIZER_DESC r{D3D11_FILL_SOLID, D3D11_CULL_BACK, TRUE, 0, 0, 0, TRUE, FALSE, TRUE, FALSE};   // glTF faces turn counter-clockwise
-    check(device_->CreateRasterizerState(&r, &cull_back_), "rasterizer");
-    r.CullMode = D3D11_CULL_FRONT;
-    check(device_->CreateRasterizerState(&r, &cull_front_), "rasterizer");
-    r.CullMode = D3D11_CULL_NONE;
-    check(device_->CreateRasterizerState(&r, &cull_none_), "rasterizer");
-    r.DepthBias = 64;
-    r.SlopeScaledDepthBias = 1.5f;
-    check(device_->CreateRasterizerState(&r, &behind_), "rasterizer");
-    r.DepthBias = 0;
-    r.SlopeScaledDepthBias = 0;
-    r.FillMode = D3D11_FILL_WIREFRAME;
-    check(device_->CreateRasterizerState(&r, &wire_), "rasterizer");
-
-    D3D11_BLEND_DESC b{};
-    auto& t = b.RenderTarget[0];
-    t = {FALSE, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
-    check(device_->CreateBlendState(&b, &opaque_), "blend");
-    t = {TRUE, D3D11_BLEND_SRC_ALPHA, D3D11_BLEND_INV_SRC_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_ZERO, D3D11_BLEND_ONE, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
-    check(device_->CreateBlendState(&b, &over_), "blend");
-    t.SrcBlend = t.DestBlend = t.SrcBlendAlpha = t.DestBlendAlpha = D3D11_BLEND_ONE;
-    t.BlendOp = t.BlendOpAlpha = D3D11_BLEND_OP_MAX;
-    check(device_->CreateBlendState(&b, &darkest_), "blend");
-
-    D3D11_DEPTH_STENCIL_DESC d{};
-    d.DepthEnable = TRUE;
-    d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-    d.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-    check(device_->CreateDepthStencilState(&d, &depth_on_), "depth");
-    d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-    check(device_->CreateDepthStencilState(&d, &depth_read_), "depth");
-    d.DepthEnable = FALSE;
-    check(device_->CreateDepthStencilState(&d, &depth_off_), "depth");
-
-    const D3D11_TEXTURE2D_DESC depth{kShadowSize, kShadowSize, 1, 1, DXGI_FORMAT_R32_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
-                                     D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    check(device_->CreateTexture2D(&depth, nullptr, &shadow_depth_), "shadow map");
-    const CD3D11_DEPTH_STENCIL_VIEW_DESC dsv(D3D11_DSV_DIMENSION_TEXTURE2D, DXGI_FORMAT_D32_FLOAT);
-    check(device_->CreateDepthStencilView(shadow_depth_.Get(), &dsv, &shadow_dsv_), "shadow map");
-    const CD3D11_SHADER_RESOURCE_VIEW_DESC srv(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_R32_FLOAT, 0, 1);
-    check(device_->CreateShaderResourceView(shadow_depth_.Get(), &srv, &shadow_srv_), "shadow map");
-    for (auto* query : {std::addressof(clock_), std::addressof(clock_start_), std::addressof(clock_end_)}) {
-        const D3D11_QUERY_DESC q{query == std::addressof(clock_) ? D3D11_QUERY_TIMESTAMP_DISJOINT : D3D11_QUERY_TIMESTAMP, 0};
-        check(device_->CreateQuery(&q, query->GetAddressOf()), "clock");
-    }
-    moments_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
-    moments_temp_ = target(kShadowSize, kShadowSize, DXGI_FORMAT_R16G16_UNORM);
-    contact_ = target(kContactSize, kContactSize, DXGI_FORMAT_R8_UNORM);
-    contact_temp_ = target(kContactSize, kContactSize, DXGI_FORMAT_R8_UNORM);
+    shadow_depth_ = device_->texture(picture_of(kShadowSize, kShadowSize, gpu::Format::D32Float, gpu::Usage::DepthStencil | gpu::Usage::ShaderResource, "the shadow map"));
+    shadow_dsv_ = device_->view(shadow_depth_, gpu::Usage::DepthStencil);
+    shadow_srv_ = device_->view(shadow_depth_, gpu::Usage::ShaderResource);
+    moments_ = target(kShadowSize, kShadowSize, gpu::Format::RG16Unorm);
+    moments_temp_ = target(kShadowSize, kShadowSize, gpu::Format::RG16Unorm);
+    contact_ = target(kContactSize, kContactSize, gpu::Format::R8Unorm);
+    contact_temp_ = target(kContactSize, kContactSize, gpu::Format::R8Unorm);
 }
 
-Renderer::Target Renderer::target(int width, int height, DXGI_FORMAT format, int samples) {
-    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, format, {static_cast<UINT>(samples), 0}, D3D11_USAGE_DEFAULT,
-                                 D3D11_BIND_RENDER_TARGET | (samples > 1 ? 0u : D3D11_BIND_SHADER_RESOURCE), 0, 0};
+Renderer::Target Renderer::target(int width, int height, gpu::Format format, int samples) {
+    auto d = picture_of(width, height, format, samples > 1 ? gpu::Usage::RenderTarget : gpu::Usage::RenderTarget | gpu::Usage::ShaderResource, "a picture");
+    d.sampleCount = static_cast<std::uint8_t>(samples);
     Target out;
-    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a picture");
-    check(device_->CreateRenderTargetView(out.texture.Get(), nullptr, &out.rtv), "render target");
-    if (samples == 1) check(device_->CreateShaderResourceView(out.texture.Get(), nullptr, &out.srv), "render target");
+    out.texture = device_->texture(d);
+    out.rtv = device_->view(out.texture, gpu::Usage::RenderTarget);
+    if (samples == 1) out.srv = device_->view(out.texture, gpu::Usage::ShaderResource);
     return out;
 }
 
 void Renderer::resize(Canvas& canvas, int width, int height) {
     if (width == canvas.width && height == canvas.height) return;
     canvas = {};
-    canvas.color = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM, kSamples);
-    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_D32_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
-    check(device_->CreateTexture2D(&d, nullptr, &canvas.depth), "no memory for the depth");
-    check(device_->CreateDepthStencilView(canvas.depth.Get(), nullptr, &canvas.dsv), "depth");
-    canvas.shown = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+    canvas.color = target(width, height, gpu::Format::RGBA8Unorm, kSamples);
+    auto d = picture_of(width, height, gpu::Format::D32Float, gpu::Usage::DepthStencil, "the depth");
+    d.sampleCount = kSamples;
+    canvas.depth = device_->texture(d);
+    canvas.dsv = device_->view(canvas.depth, gpu::Usage::DepthStencil);
+    canvas.shown = target(width, height, gpu::Format::RGBA8Unorm);
     canvas.width = width;
     canvas.height = height;
 }
@@ -210,9 +160,6 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool
     out.height = picture.height;
     out.texel = texel;
     const bool normal = texel == Texel::Normal;
-    D3D11_TEXTURE2D_DESC d{static_cast<UINT>(picture.width), static_cast<UINT>(picture.height), mipmaps ? 0u : 1u, 1,
-                           normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
-                           D3D11_BIND_SHADER_RESOURCE | (mipmaps ? D3D11_BIND_RENDER_TARGET : 0u), 0, mipmaps ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0u};
     std::vector<std::uint16_t> xy;
     if (normal) {   // z is rebuilt in the shader: half the memory, the same normal
         xy.resize(std::size_t(picture.width) * picture.height);
@@ -220,25 +167,14 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool
         for (std::size_t i = 0; i < xy.size(); ++i) xy[i] = static_cast<std::uint16_t>(from[i * 4] | from[i * 4 + 1] << 8);
     }
     const void* texels = normal ? static_cast<const void*>(xy.data()) : picture.rgba.data();
-    const UINT texel_bytes = normal ? 2 : 4;
-    if (beside) {   // the card wants every level at once: the smaller ones get anything, open() makes them
-        std::vector<D3D11_SUBRESOURCE_DATA> levels;
-        for (UINT side = std::max(d.Width, d.Height), width = d.Width; side; side /= 2, width = std::max(1u, width / 2)) levels.push_back({texels, width * texel_bytes, 0});
-        if (mipmaps) d.MipLevels = static_cast<UINT>(levels.size());
-        check(device_->CreateTexture2D(&d, levels.data(), &out.texture), "no memory for a texture");
-    } else {
-        check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a texture");
-        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, texels, d.Width * texel_bytes, 0);
-    }
-    const auto look = [&](DXGI_FORMAT format) {
-        const CD3D11_SHADER_RESOURCE_VIEW_DESC v(D3D11_SRV_DIMENSION_TEXTURE2D, format, 0, static_cast<UINT>(-1));
-        Com<ID3D11ShaderResourceView> made;
-        check(device_->CreateShaderResourceView(out.texture.Get(), &v, &made), "texture view");
-        return made;
-    };
-    out.picture = look(normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM);
-    out.view = texel == Texel::Color ? look(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) : out.picture;
-    if (mipmaps && !beside) context_->GenerateMips(out.view.Get());
+    auto d = picture_of(picture.width, picture.height, normal ? gpu::Format::RG8Unorm : gpu::Format::RGBA8Unorm, mipmaps ? gpu::Usage::ShaderResource | gpu::Usage::RenderTarget : gpu::Usage::ShaderResource, "a texture");
+    d.alsoSrgb = !normal;
+    if (mipmaps) d.mipLevels = levels_of(picture.width, picture.height);
+    const uz::RHISubresourceData first{texels, d.width * (normal ? 2 : 4)};
+    out.texture = device_->texture(d, {&first, 1});
+    out.picture = device_->view(out.texture, gpu::Usage::ShaderResource);
+    out.view = texel == Texel::Color ? device_->view(out.texture, gpu::Usage::ShaderResource, {}, gpu::Format::RGBA8Srgb) : out.picture;
+    if (mipmaps && !beside) context_->generate_mips(out.view);
     return out;
 }
 
@@ -248,19 +184,17 @@ void Renderer::close() {
     loaded_ = timing_ = away_ = false;
     frame_ms_ = 0;
     wardrobe_.reset();
-    dressed_.Reset();
+    dressed_.reset();
     model_ = {};
     whole_mesh_.reset();
     maps_.clear();
-    vertices_.Reset(); indices_.Reset(); bones_.Reset(); bones_view_.Reset(); lines_.Reset(); uv_edges_.Reset();
+    vertices_.reset(); indices_.reset(); bones_.reset(); bones_view_.reset(); lines_.reset(); uv_edges_.reset();
     uv_edge_count_ = 0;
     forget_mesh();
     available_ = 0;
     posed_clip_ = -2;
-    context_->ClearState();
-    context_->Flush();   // released resources leave the card now, before the next model arrives
-    Com<IDXGIDevice3> driver;
-    if (SUCCEEDED(device_.As(&driver))) driver->Trim();   // and so does what the driver keeps of them for later
+    context_->reset();
+    context_->finish();   // released resources leave the card now, before the next model arrives, and so does what the driver keeps of them for later
 }
 
 void Renderer::forget_mesh() {   // what out of doors knows of the mesh that was open: its shadows, and the list of what stands in it, with its draws and materials
@@ -278,33 +212,32 @@ std::uint64_t Renderer::weight(const Model& model) {
 
 void Renderer::give_way() {
     away_ = true;
-    vertices_.Reset(); indices_.Reset();
+    vertices_.reset(); indices_.reset();
     for (auto& map : maps_) map = {};
-    context_->ClearState();
-    context_->Flush();
-    Com<IDXGIDevice3> driver;
-    if (SUCCEEDED(device_.As(&driver))) driver->Trim();
+    context_->reset();
+    context_->finish();
 }
 
 std::optional<Renderer::Brought> Renderer::bring(Model& model) {
     try {
         Brought out;
         for (const auto& image : model.images) out.maps.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true, true));
-        out.vertices = buffer(device_.Get(), model.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model.vertices.data());
-        out.indices = buffer(device_.Get(), model.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model.indices.data());
+        out.vertices = device_->buffer(model.vertices.size() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer, model.vertices.data());
+        out.indices = device_->buffer(model.indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, model.indices.data());
+        device_->rhi().WaitForCopies();
         for (auto& image : model.images) image.picture = {};
         return out;
     } catch (const std::exception&) { return {}; }
 }
 
 void Renderer::upload_mesh(Brought* brought) {
-    vertices_ = brought ? std::move(brought->vertices) : buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
-    indices_ = brought ? std::move(brought->indices) : buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
+    vertices_ = brought ? std::move(brought->vertices) : device_->buffer(model_.vertices.size() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer, model_.vertices.data());
+    indices_ = brought ? std::move(brought->indices) : device_->buffer(model_.indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, model_.indices.data());
     wardrobe_ = model_.sheets.empty() ? nullptr : std::make_unique<Wardrobe>(model_);
-    dressed_ = wardrobe_ ? buffer(device_.Get(), wardrobe_->vertices() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, nullptr) : nullptr;
-    bones_ = buffer(device_.Get(), (model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
-    check(device_->CreateShaderResourceView(bones_.Get(), nullptr, &bones_view_), "bones");
-    uv_edges_.Reset();
+    dressed_ = wardrobe_ ? device_->written(wardrobe_->vertices() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer) : nullptr;
+    bones_ = device_->written((model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4), uz::RHIBufferUsage::StructuredBuffer, sizeof(XMFLOAT3X4));
+    bones_view_ = device_->view(bones_);
+    uv_edges_.reset();
     uv_edge_count_ = 0;
     posed_clip_ = -2;
     forget_mesh();
@@ -328,13 +261,13 @@ void Renderer::show_whole() {
 }
 
 double Renderer::frame_ms() {
-    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT rate{};
-    UINT64 from = 0, to = 0;
-    const auto read = [this](ID3D11Query* q, void* out, UINT size) { return context_->GetData(q, out, size, 0) == S_OK; };
-    if (timing_ && read(clock_.Get(), &rate, sizeof rate) && read(clock_start_.Get(), &from, sizeof from) && read(clock_end_.Get(), &to, sizeof to)) {
+    std::vector<uz::GpuTimingResult> parts;
+    double ms = 0;
+    if (timing_ && device_->rhi().GpuProfilerReadCompletedFrame(parts, ms)) {
         timing_ = false;
-        if (std::exchange(first_time_, false)) return frame_ms_;
-        if (!rate.Disjoint && rate.Frequency) frame_ms_ = static_cast<double>(to - from) * 1000 / static_cast<double>(rate.Frequency);
+        laps_.clear();
+        for (auto& p : parts) laps_.push_back({std::move(p.name), p.milliseconds});
+        if (!std::exchange(first_time_, false) && ms > 0) frame_ms_ = ms;
     }
     return frame_ms_;
 }
@@ -346,7 +279,7 @@ void Renderer::open(Model&& model, bool painted, std::optional<Brought> brought)
     upload_mesh(brought ? &*brought : nullptr);
     if (brought) {
         maps_ = std::move(brought->maps);
-        for (const auto& map : maps_) if (map.view) context_->GenerateMips(map.view.Get());
+        for (const auto& map : maps_) if (map.view) context_->generate_mips(map.view);
     } else for (auto& image : model_.images) {
         maps_.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true));
         image.picture = {};
@@ -389,21 +322,21 @@ void Renderer::settle_cloth(View& view) {
 }
 
 void Renderer::draw_model(unsigned pass, const View& view) {
-    const UINT stride = sizeof(Vertex), offset = 0;
-    context_->IASetInputLayout(mesh_layout_.Get());
-    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    constexpr unsigned stride = sizeof(Vertex);
+    context_->layout(mesh_layout_);
+    context_->vertices(vertices_, stride);
+    context_->indices(indices_);
+    context_->topology(gpu::Topology::TriangleList);
     const bool day = pass == PassFirst || pass == PassDay;
-    context_->VSSetShader(day ? sunny_.model.Get() : pass == PassLit ? vs_lit_.Get() : vs_depth_.Get(), nullptr, 0);
-    context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
+    context_->vertex_shader(day ? sunny_.model : pass == PassLit ? vs_lit_ : vs_depth_);
+    context_->resources(0, {bones_view_});
     for (const auto& d : model_.draws) {
         if (view.only >= 0 && d.object != view.only) continue;
         const auto& m = model_.materials[d.material];
         ObjectData o;
         const bool moves = posed_cloth_ && d.sheet >= 0;   // cloth: its vertices are where they belong already
         o.bone_base = moves ? model_.palette_size : d.bone_base;
-        ID3D11ShaderResourceView* maps[5] = {};
+        gpu::View* maps[5] = {};
         if (pass == PassBehindWire) {
             o.line = XMFLOAT4(kBackground);
         } else if (pass == PassWire) {
@@ -415,7 +348,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             const auto bind = [&](int image, unsigned flag, int slot) {
                 if (image < 0 || !(view.maps & flag)) return;
                 o.maps |= flag;
-                maps[slot] = maps_[image].view.Get();
+                maps[slot] = maps_[image].view;
             };
             o.color = painted_ ? m.color : XMFLOAT4(kUnpainted, kUnpainted, kUnpainted, 1);
             o.cutoff = m.cutoff;
@@ -443,60 +376,58 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             if (const auto& t = m.tiling; t.repeat > 0 && o.maps && painted_) {
                 o.maps |= kTiled;
                 o.line = {t.repeat, t.fine, t.normal_strength, t.fine_strength};
-                ID3D11ShaderResourceView* stone[] = {maps_[t.colour].view.Get(), maps_[t.normal].view.Get(), maps_[t.orm].view.Get()};
-                context_->PSSetShaderResources(20, 3, stone);
+                gpu::View* stone[] = {maps_[t.colour].view, maps_[t.normal].view, maps_[t.orm].view};
+                context_->resources(20, stone);
             }
         }
-        put(context_.Get(), object_.Get(), &o, 1);
-        context_->PSSetShaderResources(1, 5, maps);
+        context_->write(object_, &o, sizeof o);
+        context_->resources(1, maps);
         const bool cutout = o.cutoff > 0;
-        if (pass == PassLit || day) context_->RSSetState(m.two_sided ? cull_none_.Get() : cull_back_.Get());
-        if (pass == PassCast || pass == PassFirst) context_->PSSetShader(!cutout ? nullptr : day ? sunny_.cut.Get() : ps_cutout_.Get(), nullptr, 0);
+        if (pass == PassLit || day) context_->raster(m.two_sided ? cull_none_ : cull_back_);
+        if (pass == PassCast || pass == PassFirst) context_->pixel_shader(!cutout ? nullptr : day ? sunny_.cut : ps_cutout_);
         if (pass == PassShadow) {   // opaque pieces cast from their back faces: from the front ones they would shade themselves
-            context_->RSSetState(cutout ? cull_none_.Get() : cull_front_.Get());
-            context_->PSSetShader(cutout ? ps_cutout_.Get() : nullptr, nullptr, 0);
+            context_->raster(cutout ? cull_none_ : cull_front_);
+            context_->pixel_shader(cutout ? ps_cutout_ : nullptr);
         }
         const bool torn = pass == PassLit && d.sheet >= 0 && cutout && o.maps & MapColor;
-        if (torn) context_->PSSetShader(ps_cloth_.Get(), nullptr, 0);
-        if (moves) context_->IASetVertexBuffers(0, 1, dressed_.GetAddressOf(), &stride, &offset);
-        context_->DrawIndexedInstanced(d.index_count, d.instances, d.first_index, static_cast<INT>(moves ? wardrobe_->first(d.sheet) : d.base_vertex), 0);
-        if (moves) context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-        if (torn) context_->PSSetShader(ps_lit_.Get(), nullptr, 0);
+        if (torn) context_->pixel_shader(ps_cloth_);
+        if (moves) context_->vertices(dressed_, stride);
+        context_->draw_indexed(d.index_count, d.instances, d.first_index, static_cast<int>(moves ? wardrobe_->first(d.sheet) : d.base_vertex));
+        if (moves) context_->vertices(vertices_, stride);
+        if (torn) context_->pixel_shader(ps_lit_);
     }
 }
 
-void Renderer::fill(ID3D11PixelShader* shader, const Target& to, ID3D11ShaderResourceView* from, int width, int height) {
-    ID3D11ShaderResourceView* none = nullptr;
-    context_->PSSetShaderResources(7, 1, &none);
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
-    context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
-    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-    context_->RSSetViewports(1, &port);
-    context_->RSSetState(cull_none_.Get());
-    context_->IASetInputLayout(nullptr);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context_->VSSetShader(vs_screen_.Get(), nullptr, 0);
-    context_->PSSetShader(shader, nullptr, 0);
-    context_->PSSetShaderResources(7, 1, &from);
-    context_->Draw(3, 0);
-    context_->PSSetShaderResources(7, 1, &none);
+void Renderer::fill(gpu::Shader* shader, const Target& to, gpu::View* from, int width, int height) {
+    context_->no_resources(7, 1);
+    context_->viewport(width, height);
+    context_->targets(to.rtv);
+    context_->blend(opaque_);
+    context_->depth(depth_off_);
+    context_->raster(cull_none_);
+    context_->layout(nullptr);
+    context_->topology(gpu::Topology::TriangleList);
+    context_->vertex_shader(vs_screen_);
+    context_->pixel_shader(shader);
+    context_->resources(7, {from});
+    context_->draw(3);
+    context_->no_resources(7, 1);
 }
 
 void Renderer::enlarge(const Canvas& from, int width, int height) {
     if (width != large_width_ || height != large_height_) {
-        enlarged_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
-        large_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+        enlarged_ = target(width, height, gpu::Format::RGBA8Unorm);
+        large_ = target(width, height, gpu::Format::RGBA8Unorm);
         large_width_ = width;
         large_height_ = height;
     }
     ObjectData o;   // as fsr.hlsl reads it
     o.color = {static_cast<float>(from.width), static_cast<float>(from.height), static_cast<float>(width), static_cast<float>(height)};
     o.emissive.x = kSharpness;
-    put(context_.Get(), object_.Get(), &o, 1);
-    fill(ps_easu_.Get(), enlarged_, from.shown.srv.Get(), width, height);
-    fill(ps_rcas_.Get(), large_, enlarged_.srv.Get(), width, height);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    context_->write(object_, &o, sizeof o);
+    fill(ps_easu_, enlarged_, from.shown.srv, width, height);
+    fill(ps_rcas_, large_, enlarged_.srv, width, height);
+    context_->no_targets();
 }
 
 void Renderer::draw_shadows(const View& view) {   // both follow the camera's angle and the pose, never its zoom or target
@@ -512,17 +443,15 @@ void Renderer::draw_shadows(const View& view) {   // both follow the camera's an
     FrameData f{};
     f.view_proj = light_;
     f.shadow_texel = 1.f / kShadowSize;
-    put(context_.Get(), frame_.Get(), &f, 1);
-    ID3D11ShaderResourceView* none = nullptr;
-    context_->PSSetShaderResources(6, 1, &none);
-    context_->OMSetRenderTargets(0, nullptr, shadow_dsv_.Get());
-    context_->ClearDepthStencilView(shadow_dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
-    D3D11_VIEWPORT port{0, 0, kShadowSize, kShadowSize, 0, 1};
-    context_->RSSetViewports(1, &port);
+    context_->write(frame_, &f, sizeof f);
+    context_->no_resources(6, 1);
+    context_->targets(nullptr, shadow_dsv_);
+    context_->clear_depth(shadow_dsv_);
+    context_->depth(depth_on_);
+    context_->viewport(kShadowSize, kShadowSize);
     draw_model(PassShadow, view);
-    fill(ps_moments_v_.Get(), moments_temp_, shadow_srv_.Get(), kShadowSize, kShadowSize);
-    fill(ps_moments_h_.Get(), moments_, moments_temp_.srv.Get(), kShadowSize, kShadowSize);
+    fill(ps_moments_v_, moments_temp_, shadow_srv_, kShadowSize, kShadowSize);
+    fill(ps_moments_h_, moments_, moments_temp_.srv, kShadowSize, kShadowSize);
 
     // contact shadow: the slab above the floor, projected along a light almost overhead, darkest where it touches
     XMFLOAT3 over;
@@ -538,44 +467,40 @@ void Renderer::draw_shadows(const View& view) {   // both follow the camera's an
                    -lean_x * k, lean_z * k, 1 / std::max(slab, 1e-4f), 0,
                    0, -k, 0, 0,
                    (lean_x * low - cx) * k, (cz - lean_z * low) * k, -low / std::max(slab, 1e-4f), 1};
-    put(context_.Get(), frame_.Get(), &f, 1);
+    context_->write(frame_, &f, sizeof f);
     const float clear[4] = {};
-    context_->ClearRenderTargetView(contact_.rtv.Get(), clear);
-    context_->OMSetRenderTargets(1, contact_.rtv.GetAddressOf(), nullptr);
-    context_->OMSetBlendState(darkest_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-    port.Width = port.Height = kContactSize;
-    context_->RSSetViewports(1, &port);
-    context_->RSSetState(cull_none_.Get());
-    context_->PSSetShader(ps_contact_.Get(), nullptr, 0);
+    context_->clear(contact_.rtv, clear);
+    context_->targets(contact_.rtv);
+    context_->blend(darkest_);
+    context_->depth(depth_off_);
+    context_->viewport(kContactSize, kContactSize);
+    context_->raster(cull_none_);
+    context_->pixel_shader(ps_contact_);
     draw_model(PassContact, view);
     for (const float spread : {3.f, 1.2f}) {
         ObjectData o;
         o.line = {spread / 256, 0, 0, 0};
-        put(context_.Get(), object_.Get(), &o, 1);
-        fill(ps_blur_.Get(), contact_temp_, contact_.srv.Get(), kContactSize, kContactSize);
+        context_->write(object_, &o, sizeof o);
+        fill(ps_blur_, contact_temp_, contact_.srv, kContactSize, kContactSize);
         o.line = {0, spread / 256, 0, 0};
-        put(context_.Get(), object_.Get(), &o, 1);
-        fill(ps_blur_.Get(), contact_, contact_temp_.srv.Get(), kContactSize, kContactSize);
+        context_->write(object_, &o, sizeof o);
+        fill(ps_blur_, contact_, contact_temp_.srv, kContactSize, kContactSize);
     }
 }
 
 void Renderer::draw_lines(const std::vector<XMFLOAT3>& points, const XMFLOAT4& color) {
     if (points.empty()) return;
-    D3D11_BUFFER_DESC have{};
-    if (lines_) lines_->GetDesc(&have);
-    if (have.ByteWidth < points.size() * sizeof(XMFLOAT3)) lines_ = buffer(device_.Get(), points.size() * sizeof(XMFLOAT3), D3D11_BIND_VERTEX_BUFFER, nullptr);
-    put(context_.Get(), lines_.Get(), points.data(), points.size());
+    if (!lines_ || lines_->size() < points.size() * sizeof(XMFLOAT3)) lines_ = device_->written(points.size() * sizeof(XMFLOAT3), uz::RHIBufferUsage::VertexBuffer);
+    context_->write(lines_, points.data(), points.size() * sizeof(XMFLOAT3));
     ObjectData o;
     o.line = color;
-    put(context_.Get(), object_.Get(), &o, 1);
-    const UINT stride = sizeof(XMFLOAT3), offset = 0;
-    context_->IASetInputLayout(line_layout_.Get());
-    context_->IASetVertexBuffers(0, 1, lines_.GetAddressOf(), &stride, &offset);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
-    context_->VSSetShader(vs_line_.Get(), nullptr, 0);
-    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
-    context_->Draw(static_cast<UINT>(points.size()), 0);
+    context_->write(object_, &o, sizeof o);
+    context_->layout(line_layout_);
+    context_->vertices(lines_, sizeof(XMFLOAT3));
+    context_->topology(gpu::Topology::LineList);
+    context_->vertex_shader(vs_line_);
+    context_->pixel_shader(ps_line_);
+    context_->draw(static_cast<unsigned>(points.size()));
 }
 
 void Renderer::draw_uv(const View& view, int width, int height) {
@@ -588,61 +513,63 @@ void Renderer::draw_uv(const View& view, int width, int height) {
                 const auto a = d.base_vertex + model_.indices[d.first_index + i], b = d.base_vertex + model_.indices[d.first_index + (i % 3 == 2 ? i - 2 : i + 1)];
                 if (seen.insert(std::uint64_t{std::min(a, b)} << 32 | std::max(a, b)).second) { edges.push_back(a); edges.push_back(b); }
             }
-        uv_edge_count_ = static_cast<UINT>(edges.size());
-        uv_edges_ = buffer(device_.Get(), edges.size() * 4, D3D11_BIND_INDEX_BUFFER, edges.data());
+        uv_edge_count_ = static_cast<unsigned>(edges.size());
+        uv_edges_ = device_->buffer(edges.size() * 4, uz::RHIBufferUsage::IndexBuffer, edges.data());
     }
     const float side = std::max(64.f, std::min(width, height) - 30.f) * view.uv_zoom;
     const float sx = side / width * 2, sy = side / height * 2;
     FrameData f{};   // 0..1 with the origin at the top left, as the texture is stored
     f.view_proj = {sx, 0, 0, 0, 0, -sy, 0, 0, 0, 0, 1, 0, -sx * view.uv_centre.x, sy * view.uv_centre.y, 0, 1};
-    put(context_.Get(), frame_.Get(), &f, 1);
+    context_->write(frame_, &f, sizeof f);
     const Material* shown = nullptr;
     for (const auto& m : model_.materials)
         if (!shown && (m.base >= 0 || m.normal >= 0)) shown = &m;
     const Texture* map = shown ? &maps_[shown->base >= 0 ? shown->base : shown->normal] : nullptr;
-    context_->OMSetBlendState(over_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-    context_->RSSetState(cull_none_.Get());
-    context_->IASetInputLayout(nullptr);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    context_->VSSetShader(vs_picture_.Get(), nullptr, 0);
+    context_->blend(over_);
+    context_->depth(depth_off_);
+    context_->raster(cull_none_);
+    context_->layout(nullptr);
+    context_->topology(gpu::Topology::TriangleStrip);
+    context_->vertex_shader(vs_picture_);
     ObjectData o;
     o.line = {0x16 / 255.f, 0x16 / 255.f, 0x16 / 255.f, 1};
-    put(context_.Get(), object_.Get(), &o, 1);
-    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
-    context_->Draw(4, 0);
+    context_->write(object_, &o, sizeof o);
+    context_->pixel_shader(ps_line_);
+    context_->draw(4);
     if (map && map->texture) {
         o.color = {1, 1, 1, .55f};
         o.line = {1, 1, 1, map->texel == Texel::Normal ? 2.f : 1.f};
-        put(context_.Get(), object_.Get(), &o, 1);
-        context_->PSSetShader(ps_picture_.Get(), nullptr, 0);
-        context_->PSSetShaderResources(7, 1, map->picture.GetAddressOf());
-        context_->Draw(4, 0);
+        context_->write(object_, &o, sizeof o);
+        context_->pixel_shader(ps_picture_);
+        context_->resources(7, {map->picture});
+        context_->draw(4);
     }
     o.line = {1, 196 / 255.f, 90 / 255.f, .75f};
-    put(context_.Get(), object_.Get(), &o, 1);
-    const UINT stride = sizeof(Vertex), offset = 0;
-    context_->IASetInputLayout(mesh_layout_.Get());
-    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-    context_->IASetIndexBuffer(uv_edges_.Get(), DXGI_FORMAT_R32_UINT, 0);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
-    context_->VSSetShader(vs_uv_.Get(), nullptr, 0);
-    context_->PSSetShader(ps_line_.Get(), nullptr, 0);
-    context_->DrawIndexed(uv_edge_count_, 0, 0);
+    context_->write(object_, &o, sizeof o);
+    context_->layout(mesh_layout_);
+    context_->vertices(vertices_, sizeof(Vertex));
+    context_->indices(uv_edges_);
+    context_->topology(gpu::Topology::LineList);
+    context_->vertex_shader(vs_uv_);
+    context_->pixel_shader(ps_line_);
+    context_->draw_indexed(uv_edge_count_, 1, 0, 0);
     draw_lines({{0, 0, 0}, {1, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 0}, {0, 1, 0}, {0, 1, 0}, {0, 0, 0}}, {.53f, .53f, .53f, 1});
 }
 
 bool Renderer::begin_clock() {
     frame_ms();
     if (!loaded_ || timing_) return false;   // one measurement at a time: the card is never waited for
-    context_->Begin(clock_.Get());
-    context_->End(clock_start_.Get());
-    return true;
+    device_->rhi().GpuProfilerBeginFrame();
+    return ticking_ = true;
+}
+
+void Renderer::lap(const char* name) {
+    if (ticking_) device_->rhi().GpuProfilerEndTimestamp(name);
 }
 
 void Renderer::end_clock() {
-    context_->End(clock_end_.Get());
-    context_->End(clock_.Get());
+    ticking_ = false;
+    device_->rhi().GpuProfilerEndFrame();
     timing_ = true;
 }
 
@@ -653,13 +580,11 @@ void Renderer::pose(const View& view) {
     palette(model_, world_, palette_);
     if (wardrobe_) palette_.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0});   // the bone of what is in its place already
     if (cloth) {
-        D3D11_MAPPED_SUBRESOURCE at{};
-        check(context_->Map(dressed_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &at), "cloth");
-        wardrobe_->dress(static_cast<Vertex*>(at.pData));
-        context_->Unmap(dressed_.Get(), 0);
+        wardrobe_->dress(static_cast<Vertex*>(context_->begin_write(dressed_, dressed_->size())));
+        context_->end_write(dressed_);
     }
     posed_cloth_ = cloth;
-    put(context_.Get(), bones_.Get(), palette_.data(), palette_.size());
+    context_->write(bones_, palette_.data(), palette_.size() * sizeof(XMFLOAT3X4));
     posed_clip_ = view.clip;
     posed_time_ = view.time;
     shadow_key_.w = -1;
@@ -669,7 +594,7 @@ void Renderer::pose(const View& view) {
     }
 }
 
-ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int full_height, float scale) {
+gpu::View* Renderer::draw(const View& view, int full_width, int full_height, float scale) {
     full_width = std::clamp(full_width, 16, 8192);
     full_height = std::clamp(full_height, 16, 8192);
     if (loaded_ && view.mode == Mode::Render) return draw_day(view, full_width, full_height, scale);
@@ -680,12 +605,7 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
     auto& canvas = reduced ? small_ : full_;
     resize(canvas, width, height);
     const bool measure = begin_clock();
-    ID3D11Buffer* constants[] = {frame_.Get(), object_.Get()};
-    ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get()};
-    context_->VSSetConstantBuffers(0, 2, constants);
-    context_->PSSetConstantBuffers(0, 2, constants);
-    context_->PSSetSamplers(0, 2, samplers);
-    context_->GSSetShader(nullptr, nullptr, 0);
+    context_->constants(0, {frame_, object_});
 
     const bool model = loaded_ && view.mode != Mode::Uv, lit = model && view.mode != Mode::Wire;
     if (model) {
@@ -696,11 +616,11 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
             shadow_key_ = key;
         }
     }
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
-    context_->RSSetViewports(1, &port);
-    context_->OMSetRenderTargets(1, canvas.color.rtv.GetAddressOf(), canvas.dsv.Get());
-    context_->ClearRenderTargetView(canvas.color.rtv.Get(), view.backdrop ? kBackdrop : kBackground);
-    context_->ClearDepthStencilView(canvas.dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    lap("shadows");
+    context_->viewport(width, height);
+    context_->targets(canvas.color.rtv, canvas.dsv);
+    context_->clear(canvas.color.rtv, view.backdrop ? kBackdrop : kBackground);
+    context_->clear_depth(canvas.dsv);
 
     if (loaded_ && view.mode == Mode::Uv) {
         draw_uv(view, width, height);
@@ -723,22 +643,22 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
         f.shadow_bias = -.0004f;
         f.shadow_texel = 1.f / kShadowSize;
         f.floor_rect = floor_;
-        put(context_.Get(), frame_.Get(), &f, 1);
+        context_->write(frame_, &f, sizeof f);
 
-        context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-        context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+        context_->blend(opaque_);
+        context_->depth(depth_on_);
         if (lit) {
-            context_->PSSetShader(ps_lit_.Get(), nullptr, 0);
-            context_->PSSetShaderResources(6, 1, moments_.srv.GetAddressOf());
+            context_->pixel_shader(ps_lit_);
+            context_->resources(6, {moments_.srv});
             draw_model(PassLit, view);
         } else {
-            context_->PSSetShader(ps_line_.Get(), nullptr, 0);
-            context_->RSSetState(behind_.Get());   // the faces hide the edges behind them
+            context_->pixel_shader(ps_line_);
+            context_->raster(behind_);   // the faces hide the edges behind them
             draw_model(PassBehindWire, view);
-            context_->RSSetState(wire_.Get());
+            context_->raster(wire_);
             draw_model(PassWire, view);
         }
-        context_->RSSetState(cull_none_.Get());
+        context_->raster(cull_none_);
         if (view.grid) {
             const float cell = radius < .5f ? .1f : 1.f, end = cell * 10, y = box.lo.y;
             std::vector<XMFLOAT3> thin;
@@ -747,15 +667,15 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
             draw_lines(thin, {0x3a / 255.f, 0x3b / 255.f, 0x3e / 255.f, 1});
             draw_lines({{0, y, -end}, {0, y, end}, {-end, y, 0}, {end, y, 0}}, {0x5b / 255.f, 0x5c / 255.f, 0x61 / 255.f, 1});
         }
-        context_->OMSetBlendState(over_.Get(), nullptr, ~0u);
+        context_->blend(over_);
         if (lit && back.y > 0) {   // the contact shadow is not seen from below
-            context_->OMSetDepthStencilState(depth_read_.Get(), 0);
-            context_->IASetInputLayout(nullptr);
-            context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-            context_->VSSetShader(vs_floor_.Get(), nullptr, 0);
-            context_->PSSetShader(ps_floor_.Get(), nullptr, 0);
-            context_->PSSetShaderResources(7, 1, contact_.srv.GetAddressOf());
-            context_->Draw(4, 0);
+            context_->depth(depth_read_);
+            context_->layout(nullptr);
+            context_->topology(gpu::Topology::TriangleStrip);
+            context_->vertex_shader(vs_floor_);
+            context_->pixel_shader(ps_floor_);
+            context_->resources(7, {contact_.srv});
+            context_->draw(4);
         }
         if (view.skeleton) {
             std::vector<char> joint(model_.nodes.size());
@@ -764,74 +684,52 @@ ID3D11ShaderResourceView* Renderer::draw(const View& view, int full_width, int f
             for (std::size_t i = 0; i < model_.nodes.size(); ++i)
                 if (const int p = model_.nodes[i].parent; joint[i] && p >= 0 && joint[p])
                     for (const auto* w : {&world_[p], &world_[i]}) points.push_back({w->_41, w->_42, w->_43});
-            context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+            context_->depth(depth_off_);
             draw_lines(points, {1, 0xb0 / 255.f, 0x30 / 255.f, 1});
         }
     }
-    ID3D11ShaderResourceView* none[8] = {};
-    context_->PSSetShaderResources(0, 8, none);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->ResolveSubresource(canvas.shown.texture.Get(), 0, canvas.color.texture.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    lap("model");
+    context_->no_resources(0, 8);
+    context_->no_targets();
+    context_->resolve(canvas.shown.texture, canvas.color.texture);
     if (reduced) enlarge(canvas, full_width, full_height);
     const auto& shown = reduced ? large_ : canvas.shown;
     shown_ = shown.texture;
+    lap("resolve");
     if (measure) end_clock();
-    return shown.srv.Get();
+    return shown.srv;
 }
 
-void Renderer::begin_picture_ui(ID3D11ShaderResourceView* source, const XMFLOAT4& mask) {
+void Renderer::begin_picture_ui(gpu::View* source, const XMFLOAT4& mask) {
     ObjectData o;
     o.line = mask;
-    put(context_.Get(), object_.Get(), &o, 1);
-    context_->PSSetShader(ps_picture_ui_.Get(), nullptr, 0);
-    context_->PSSetConstantBuffers(1, 1, object_.GetAddressOf());
-    context_->PSSetShaderResources(7, 1, &source);
-    context_->PSSetSamplers(0, 1, aniso_.GetAddressOf());
+    context_->write(object_, &o, sizeof o);
+    context_->pixel_shader(ps_picture_ui_);
+    context_->constants(1, {object_});
+    context_->resources(7, {source});
 }
 
-Picture Renderer::read_back(ID3D11Texture2D* texture) {
-    D3D11_TEXTURE2D_DESC d{};
-    texture->GetDesc(&d);
-    d.Usage = D3D11_USAGE_STAGING;
-    d.BindFlags = 0;
-    d.MiscFlags = 0;
-    d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    Com<ID3D11Texture2D> copy;
-    check(device_->CreateTexture2D(&d, nullptr, &copy), "read back");
-    context_->CopyResource(copy.Get(), texture);
-    D3D11_MAPPED_SUBRESOURCE at{};
-    check(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at), "read back");
-    Picture out{static_cast<int>(d.Width), static_cast<int>(d.Height), std::vector<std::uint8_t>(std::size_t{d.Width} * d.Height * 4)};
-    for (UINT y = 0; y < d.Height; ++y) std::memcpy(out.rgba.data() + std::size_t{y} * d.Width * 4, static_cast<const std::uint8_t*>(at.pData) + std::size_t{y} * at.RowPitch, d.Width * 4);
-    context_->Unmap(copy.Get(), 0);
-    return out;
+Picture Renderer::read_back(gpu::Texture* texture) {
+    const int width = static_cast<int>(texture->desc().width), height = static_cast<int>(texture->desc().height);
+    return {width, height, context_->read(texture, 0, 0, width, height)};
 }
 
 std::optional<float> Renderer::distance_at(float x, float y) {
     if (!day_ || !day_->depth_srv || day_->rounds == 0 || x < 0 || y < 0 || x >= 1 || y >= 1) return {};
-    const Target one = target(1, 1, DXGI_FORMAT_R32_FLOAT);
+    const Target one = target(1, 1, gpu::Format::R32Float);
     ObjectData o;
     o.line = {std::floor(x * day_->view_width), std::floor(y * day_->view_height), 0, 0};
-    put(context_.Get(), object_.Get(), &o, 1);
-    context_->PSSetConstantBuffers(1, 1, object_.GetAddressOf());
-    fill(ps_depth_.Get(), one, day_->depth_srv.Get(), 1, 1);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R32_FLOAT, 1, 1, 1, 1, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ);
-    Com<ID3D11Texture2D> copy;
-    check(device_->CreateTexture2D(&d, nullptr, &copy), "read back");
-    context_->CopyResource(copy.Get(), one.texture.Get());
-    D3D11_MAPPED_SUBRESOURCE at{};
-    check(context_->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at), "read back");
-    const float depth = *static_cast<const float*>(at.pData), near_ = day_->planes.x, far_ = day_->planes.y;
-    context_->Unmap(copy.Get(), 0);
+    context_->write(object_, &o, sizeof o);
+    context_->constants(1, {object_});
+    fill(ps_depth_, one, day_->depth_srv, 1, 1);
+    context_->no_targets();
+    float depth = 1;
+    std::memcpy(&depth, context_->read(one.texture, 0, 0, 1, 1).data(), sizeof depth);
+    const float near_ = day_->planes.x, far_ = day_->planes.y;
     if (depth >= 1) return {};
     return near_ * far_ / (far_ - depth * (far_ - near_));
 }
 
-std::uint64_t Renderer::video_memory() const {
-    DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-    if (adapter_) adapter_->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &info);
-    return info.CurrentUsage;
-}
+std::uint64_t Renderer::video_memory() const { return device_->rhi().GetMemoryBudget().usageBytes; }
 
 }  // namespace catalog

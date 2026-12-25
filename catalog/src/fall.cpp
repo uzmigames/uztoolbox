@@ -1,9 +1,10 @@
 #include "fall.hpp"
 
+#include "rhi/rhi.hpp"
 #include "version.h"
 
-#include <d3d11.h>
 #include <dbghelp.h>
+#include <dxgi.h>
 #include <psapi.h>
 #include <shellapi.h>
 
@@ -67,7 +68,8 @@ DWORD witness = 0;
 wchar_t folder[MAX_PATH * 2], self[MAX_PATH * 2], root_of[MAX_PATH * 2];
 char run_name[32];
 bool is_window = false;
-std::atomic<ID3D11Device*> device{nullptr};
+const wchar_t* through = nullptr;                    // the backend it draws with, for the window that is opened again
+std::atomic<uz::IRHIDevice*> device{nullptr};
 
 struct Named { std::atomic<DWORD> id; const char* name; };
 Named threads[kThreads];
@@ -254,6 +256,7 @@ void serve() {   // the witness: a fall or a fault was told
     if (!asked.goes_on && is_window) n += swprintf_s(line + n, std::size(line) - n, L" --again");
     if (!asked.goes_on && is_window && model[0]) n += swprintf_s(line + n, std::size(line) - n, L" --model \"%s\"", model);
     if (!asked.goes_on && is_window && tab[0]) n += swprintf_s(line + n, std::size(line) - n, L" --tab %s", tab);
+    if (!asked.goes_on && is_window && through) n += swprintf_s(line + n, std::size(line) - n, L" --backend %s", through);
     STARTUPINFOW startup{sizeof startup};
     PROCESS_INFORMATION made{};
     if (!CreateProcessW(self, line, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, root_of, &startup, &made)) return;
@@ -459,7 +462,10 @@ void now_open(const std::string& model, const char* tab, const char* more) {
     strncpy_s(black->more, more, _TRUNCATE);
 }
 
-void card_of(ID3D11Device* d) { device = d; }
+void card_of(uz::IRHIDevice* d) {
+    if (d) through = d->GetBackend() == uz::RHIBackend::DX12 ? L"d3d12" : L"d3d11";
+    device = d;
+}
 void card_used(std::uint64_t bytes) { black->card_used = bytes; }
 
 void card(HRESULT hr, const char* doing) {
@@ -471,7 +477,7 @@ void card(HRESULT hr, const char* doing) {
     last[lost] = t;
     const auto* reason = [&] {
         auto* d = device.load();
-        const HRESULT why = lost && d ? d->GetDeviceRemovedReason() : hr;
+        const HRESULT why = lost && d ? d->GetRemovedReason() : hr;
         switch (why) {
         case DXGI_ERROR_DEVICE_HUNG: return "DXGI_ERROR_DEVICE_HUNG: it took too long over what this program sent";
         case DXGI_ERROR_DEVICE_REMOVED: return "DXGI_ERROR_DEVICE_REMOVED: it was taken away, or its driver was renewed";

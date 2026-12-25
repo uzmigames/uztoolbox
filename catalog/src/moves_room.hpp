@@ -35,6 +35,7 @@ public:
     void show_game();
     void set_value(const std::string& name, double value);   // one of the game; of a choice: its number
     void turn_eye(float yaw, float pitch, float away) { yaw_ = yaw; pitch_ = pitch; away_ = away; }
+    void draw_clip(int width, int height) { yaw_ += .01f; clip_scene(width, height); }   // the clip alone, without the controls, from a little further round every time
     void show_bones(bool on) { bones_ = on; }
     // Plays the game by itself: "w 1.5, w+d 1, - 1" are keys and seconds; `mouse x`: the look turns so many degrees a second.
     // Gives `count` pictures side by side and what was measured.
@@ -81,7 +82,7 @@ private:
     Turned turns_;
     std::vector<Matrix34> skin_;
     Vec3 root_;
-    ID3D11ShaderResourceView* picture_ = nullptr;
+    gpu::View* picture_ = nullptr;
 
     bool held_ = false;                        // the mouse turns the camera of the game
     POINT back_to_{};

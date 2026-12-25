@@ -2,9 +2,9 @@
 // so low is its quality). A piece of twelve metres has one small square of the shared sheet, which already holds this stone as coarsely as its texels are, with ash, soot and worn edges on
 // top. What the stone has beyond those texels is added here from its own pictures: sharp, less as coarse as the sheet has it. From far away both are the same, and nothing is added.
 // Three planes in the place where the thing stands, so that its size does not stretch the stone (stone_look.py; ue_materials.py of the Abyssal Dungeon).
-Texture2D tileColour : register(t20);
-Texture2D tileNormal : register(t21);
-Texture2D tileOrm : register(t22);
+BOUND Texture2D tileColour SLOT(20);
+BOUND Texture2D tileNormal SLOT(21);
+BOUND Texture2D tileOrm SLOT(22);
 
 // lineColor: metres to its repeat, that of the fine relief as a part of it, the strength of both reliefs
 void lay_stone(float3 at, float3 flat_, float2 uv, inout float3 colour, inout float rough, inout float occlusion, inout float3 n) {

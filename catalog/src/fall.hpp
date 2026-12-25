@@ -9,7 +9,7 @@
 #include <optional>
 #include <string>
 
-struct ID3D11Device;
+namespace uz { class IRHIDevice; }
 
 namespace catalog::fall {
 
@@ -19,7 +19,7 @@ void over();                                             // the program ends as 
 void here(const char* name);                             // the name of this thread, and room to write when its stack is full; name: it stays
 void note(_Printf_format_string_ const char* format, ...);   // what the program does now: the last ones are in the log
 void now_open(const std::string& model, const char* tab, const char* more);   // to go on there after a fall
-void card_of(ID3D11Device* device);                      // null: it is gone
+void card_of(uz::IRHIDevice* device);                    // null: it is gone
 void card_used(std::uint64_t bytes);                     // of the video card, by this program
 void card(HRESULT hr, const char* doing);                // a call to the card has failed: a lost or a full card gets a log of its own, at most once a minute, and the program goes on
 bool caught(const char* why);                            // an exception has ended the program: true, when it is in a log and will be told

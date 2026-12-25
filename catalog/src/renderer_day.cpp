@@ -2,19 +2,19 @@
 #include "daylight.hpp"
 #include "renderer_tools.hpp"
 
-#include "shaders/PSAverage.h"
-#include "shaders/PSDay.h"
-#include "shaders/PSDayCut.h"
-#include "shaders/PSDevelop.h"
-#include "shaders/PSGlare.h"
-#include "shaders/PSGlareWide.h"
-#include "shaders/PSGrass.h"
-#include "shaders/PSGround.h"
-#include "shaders/PSSky.h"
-#include "shaders/VSDay.h"
-#include "shaders/VSGrass.h"
-#include "shaders/VSGround.h"
-#include "shaders/VSSky.h"
+#include "shaders/PSAverage.hpp"
+#include "shaders/PSDay.hpp"
+#include "shaders/PSDayCut.hpp"
+#include "shaders/PSDevelop.hpp"
+#include "shaders/PSGlare.hpp"
+#include "shaders/PSGlareWide.hpp"
+#include "shaders/PSGrass.hpp"
+#include "shaders/PSGround.hpp"
+#include "shaders/PSSky.hpp"
+#include "shaders/VSDay.hpp"
+#include "shaders/VSGrass.hpp"
+#include "shaders/VSGround.hpp"
+#include "shaders/VSSky.hpp"
 
 #include <DirectXPackedVector.h>
 
@@ -87,25 +87,19 @@ void Renderer::stand(View& view) const {
 bool Renderer::leave_day() {
     if (!day_) return false;
     day_.reset();
-    shown_.Reset();
-    context_->ClearState();
-    context_->Flush();
+    shown_.reset();
+    context_->reset();
+    context_->finish();
     return true;
 }
 
 Renderer::Depths Renderer::depths(int size, int count) {
     Depths out;
-    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(size), static_cast<UINT>(size), 1, static_cast<UINT>(count), DXGI_FORMAT_R16_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
-                                 D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for the shadows");
-    for (int i = 0; i < count; ++i) {
-        const auto v = count == 1 ? CD3D11_DEPTH_STENCIL_VIEW_DESC(D3D11_DSV_DIMENSION_TEXTURE2D, DXGI_FORMAT_D16_UNORM)
-                                  : CD3D11_DEPTH_STENCIL_VIEW_DESC(D3D11_DSV_DIMENSION_TEXTURE2DARRAY, DXGI_FORMAT_D16_UNORM, 0, i, 1);
-        check(device_->CreateDepthStencilView(out.texture.Get(), &v, &out.dsv.emplace_back()), "shadows");
-    }
-    const auto v = count == 1 ? CD3D11_SHADER_RESOURCE_VIEW_DESC(D3D11_SRV_DIMENSION_TEXTURE2D, DXGI_FORMAT_R16_UNORM, 0, 1)
-                              : CD3D11_SHADER_RESOURCE_VIEW_DESC(D3D11_SRV_DIMENSION_TEXTURE2DARRAY, DXGI_FORMAT_R16_UNORM, 0, 1, 0, count);
-    check(device_->CreateShaderResourceView(out.texture.Get(), &v, &out.srv), "shadows");
+    auto d = picture_of(size, size, gpu::Format::D16Unorm, gpu::Usage::DepthStencil | gpu::Usage::ShaderResource, "the shadows");
+    d.depthOrArraySize = static_cast<std::uint16_t>(count);
+    out.texture = device_->texture(d);
+    for (unsigned i = 0; i < static_cast<unsigned>(count); ++i) out.dsv.push_back(device_->view(out.texture, gpu::Usage::DepthStencil, {.mips = 1, .slice = i, .slices = 1, .array = count > 1}));
+    out.srv = device_->view(out.texture, gpu::Usage::ShaderResource, {.array = count > 1});
     return out;
 }
 
@@ -116,25 +110,25 @@ void Renderer::set_ground(const std::filesystem::path& pictures, bool meadow) {
     meadow_ = meadow;
 }
 
-Com<ID3D11ShaderResourceView> Renderer::pictures(const std::vector<Picture>& layers, bool colour) {
-    const UINT side = layers[0].width, count = static_cast<UINT>(layers.size());
-    const D3D11_TEXTURE2D_DESC d{side, side, 0, count, DXGI_FORMAT_R8G8B8A8_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS};
-    Com<ID3D11Texture2D> texture;
-    check(device_->CreateTexture2D(&d, nullptr, &texture), "no memory for the ground");
-    texture->GetDesc(const_cast<D3D11_TEXTURE2D_DESC*>(&d));
-    for (UINT i = 0; i < count; ++i) context_->UpdateSubresource(texture.Get(), D3D11CalcSubresource(0, i, d.MipLevels), nullptr, layers[i].rgba.data(), side * 4, 0);
-    const CD3D11_SHADER_RESOURCE_VIEW_DESC v(D3D11_SRV_DIMENSION_TEXTURE2DARRAY, colour ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM, 0, static_cast<UINT>(-1), 0, count);
-    Com<ID3D11ShaderResourceView> out;
-    check(device_->CreateShaderResourceView(texture.Get(), &v, &out), "ground");
-    context_->GenerateMips(out.Get());
+gpu::Ref<gpu::View> Renderer::pictures(const std::vector<Picture>& layers, bool colour) {
+    const int side = layers[0].width;
+    auto d = picture_of(side, side, gpu::Format::RGBA8Unorm, gpu::Usage::ShaderResource | gpu::Usage::RenderTarget, "the ground");
+    d.depthOrArraySize = static_cast<std::uint16_t>(layers.size());
+    d.mipLevels = levels_of(side, side);
+    d.alsoSrgb = true;
+    std::vector<uz::RHISubresourceData> first;
+    for (const auto& l : layers) first.push_back({l.rgba.data(), d.width * 4, 0, 0, static_cast<std::uint16_t>(first.size())});
+    const auto texture = device_->texture(d, first);
+    auto out = device_->view(texture, gpu::Usage::ShaderResource, {.array = true}, colour ? gpu::Format::RGBA8Srgb : gpu::Format::RGBA8Unorm);
+    context_->generate_mips(out);
     return out;
 }
 
 void Renderer::load_ground() {   // grass, earth, gravel: the colour, and from its height the slope to the two sides
     auto& day = *day_;
     day.ground_asked = true;
-    day.ground_colour.Reset();
-    day.ground_shape.Reset();
+    day.ground_colour.reset();
+    day.ground_shape.reset();
     if (ground_pictures_.empty()) return;
     struct Layer { Picture colour, shape; };
     const auto read = [folder = ground_pictures_](const char* name) {
@@ -168,24 +162,19 @@ void Renderer::load_ground() {   // grass, earth, gravel: the colour, and from i
         day.ground_shape = pictures(shape, false);
         day.ground_colour = pictures(colour, true);
     } catch (const std::runtime_error&) {   // they lie only on the machine where they were made: bare earth without them
-        day.ground_colour.Reset();
-        day.ground_shape.Reset();
+        day.ground_colour.reset();
+        day.ground_shape.reset();
     }
 }
 
 void Renderer::enter_day(int width, int height) {
     if (!sunny_.model) {
-#define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &sunny_.member), "shader " #name)
+#define SHADER(kind, member, name) sunny_.member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
         SHADER(Vertex, model, VSDay); SHADER(Vertex, ground, VSGround); SHADER(Vertex, sky, VSSky); SHADER(Vertex, grass, VSGrass); SHADER(Pixel, blade, PSGrass);
         SHADER(Pixel, cut, PSDayCut); SHADER(Pixel, lit, PSDay); SHADER(Pixel, earth, PSGround); SHADER(Pixel, behind, PSSky);
         SHADER(Pixel, average, PSAverage); SHADER(Pixel, glare, PSGlare); SHADER(Pixel, glare_wide, PSGlareWide); SHADER(Pixel, develop, PSDevelop);
 #undef SHADER
-        sunny_.constants = buffer(device_.Get(), sizeof(DayData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
-        const D3D11_SAMPLER_DESC s{D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_CLAMP, 0, 1, D3D11_COMPARISON_NEVER, {1, 1, 1, 1}, 0, D3D11_FLOAT32_MAX};
-        check(device_->CreateSamplerState(&s, &sunny_.outside), "sampler");
-        D3D11_BLEND_DESC b{};
-        b.RenderTarget[0] = {TRUE, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_INV_BLEND_FACTOR, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
-        check(device_->CreateBlendState(&b, &sunny_.mix), "blend");
+        sunny_.constants = device_->constants(sizeof(DayData));
     }
     if (!day_ || day_->sky.dsv.empty()) {
         day_canvas(width, height);
@@ -212,29 +201,28 @@ void Renderer::day_canvas(int width, int height) {   // the pictures of the mode
     auto& d = *day_;
     if (d.width == width && d.height == height) return;
     d.width = d.height = d.part_width = d.part_height = d.rounds = 0;
-    d.light.Reset(); d.light_rtv.Reset(); d.light_srv.Reset(); d.depth.Reset(); d.depth_dsv.Reset(); d.depth_kept.Reset(); d.depth_srv.Reset();
+    d.light.reset(); d.light_rtv.reset(); d.light_srv.reset(); d.depth.reset(); d.depth_dsv.reset(); d.depth_kept.reset(); d.depth_srv.reset();
     d.sum = d.halo = d.halo_temp = d.whole = d.part = {};
-    D3D11_TEXTURE2D_DESC t{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    check(device_->CreateTexture2D(&t, nullptr, &d.light), "no memory for a picture");
-    check(device_->CreateRenderTargetView(d.light.Get(), nullptr, &d.light_rtv), "render target");
-    check(device_->CreateShaderResourceView(d.light.Get(), nullptr, &d.light_srv), "render target");
-    t.Format = DXGI_FORMAT_R32_TYPELESS;
-    t.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
-    check(device_->CreateTexture2D(&t, nullptr, &d.depth), "no memory for the depth");
-    const CD3D11_DEPTH_STENCIL_VIEW_DESC written(D3D11_DSV_DIMENSION_TEXTURE2DMS, DXGI_FORMAT_D32_FLOAT), kept(D3D11_DSV_DIMENSION_TEXTURE2DMS, DXGI_FORMAT_D32_FLOAT, 0, 0, 0, D3D11_DSV_READ_ONLY_DEPTH);
-    const CD3D11_SHADER_RESOURCE_VIEW_DESC read(D3D11_SRV_DIMENSION_TEXTURE2DMS, DXGI_FORMAT_R32_FLOAT);
-    check(device_->CreateDepthStencilView(d.depth.Get(), &written, &d.depth_dsv), "depth");
-    check(device_->CreateDepthStencilView(d.depth.Get(), &kept, &d.depth_kept), "depth");
-    check(device_->CreateShaderResourceView(d.depth.Get(), &read, &d.depth_srv), "depth");
-    d.sum = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    d.halo = target((width + 3) / 4, (height + 3) / 4, DXGI_FORMAT_R11G11B10_FLOAT);
-    d.halo_temp = target((width + 3) / 4, (height + 3) / 4, DXGI_FORMAT_R11G11B10_FLOAT);
-    d.whole = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+    auto t = picture_of(width, height, gpu::Format::RGBA16Float, gpu::Usage::RenderTarget | gpu::Usage::ShaderResource, "a picture");
+    t.sampleCount = kSamples;
+    d.light = device_->texture(t);
+    d.light_rtv = device_->view(d.light, gpu::Usage::RenderTarget);
+    d.light_srv = device_->view(d.light, gpu::Usage::ShaderResource);
+    t = picture_of(width, height, gpu::Format::D32Float, gpu::Usage::DepthStencil | gpu::Usage::ShaderResource, "the depth");
+    t.sampleCount = kSamples;
+    d.depth = device_->texture(t);
+    d.depth_dsv = device_->view(d.depth, gpu::Usage::DepthStencil);
+    d.depth_kept = device_->view(d.depth, gpu::Usage::DepthStencil, {}, gpu::Format::Unknown, true);
+    d.depth_srv = device_->view(d.depth, gpu::Usage::ShaderResource);
+    d.sum = target(width, height, gpu::Format::RGBA16Float);
+    d.halo = target((width + 3) / 4, (height + 3) / 4, gpu::Format::RG11B10Float);
+    d.halo_temp = target((width + 3) / 4, (height + 3) / 4, gpu::Format::RG11B10Float);
+    d.whole = target(width, height, gpu::Format::RGBA8Unorm);
     d.width = width;
     d.height = height;
 }
 
-ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, int full_height, float scale) {
+gpu::View* Renderer::draw_day(const View& asked, int full_width, int full_height, float scale) {
     View view = asked;
     stand(view);
     if (like_a_photograph(view)) return draw_photo(view, full_width, full_height, scale);
@@ -244,14 +232,7 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     const bool reduced = scale < 1, measure = begin_clock();
     const int width = reduced ? std::max(16, static_cast<int>(std::lround(full_width * scale))) : full_width;
     const int height = reduced ? std::max(16, static_cast<int>(std::lround(full_height * scale))) : full_height;
-    ID3D11ShaderResourceView* nothing[11] = {};
-    ID3D11Buffer* constants[] = {frame_.Get(), object_.Get(), sunny_.constants.Get()};
-    ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get(), sunny_.outside.Get()};
-    context_->VSSetConstantBuffers(0, 3, constants);
-    context_->PSSetConstantBuffers(0, 3, constants);
-    context_->PSSetSamplers(0, 3, samplers);
-    context_->VSSetSamplers(0, 3, samplers);
-    context_->GSSetShader(nullptr, nullptr, 0);
+    context_->constants(0, {frame_, object_, sunny_.constants});
 
     // what throws the shadows: the open clip as a whole, so that the maps stay where they are while it plays
     const unsigned looks = view.maps & MapColor;   // its transparency
@@ -275,34 +256,33 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     const bool same = view == day.view && width == day.view_width && height == day.view_height;
     if (same && day.left == 0 && day.rounds >= kRounds) {   // it does not get better any more
         if (measure) end_clock();
-        return day.shown.Get();
+        return day.shown;
     }
     if (view.sun != day.view.sun || view.sun_from != day.view.sun_from || view.weather != day.view.weather) day.sun_drawn = false;
 
     DayData c{};
     FrameData f{};
-    const auto cast = [&](const Fit& map, ID3D11DepthStencilView* into, int size) {
+    const auto cast = [&](const Fit& map, gpu::View* into, int size) {
         f.view_proj = map.clip;
-        put(context_.Get(), frame_.Get(), &f, 1);
-        const D3D11_VIEWPORT port{0, 0, static_cast<float>(size), static_cast<float>(size), 0, 1};
-        context_->OMSetRenderTargets(0, nullptr, into);
-        context_->ClearDepthStencilView(into, D3D11_CLEAR_DEPTH, 1, 0);
-        context_->RSSetViewports(1, &port);
+        context_->write(frame_, &f, sizeof f);
+        context_->viewport(size, size);
+        context_->targets(nullptr, into);
+        context_->clear_depth(into);
         draw_model(PassCast, view);
     };
-    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
-    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-    context_->RSSetState(cull_none_.Get());
+    context_->depth(depth_on_);
+    context_->blend(opaque_);
+    context_->raster(cull_none_);
     const auto keep = [](const Fit& map, XMFLOAT4* u, XMFLOAT4* v, XMFLOAT4* d, XMFLOAT4* span) { *u = map.u; *v = map.v; *d = map.d; *span = map.span; };
     const Fit sun_fit = fit(sun, day.box, day.sun_size);
     keep(sun_fit, &c.sun_map[0], &c.sun_map[1], &c.sun_map[2], &c.sun_map[3]);
     if (shines && !day.sun_drawn) {
-        cast(sun_fit, day.sun.dsv[0].Get(), day.sun_size);
+        cast(sun_fit, day.sun.dsv[0], day.sun_size);
         day.sun_drawn = true;
     }
     const Fit under_fit = fit(XMVectorSet(0, -1, 0, 0), day.box, kUnderSize);
     keep(under_fit, &c.under_map[0], &c.under_map[1], &c.under_map[2], &c.under_map[3]);
-    if (day.left == kSides) cast(under_fit, day.under.dsv[0].Get(), kUnderSize);
+    if (day.left == kSides) cast(under_fit, day.under.dsv[0], kUnderSize);
     Fit sides[kSides];
     for (int i = 0; i < kSides; ++i) {
         sides[i] = fit(sky_way(i), day.box, kSkySize);
@@ -311,11 +291,12 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     if (day.left > 0) {
         const auto each = static_cast<std::int64_t>(std::max<std::size_t>(1, view.only >= 0 ? model_.objects[view.only].triangles : model_.triangles()));
         const int some = std::min(day.left, std::max(static_cast<int>(std::clamp<std::int64_t>(kAtOnce / each, 1, kSides)), day.ready ? 1 : kFirst));
-        for (int i = 0; i < some; ++i, day.next = (day.next + 1) % kSides) cast(sides[day.next], day.sky.dsv[day.next].Get(), kSkySize);
+        for (int i = 0; i < some; ++i, day.next = (day.next + 1) % kSides) cast(sides[day.next], day.sky.dsv[day.next], kSkySize);
         day.left -= some;
         day.ready = std::min(kSides, day.ready + some);
         day.rounds = 0;
     }
+    lap("maps");
     if (!same) day.rounds = 0;
     day.view = view;
     day.view_width = width;
@@ -331,11 +312,8 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
             const float up = std::pow(y / (kAirHigh - 1.f), 2.f), flat = std::sqrt(1 - up * up), turn = x * XM_PI / (kAirWide - 1);
             PackedVector::XMStoreHalf4(&sky[std::size_t(y) * kAirWide + x], scattered(air, to, XMVectorSet(std::sin(turn) * flat, up, std::cos(turn) * flat, 0)));
         }
-        const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R16G16B16A16_FLOAT, kAirWide, kAirHigh, 1, 1);
-        const D3D11_SUBRESOURCE_DATA from{sky.data(), kAirWide * sizeof(sky[0]), 0};
-        Com<ID3D11Texture2D> texture;
-        check(device_->CreateTexture2D(&d, &from, &texture), "no memory for the sky");
-        check(device_->CreateShaderResourceView(texture.Get(), nullptr, &day.air), "sky");
+        const uz::RHISubresourceData from{sky.data(), static_cast<std::uint32_t>(kAirWide * sizeof(sky[0]))};
+        day.air = device_->view(device_->texture(picture_of(kAirWide, kAirHigh, gpu::Format::RGBA16Float, gpu::Usage::ShaderResource, "the sky"), {&from, 1}), gpu::Usage::ShaderResource);
         day.air_of = air_of;
     }
     XMVECTOR level = XMVectorZero();
@@ -382,7 +360,7 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
     const float near_ = away * .02f, far_ = away + std::max(reach * 400, 9000.f);
     c.planes = day.planes = {near_, far_};
     c.haze_far = std::max(reach * 14, 900.f) / air_haze;
-    put(context_.Get(), sunny_.constants.Get(), &c, 1);
+    context_->write(sunny_.constants, &c, sizeof c);
     f = {};
     XMStoreFloat4x4(&f.view_proj, XMMatrixLookToRH(eye, -toward, up) * XMMatrixPerspectiveRH(2 * half * aspect * near_, 2 * half * near_, near_, far_));
     if (day.rounds > 0) {   // each round looks through another part of the pixel
@@ -392,32 +370,30 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
             f.view_proj.m[i][1] += y * f.view_proj.m[i][3];
         }
     }
-    put(context_.Get(), frame_.Get(), &f, 1);
+    context_->write(frame_, &f, sizeof f);
 
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    context_->viewport(width, height);
     const float black[4] = {};
-    context_->RSSetViewports(1, &port);
-    context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_dsv.Get());
-    context_->ClearRenderTargetView(day.light_rtv.Get(), black);
-    context_->ClearDepthStencilView(day.depth_dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
-    ID3D11ShaderResourceView* seen[] = {day.sun.srv.Get(), day.sky.srv.Get(), nullptr, nullptr, nullptr, nullptr, day.sum.srv.Get(), day.air.Get(), day.ground_colour.Get(), day.ground_shape.Get(), day.under.srv.Get()};
-    context_->VSSetShaderResources(8, 11, seen);
-    context_->PSSetShaderResources(8, 11, seen);
-    const auto ground = [&](ID3D11PixelShader* shader) {
-        context_->RSSetState(cull_none_.Get());
-        context_->IASetInputLayout(nullptr);
-        context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    context_->targets(day.light_rtv, day.depth_dsv);
+    context_->clear(day.light_rtv, black);
+    context_->clear_depth(day.depth_dsv);
+    gpu::View* seen[] = {day.sun.srv, day.sky.srv, nullptr, nullptr, nullptr, nullptr, day.sum.srv, day.air, day.ground_colour, day.ground_shape, day.under.srv};
+    context_->resources(8, seen);
+    const auto ground = [&](gpu::Shader* shader) {
+        context_->raster(cull_none_);
+        context_->layout(nullptr);
+        context_->topology(gpu::Topology::TriangleStrip);
         if (XMVectorGetY(eye) <= c.ground) return;
-        context_->VSSetShader(sunny_.ground.Get(), nullptr, 0);
-        context_->PSSetShader(shader, nullptr, 0);
-        context_->Draw(4, 0);
+        context_->vertex_shader(sunny_.ground);
+        context_->pixel_shader(shader);
+        context_->draw(4);
     };
     // the grass that is in the picture: rings round the eye, each twice as wide as the one before, and of each what the picture shows of it
-    const auto grass = [&](ID3D11PixelShader* shader) {
+    const auto grass = [&](gpu::Shader* shader) {
         const float high_ = XMVectorGetY(eye) - c.ground;
         if (c.meadow <= 0 || high_ < .03f) return;
-        context_->VSSetShader(sunny_.grass.Get(), nullptr, 0);
-        context_->PSSetShader(shader, nullptr, 0);
+        context_->vertex_shader(sunny_.grass);
+        context_->pixel_shader(shader);
         const float least = std::max(high_ * 1.3f, 2.f), end = std::min(140.f, .1f * height / (2 * half) / 1.2f), foot_x = XMVectorGetX(eye), foot_z = XMVectorGetZ(eye);
         float inner = 0;
         for (float outer = least; inner < end; inner = outer, outer *= 2) {
@@ -433,78 +409,76 @@ ID3D11ShaderResourceView* Renderer::draw_day(const View& asked, int full_width, 
             lo_z = std::max(lo_z, foot_z - outer); hi_z = std::min(hi_z, foot_z + outer);
             if (lo_x >= hi_x || lo_z >= hi_z) continue;
             const float cell = outer / 270, first_x = std::floor(lo_x / cell), first_z = std::floor(lo_z / cell);
-            const UINT across = static_cast<UINT>(std::ceil(hi_x / cell) - first_x), rows = static_cast<UINT>(std::ceil(hi_z / cell) - first_z);
+            const unsigned across = static_cast<unsigned>(std::ceil(hi_x / cell) - first_x), rows = static_cast<unsigned>(std::ceil(hi_z / cell) - first_z);
             ObjectData o;
             o.line = {first_x, first_z, static_cast<float>(across), cell};
             o.color = {inner, 0, 0, 0};
-            put(context_.Get(), object_.Get(), &o, 1);
-            context_->DrawInstanced(7, across * rows, 0, 0);
+            context_->write(object_, &o, sizeof o);
+            context_->draw(7, across * rows);
         }
     };
     draw_model(PassFirst, view);   // the depth first: the light is worked out only for what is seen, and out of what is seen
     ground(nullptr);
     grass(nullptr);
-    context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_kept.Get());
-    context_->OMSetDepthStencilState(depth_read_.Get(), 0);
-    context_->PSSetShaderResources(13, 1, day.depth_srv.GetAddressOf());
-    context_->PSSetShader(sunny_.lit.Get(), nullptr, 0);
+    lap("depth");
+    context_->targets(day.light_rtv, day.depth_kept);
+    context_->depth(depth_read_);
+    context_->resources(13, {day.depth_srv});
+    context_->pixel_shader(sunny_.lit);
     draw_model(PassDay, view);
-    ground(sunny_.earth.Get());
-    grass(sunny_.blade.Get());
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context_->VSSetShader(sunny_.sky.Get(), nullptr, 0);
-    context_->PSSetShader(sunny_.behind.Get(), nullptr, 0);
-    context_->Draw(3, 0);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->PSSetShaderResources(8, 11, nothing);
-    context_->VSSetShaderResources(8, 11, nothing);
+    ground(sunny_.earth);
+    grass(sunny_.blade);
+    context_->topology(gpu::Topology::TriangleList);
+    context_->vertex_shader(sunny_.sky);
+    context_->pixel_shader(sunny_.behind);
+    context_->draw(3);
+    context_->no_targets();
+    context_->no_resources(8, 11);
 
+    lap("light");
     // from the light to the picture
-    const auto pass = [&](ID3D11PixelShader* shader, const Target& to, UINT slot, ID3D11ShaderResourceView* from, int w, int h, const XMFLOAT4& what, float share = 1) {
+    const auto pass = [&](gpu::Shader* shader, const Target& to, unsigned slot, gpu::View* from, int w, int h, const XMFLOAT4& what, float share = 1) {
         ObjectData o;
         o.line = what;
-        put(context_.Get(), object_.Get(), &o, 1);
-        const D3D11_VIEWPORT place{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
-        const float factor[4] = {share, share, share, share};
-        context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
-        context_->OMSetBlendState(share < 1 ? sunny_.mix.Get() : opaque_.Get(), factor, ~0u);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-        context_->RSSetViewports(1, &place);
-        context_->VSSetShader(vs_screen_.Get(), nullptr, 0);
-        context_->PSSetShader(shader, nullptr, 0);
-        context_->PSSetShaderResources(slot, 1, &from);
-        context_->Draw(3, 0);
-        context_->OMSetRenderTargets(0, nullptr, nullptr);
-        if (slot == 12) context_->PSSetShaderResources(12, 1, nothing);
+        context_->write(object_, &o, sizeof o);
+        context_->viewport(w, h);
+        context_->targets(to.rtv);
+        context_->blend(share < 1 ? mix_ : opaque_, share);
+        context_->depth(depth_off_);
+        context_->vertex_shader(vs_screen_);
+        context_->pixel_shader(shader);
+        context_->resources(slot, {from});
+        context_->draw(3);
+        context_->no_targets();
+        if (slot == 12) context_->no_resources(12, 1);
     };
-    pass(sunny_.average.Get(), day.sum, 10, day.light_srv.Get(), width, height, {}, 1.f / (day.rounds + 1));
+    pass(sunny_.average, day.sum, 10, day.light_srv, width, height, {}, 1.f / (day.rounds + 1));
     ++day.rounds;
     const int across = (width + 3) / 4, down = (height + 3) / 4;
-    pass(sunny_.glare.Get(), day.halo, 11, day.sum.srv.Get(), across, down, {static_cast<float>(width), static_cast<float>(height), 0, 0});
+    pass(sunny_.glare, day.halo, 11, day.sum.srv, across, down, {static_cast<float>(width), static_cast<float>(height), 0, 0});
     for (const float step : {1.f, 3.f}) {
-        pass(sunny_.glare_wide.Get(), day.halo_temp, 12, day.halo.srv.Get(), across, down, {step, 0, across - 1.f, down - 1.f});
-        pass(sunny_.glare_wide.Get(), day.halo, 12, day.halo_temp.srv.Get(), across, down, {0, step, across - 1.f, down - 1.f});
+        pass(sunny_.glare_wide, day.halo_temp, 12, day.halo.srv, across, down, {step, 0, across - 1.f, down - 1.f});
+        pass(sunny_.glare_wide, day.halo, 12, day.halo_temp.srv, across, down, {0, step, across - 1.f, down - 1.f});
     }
     const auto& made = day_picture(reduced, width, height);
-    context_->PSSetShaderResources(12, 1, day.halo.srv.GetAddressOf());
+    context_->resources(12, {day.halo.srv});
     const float all_x = static_cast<float>((full_width + 3) / 4 * 4), all_y = static_cast<float>((full_height + 3) / 4 * 4);
-    pass(sunny_.develop.Get(), made, 11, day.sum.srv.Get(), width, height, {width / all_x, height / all_y, (across * 4 - 2) / all_x, (down * 4 - 2) / all_y});
-    ID3D11ShaderResourceView* none[13] = {};
-    context_->PSSetShaderResources(0, 13, none);
+    pass(sunny_.develop, made, 11, day.sum.srv, width, height, {width / all_x, height / all_y, (across * 4 - 2) / all_x, (down * 4 - 2) / all_y});
+    context_->no_resources(0, 13);
     return show_day(reduced, width, height, full_width, full_height, measure);
 }
 
 const Renderer::Target& Renderer::day_picture(bool reduced, int width, int height) {   // where the finished picture is drawn
     auto& day = *day_;
     if (reduced && (width != day.part_width || height != day.part_height)) {
-        day.part = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
+        day.part = target(width, height, gpu::Format::RGBA8Unorm);
         day.part_width = width;
         day.part_height = height;
     }
     return reduced ? day.part : day.whole;
 }
 
-ID3D11ShaderResourceView* Renderer::show_day(bool reduced, int width, int height, int full_width, int full_height, bool measure) {
+gpu::View* Renderer::show_day(bool reduced, int width, int height, int full_width, int full_height, bool measure) {
     auto& day = *day_;
     const auto& made = reduced ? day.part : day.whole;
     if (reduced) {
@@ -517,8 +491,9 @@ ID3D11ShaderResourceView* Renderer::show_day(bool reduced, int width, int height
     const auto& shown = reduced ? large_ : made;
     shown_ = shown.texture;
     day.shown = shown.srv;
+    lap("develop");
     if (measure) end_clock();
-    return shown.srv.Get();
+    return shown.srv;
 }
 
 }  // namespace catalog

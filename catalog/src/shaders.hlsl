@@ -2,7 +2,8 @@
 // of Pipeline/render/Render-Comparison-Standard.json - a key light fixed to the camera, a sky/floor fill, variance
 // shadows, no tone mapping. The render target is plain UNORM: the shader encodes to sRGB, so blending happens on
 // encoded colours exactly as in a browser canvas.
-cbuffer Frame : register(b0) {
+#include "bindless.hlsli"
+cbuffer Frame : BLOCK(0) {
     row_major float4x4 viewProj;
     row_major float4x4 lightViewProj;
     float3 keyDir;      float keyIrradiance;   // direction from the model to the key light
@@ -10,7 +11,7 @@ cbuffer Frame : register(b0) {
     float floorFill;    float normalBias;      float shadowBias;  float shadowTexel;
     float4 floorRect;                          // contact shadow plane: centre x, centre z, height, width
 };
-cbuffer Object : register(b1) {
+cbuffer Object : BLOCK(1) {
     float4 baseColor;
     float3 emissive;    float alphaCutoff;
     float metallic;     float roughness;       uint maps;         uint boneBase;
@@ -20,14 +21,14 @@ static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EM
 static const float PI = 3.14159265358979;
 
 struct Bone { float4 r0, r1, r2; };
-StructuredBuffer<Bone> bones : register(t0);
-Texture2D baseMap : register(t1);
-Texture2D normalMap : register(t2);
-Texture2D ormMap : register(t3);
-Texture2D aoMap : register(t4);
-Texture2D emissiveMap : register(t5);
-Texture2D shadowMap : register(t6);
-Texture2D sourceMap : register(t7);
+BOUND StructuredBuffer<Bone> bones SLOT(0);
+BOUND Texture2D baseMap SLOT(1);
+BOUND Texture2D normalMap SLOT(2);
+BOUND Texture2D ormMap SLOT(3);
+BOUND Texture2D aoMap SLOT(4);
+BOUND Texture2D emissiveMap SLOT(5);
+BOUND Texture2D shadowMap SLOT(6);
+BOUND Texture2D sourceMap SLOT(7);
 SamplerState aniso : register(s0);     // wrap
 SamplerState bilinear : register(s1);  // clamp
 #include "tiling.hlsli"
@@ -267,7 +268,7 @@ float4 picture(float2 uv) {
     return float4(mask.x + mask.y + mask.z > 1.5 ? t.rgb : dot(t.rgb, mask).xxx, 1);
 }
 float4 PSPicture(Flat i) : SV_Target { return picture(i.uv) * baseColor; }
-Texture2DMS<float> depths : register(t7);
+BOUND Texture2DMS<float> depths SLOT(7);
 float PSDepth(Flat i) : SV_Target { return depths.Load(int2(lineColor.xy), 0); }   // of one place of a picture
 struct UiVertex { float4 clip : SV_Position; float4 color : COLOR0; float2 uv : TEXCOORD0; };
 float4 PSPictureUi(UiVertex i) : SV_Target { return picture(i.uv) * i.color; }

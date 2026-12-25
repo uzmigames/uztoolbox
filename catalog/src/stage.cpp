@@ -1,14 +1,14 @@
 #include "stage_data.hpp"
 
 #include "library.hpp"
-#include "shaders/PSBright.h"
-#include "shaders/PSDouble.h"
-#include "shaders/PSFinish.h"
-#include "shaders/PSHalve.h"
-#include "shaders/PSLens.h"
-#include "shaders/PSSet.h"
-#include "shaders/VSSet.h"
-#include "shaders/VSWhole.h"
+#include "shaders/PSBright.hpp"
+#include "shaders/PSDouble.hpp"
+#include "shaders/PSFinish.hpp"
+#include "shaders/PSHalve.hpp"
+#include "shaders/PSLens.hpp"
+#include "shaders/PSSet.hpp"
+#include "shaders/VSSet.hpp"
+#include "shaders/VSWhole.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -190,55 +190,27 @@ Set read_set(const std::filesystem::path& file, const std::filesystem::path& roo
 // ---- drawing
 
 Stage::Stage(Renderer& renderer) : renderer_(renderer), device_(renderer.device()), context_(renderer.context()) {
-#define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &member), "shader " #name)
+#define SHADER(kind, member, name) member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
     SHADER(Vertex, vs_set_, VSSet); SHADER(Vertex, vs_whole_, VSWhole);
     SHADER(Pixel, ps_set_, PSSet); SHADER(Pixel, ps_lens_, PSLens); SHADER(Pixel, ps_bright_, PSBright);
     SHADER(Pixel, ps_halve_, PSHalve); SHADER(Pixel, ps_double_, PSDouble); SHADER(Pixel, ps_finish_, PSFinish);
 #undef SHADER
-    const D3D11_INPUT_ELEMENT_DESC layout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"NORMAL", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R16G16_UNORM, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"COLOR", 0, DXGI_FORMAT_R16G16B16A16_FLOAT, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"COLOR", 1, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"COLOR", 2, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 36, D3D11_INPUT_PER_VERTEX_DATA, 0}};
-    check(device_->CreateInputLayout(layout, ARRAYSIZE(layout), g_VSSet, sizeof(g_VSSet), &layout_), "set layout");
-    frame_ = buffer(device_, sizeof(FrameData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
-    draw_ = buffer(device_, sizeof(DrawData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
-    D3D11_SAMPLER_DESC s{D3D11_FILTER_ANISOTROPIC, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_WRAP, 0, 8, D3D11_COMPARISON_NEVER, {}, 0, D3D11_FLOAT32_MAX};
-    check(device_->CreateSamplerState(&s, &tiling_), "sampler");
-    s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-    s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-    check(device_->CreateSamplerState(&s, &around_), "sampler");
-    s.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-    check(device_->CreateSamplerState(&s, &edge_), "sampler");
-    const D3D11_RASTERIZER_DESC r{D3D11_FILL_SOLID, D3D11_CULL_NONE, TRUE, 0, 0, 0, TRUE, FALSE, TRUE, FALSE};
-    check(device_->CreateRasterizerState(&r, &both_sides_), "rasterizer");
-    D3D11_BLEND_DESC b{};
-    auto& t = b.RenderTarget[0];
-    t = {FALSE, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
-    check(device_->CreateBlendState(&b, &opaque_), "blend");
-    t.BlendEnable = TRUE;
-    t.DestBlend = D3D11_BLEND_ONE;
-    check(device_->CreateBlendState(&b, &added_), "blend");
-    D3D11_DEPTH_STENCIL_DESC d{};
-    check(device_->CreateDepthStencilState(&d, &depth_off_), "depth");
-    d.DepthEnable = TRUE;
-    d.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-    d.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-    check(device_->CreateDepthStencilState(&d, &depth_on_), "depth");
+    layout_ = device_->layout({{"POSITION", 0, gpu::Format::RGB32Float, 0}, {"NORMAL", 0, gpu::Format::RGBA16Snorm, 12}, {"TEXCOORD", 0, gpu::Format::RG16Unorm, 20},
+                              {"COLOR", 0, gpu::Format::RGBA16Float, 24}, {"COLOR", 1, gpu::Format::RGBA8Unorm, 32}, {"COLOR", 2, gpu::Format::RGBA8Unorm, 36}});
+    frame_ = device_->constants(sizeof(FrameData));
+    draw_ = device_->constants(sizeof(DrawData));
     prepare_light();
 }
 
-Stage::Target Stage::target(int width, int height, DXGI_FORMAT format, int samples) {
-    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, format, {static_cast<UINT>(samples), 0}, D3D11_USAGE_DEFAULT,
-                                 D3D11_BIND_RENDER_TARGET | (samples > 1 ? 0u : D3D11_BIND_SHADER_RESOURCE), 0, 0};
+Stage::Target Stage::target(int width, int height, gpu::Format format, int samples) {
+    auto d = picture_of(width, height, format, samples > 1 ? gpu::Usage::RenderTarget : gpu::Usage::RenderTarget | gpu::Usage::ShaderResource, "a picture");
+    d.sampleCount = static_cast<std::uint8_t>(samples);
     Target out;
     out.width = width;
     out.height = height;
-    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a picture");
-    check(device_->CreateRenderTargetView(out.texture.Get(), nullptr, &out.rtv), "render target");
-    if (samples == 1) check(device_->CreateShaderResourceView(out.texture.Get(), nullptr, &out.srv), "render target");
+    out.texture = device_->texture(d);
+    out.rtv = device_->view(out.texture, gpu::Usage::RenderTarget);
+    if (samples == 1) out.srv = device_->view(out.texture, gpu::Usage::ShaderResource);
     return out;
 }
 
@@ -246,16 +218,16 @@ void Stage::resize(int width, int height) {
     if (width == shown_.width && height == shown_.height) return;
     samples_ = folded_ = open_ = shown_ = air_ = {};
     glow_.clear();
-    samples_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT, kSamples);
-    const D3D11_TEXTURE2D_DESC d{static_cast<UINT>(width), static_cast<UINT>(height), 1, 1, DXGI_FORMAT_D32_FLOAT, {kSamples, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL, 0, 0};
-    dsv_.Reset();
-    check(device_->CreateTexture2D(&d, nullptr, &depth_), "no memory for the depth");
-    check(device_->CreateDepthStencilView(depth_.Get(), nullptr, &dsv_), "depth");
-    folded_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    open_ = target(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    air_ = target((width + 1) / 2, (height + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT);
-    shown_ = target(width, height, DXGI_FORMAT_R8G8B8A8_UNORM);
-    for (int w = width / 2, h = height / 2; w > 12 && h > 12 && glow_.size() < 7; w /= 2, h /= 2) glow_.push_back(target(w, h, DXGI_FORMAT_R11G11B10_FLOAT));
+    samples_ = target(width, height, gpu::Format::RGBA16Float, kSamples);
+    auto d = picture_of(width, height, gpu::Format::D32Float, gpu::Usage::DepthStencil, "the depth");
+    d.sampleCount = kSamples;
+    depth_ = device_->texture(d);
+    dsv_ = device_->view(depth_, gpu::Usage::DepthStencil);
+    folded_ = target(width, height, gpu::Format::RGBA16Float);
+    open_ = target(width, height, gpu::Format::RGBA16Float);
+    air_ = target((width + 1) / 2, (height + 1) / 2, gpu::Format::RGBA16Float);
+    shown_ = target(width, height, gpu::Format::RGBA8Unorm);
+    for (int w = width / 2, h = height / 2; w > 12 && h > 12 && glow_.size() < 7; w /= 2, h /= 2) glow_.push_back(target(w, h, gpu::Format::RG11B10Float));
 }
 
 std::set<std::string> Stage::loaded() const {
@@ -266,19 +238,19 @@ std::set<std::string> Stage::loaded() const {
 
 void Stage::close() {
     set_ = {};
-    vertices_.Reset(); indices_.Reset(); parts_.Reset(); parts_view_.Reset(); round_.Reset(); cube_.Reset();
+    vertices_.reset(); indices_.reset(); parts_.reset(); parts_view_.reset(); round_.reset(); cube_.reset();
     textures_.clear();
     forget_light();
     samples_ = folded_ = open_ = shown_ = air_ = {};
     glow_.clear();
-    depth_.Reset();
-    dsv_.Reset();
-    context_->ClearState();
-    context_->Flush();
+    depth_.reset();
+    dsv_.reset();
+    context_->reset();
+    context_->finish();
 }
 
 void Stage::open(Set&& set, std::map<std::string, Picture>&& pictures) {
-    vertices_.Reset(); indices_.Reset(); parts_.Reset(); parts_view_.Reset();
+    vertices_.reset(); indices_.reset(); parts_.reset(); parts_view_.reset();
     forget_light();
     set_ = std::move(set);
     std::erase_if(textures_, [&](const auto& t) { return std::none_of(set_.textures.begin(), set_.textures.end(), [&](const auto& w) { return w.file == t.first; }); });
@@ -286,12 +258,11 @@ void Stage::open(Set&& set, std::map<std::string, Picture>&& pictures) {
         if (const auto p = pictures.find(t.file); p != pictures.end() && !p->second.rgba.empty()) textures_[t.file] = renderer_.upload(p->second, t.texel, true);
     if (set_.live) open_live();
     else open_measured();
-    const auto side = static_cast<UINT>(set_.cube_side);
-    const D3D11_TEXTURE3D_DESC cube{side, side, side, 1, DXGI_FORMAT_R16G16B16A16_UNORM, D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    const D3D11_SUBRESOURCE_DATA cells{set_.bytes.data() + set_.cube, side * 8, side * side * 8};
-    Com<ID3D11Texture3D> block;
-    check(device_->CreateTexture3D(&cube, &cells, &block), "colours");
-    check(device_->CreateShaderResourceView(block.Get(), nullptr, cube_.ReleaseAndGetAddressOf()), "colours");
+    auto cube = picture_of(set_.cube_side, set_.cube_side, gpu::Format::RGBA16Unorm, gpu::Usage::ShaderResource, "the colours");
+    cube.depthOrArraySize = static_cast<std::uint16_t>(set_.cube_side);
+    cube.is3D = true;
+    const uz::RHISubresourceData cells{set_.bytes.data() + set_.cube, cube.width * 8, cube.width * cube.width * 8};
+    cube_ = device_->view(device_->texture(cube, {&cells, 1}), gpu::Usage::ShaderResource);
     set_.bytes.clear();
     set_.bytes.shrink_to_fit();
 }
@@ -320,73 +291,63 @@ void Stage::open_measured() {
     std::memcpy(i.data() + set_.indices_size, sheet, sizeof sheet);
     set_.draws.back().first = static_cast<std::uint32_t>(set_.indices_size / 4);
     set_.draws.back().count = 6;
-    vertices_ = buffer(device_, v.size(), D3D11_BIND_VERTEX_BUFFER, v.data());
-    indices_ = buffer(device_, i.size(), D3D11_BIND_INDEX_BUFFER, i.data());
-    parts_ = buffer(device_, p.size(), D3D11_BIND_SHADER_RESOURCE, p.data(), D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, kPart);
-    check(device_->CreateShaderResourceView(parts_.Get(), nullptr, &parts_view_), "parts");
+    vertices_ = device_->buffer(v.size(), uz::RHIBufferUsage::VertexBuffer, v.data(), 0, "the set");
+    indices_ = device_->buffer(i.size(), uz::RHIBufferUsage::IndexBuffer, i.data(), 0, "the set");
+    parts_ = device_->buffer(p.size(), uz::RHIBufferUsage::StructuredBuffer, p.data(), kPart, "the set");
+    parts_view_ = device_->view(parts_);
 
-    std::vector<D3D11_SUBRESOURCE_DATA> levels;
+    std::vector<uz::RHISubresourceData> levels;
     const auto* texel = bytes + set_.view;
     for (const auto& r : set_.round) {
-        levels.push_back({texel, static_cast<UINT>(r[0] * 8), 0});
+        levels.push_back({texel, static_cast<unsigned>(r[0] * 8), 0, static_cast<std::uint16_t>(levels.size())});
         texel += std::size_t(r[0]) * r[1] * 8;
     }
-    const D3D11_TEXTURE2D_DESC view{static_cast<UINT>(set_.round[0][0]), static_cast<UINT>(set_.round[0][1]), static_cast<UINT>(levels.size()), 1, DXGI_FORMAT_R16G16B16A16_FLOAT, {1, 0},
-                                    D3D11_USAGE_IMMUTABLE, D3D11_BIND_SHADER_RESOURCE, 0, 0};
-    Com<ID3D11Texture2D> flat;
-    check(device_->CreateTexture2D(&view, levels.data(), &flat), "reflections");
-    check(device_->CreateShaderResourceView(flat.Get(), nullptr, round_.ReleaseAndGetAddressOf()), "reflections");
+    auto view = picture_of(set_.round[0][0], set_.round[0][1], gpu::Format::RGBA16Float, gpu::Usage::ShaderResource, "the reflections");
+    view.mipLevels = static_cast<std::uint16_t>(levels.size());
+    round_ = device_->view(device_->texture(view, levels), gpu::Usage::ShaderResource);
 }
 
-void Stage::pass(ID3D11PixelShader* shader, const Target& to, const Target& from, const Target* glow) {
-    ID3D11ShaderResourceView* in[2] = {};
-    context_->PSSetShaderResources(7, 2, in);
-    context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(to.width), static_cast<float>(to.height), 0, 1};
-    context_->RSSetViewports(1, &port);
+void Stage::pass(gpu::Shader* shader, const Target& to, const Target& from, const Target* glow) {
+    gpu::View* in[2] = {};
+    context_->resources(7, in);
+    context_->targets(to.rtv);
+    context_->viewport(to.width, to.height);
     DrawData d;
     d.size = {static_cast<float>(from.width), static_cast<float>(from.height), 1.f / from.width, 1.f / from.height};
-    context_->UpdateSubresource(draw_.Get(), 0, nullptr, &d, 0, 0);
-    in[0] = from.srv.Get();
-    in[1] = glow ? glow->srv.Get() : nullptr;
-    context_->PSSetShaderResources(7, 2, in);
-    context_->PSSetShader(shader, nullptr, 0);
-    context_->Draw(3, 0);
+    context_->write(draw_, &d, sizeof d);
+    in[0] = from.srv;
+    in[1] = glow ? glow->srv : nullptr;
+    context_->resources(7, in);
+    context_->pixel_shader(shader);
+    context_->draw(3);
 }
 
 void Stage::draw_pieces(const FrameData& f, bool with_model, int chosen) {   // into the target and with the pixel shader that are bound
-    context_->UpdateSubresource(frame_.Get(), 0, nullptr, &f, 0, 0);
-    ID3D11Buffer* constants[] = {frame_.Get(), draw_.Get()};
-    ID3D11SamplerState* samplers[] = {tiling_.Get(), edge_.Get(), around_.Get()};
-    context_->GSSetShader(nullptr, nullptr, 0);
-    context_->VSSetConstantBuffers(0, 2, constants);
-    context_->PSSetConstantBuffers(0, 2, constants);
-    context_->PSSetSamplers(0, 3, samplers);
-    context_->VSSetShaderResources(0, 1, parts_view_.GetAddressOf());
-    context_->PSSetShaderResources(0, 1, parts_view_.GetAddressOf());
-    const auto map = [&](int i) { const auto t = i < 0 ? textures_.end() : textures_.find(set_.textures[i].file); return t == textures_.end() ? nullptr : t->second.view.Get(); };
-    ID3D11ShaderResourceView* grain = map(set_.grain);
-    context_->PSSetShaderResources(5, 1, &grain);
-    context_->RSSetState(both_sides_.Get());
-    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
-    const UINT stride = kVertex, offset = 0;
-    context_->IASetInputLayout(layout_.Get());
-    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
-    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    context_->VSSetShader(vs_set_.Get(), nullptr, 0);
+    context_->write(frame_, &f, sizeof f);
+    context_->constants(0, {frame_, draw_});
+    context_->resources(0, {parts_view_});
+    const auto map = [&](int i) { const auto t = i < 0 ? textures_.end() : textures_.find(set_.textures[i].file); return t == textures_.end() ? nullptr : t->second.view.get(); };
+    gpu::View* grain = map(set_.grain);
+    context_->resources(5, {grain});
+    context_->raster(both_sides_);
+    context_->blend(opaque_);
+    context_->depth(depth_on_);
+    context_->layout(layout_);
+    context_->vertices(vertices_, kVertex);
+    context_->indices(indices_);
+    context_->topology(gpu::Topology::TriangleList);
+    context_->vertex_shader(vs_set_);
     DrawData o;
     const auto next = [&](unsigned kind, const int (&of)[4]) {
-        ID3D11ShaderResourceView* maps[4];
+        gpu::View* maps[4];
         for (int k = 0; k < 4; ++k) maps[k] = map(of[k]);
-        context_->PSSetShaderResources(1, 4, maps);
+        context_->resources(1, maps);
         o.kind = kind;
-        context_->UpdateSubresource(draw_.Get(), 0, nullptr, &o, 0, 0);
+        context_->write(draw_, &o, sizeof o);
     };
     if (set_.live) {
-        ID3D11ShaderResourceView* in[] = {places_view_.Get(), gathered_view_.Get()};
-        context_->VSSetShaderResources(10, 2, in);
+        gpu::View* in[] = {places_view_, gathered_view_};
+        context_->resources(10, in);
         o.live = 1;
         o.share = 1.f / std::max(rounds_, 1);
         o.chosen = chosen;
@@ -394,12 +355,12 @@ void Stage::draw_pieces(const FrameData& f, bool with_model, int chosen) {   // 
             if (!with_model && !b.kind) continue;
             o.first = b.first;
             next(b.kind, b.maps);
-            context_->DrawIndexedInstanced(b.range.count, b.count, b.range.first, static_cast<INT>(b.range.base), 0);
+            context_->draw_indexed(b.range.count, b.count, b.range.first, static_cast<int>(b.range.base));
         }
     }
     for (const auto& d : set_.draws) {
         next(d.kind, d.maps);
-        context_->DrawIndexed(d.count, d.first, 0);
+        context_->draw_indexed(d.count, 1, d.first, 0);
     }
 }
 
@@ -410,7 +371,7 @@ XMFLOAT4X4 Stage::seen_through(const Lens& lens, int width, int height) {
     return out;
 }
 
-ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height, bool marked) {
+gpu::View* Stage::draw(const Lens& lens, int width, int height, bool marked) {
     if (!is_open()) return nullptr;
     if (set_.live && !rounds_) refine(1);
     width = std::clamp(width, 32, 8192);
@@ -430,53 +391,47 @@ ID3D11ShaderResourceView* Stage::draw(const Lens& lens, int width, int height, b
     f.cube = {set_.cube_low, set_.cube_span, static_cast<float>(set_.cube_side), 1 / 255.f};
     f.melt_edge = set_.melt_edge;
 
-    const D3D11_VIEWPORT port{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
-    context_->RSSetViewports(1, &port);
-    context_->PSSetShaderResources(6, 1, round_.GetAddressOf());
-    context_->PSSetShader(ps_set_.Get(), nullptr, 0);
-    context_->OMSetRenderTargets(1, samples_.rtv.GetAddressOf(), dsv_.Get());
+    context_->viewport(width, height);
+    context_->resources(6, {round_});
+    context_->pixel_shader(ps_set_);
+    context_->targets(samples_.rtv, dsv_);
     const float haze = 1 - std::exp(-set_.fog * 25);   // a gap in the backdrop shows the air of the room, not a black hole
     const float empty[4] = {set_.fog_colour.x * haze, set_.fog_colour.y * haze, set_.fog_colour.z * haze, 60};
-    context_->ClearRenderTargetView(samples_.rtv.Get(), empty);
-    context_->ClearDepthStencilView(dsv_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    context_->clear(samples_.rtv, empty);
+    context_->clear_depth(dsv_);
     draw_pieces(f, true, marked ? chosen_ : 0);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->ResolveSubresource(folded_.texture.Get(), 0, samples_.texture.Get(), 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+    renderer_.lap("pieces");
+    context_->no_targets();
+    context_->resolve(folded_.texture, samples_.texture);
 
-    context_->IASetInputLayout(nullptr);
-    context_->VSSetShader(vs_whole_.Get(), nullptr, 0);
-    context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+    context_->layout(nullptr);
+    context_->vertex_shader(vs_whole_);
+    context_->depth(depth_off_);
     if (set_.live) draw_air(lens);
-    pass(ps_lens_.Get(), open_, folded_, set_.live ? &air_ : nullptr);
+    renderer_.lap("air");
+    pass(ps_lens_, open_, folded_, set_.live ? &air_ : nullptr);
+    renderer_.lap("lens");
     if (!glow_.empty()) {
-        pass(ps_bright_.Get(), glow_[0], open_);
-        for (std::size_t i = 1; i < glow_.size(); ++i) pass(ps_halve_.Get(), glow_[i], glow_[i - 1]);
-        context_->OMSetBlendState(added_.Get(), nullptr, ~0u);
-        for (std::size_t i = glow_.size() - 1; i > 0; --i) pass(ps_double_.Get(), glow_[i - 1], glow_[i]);
-        context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+        pass(ps_bright_, glow_[0], open_);
+        for (std::size_t i = 1; i < glow_.size(); ++i) pass(ps_halve_, glow_[i], glow_[i - 1]);
+        context_->blend(added_);
+        for (std::size_t i = glow_.size() - 1; i > 0; --i) pass(ps_double_, glow_[i - 1], glow_[i]);
+        context_->blend(opaque_);
     }
-    context_->PSSetShaderResources(9, 1, cube_.GetAddressOf());
-    pass(ps_finish_.Get(), shown_, open_, glow_.empty() ? nullptr : &glow_[0]);
-    ID3D11ShaderResourceView* none[10] = {};
-    context_->PSSetShaderResources(0, 10, none);
-    context_->VSSetShaderResources(0, 1, none);
-    context_->VSSetShaderResources(10, 2, none);
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    return shown_.srv.Get();
+    context_->resources(9, {cube_});
+    pass(ps_finish_, shown_, open_, glow_.empty() ? nullptr : &glow_[0]);
+    renderer_.lap("glow, finish");
+    context_->no_resources(0, 10);
+    context_->no_resources(10, 2);
+    context_->no_targets();
+    return shown_.srv;
 }
 
 std::optional<float> Stage::distance_at(float x, float y) {
     if (!folded_.texture || x < 0 || y < 0 || x >= 1 || y >= 1) return {};
-    const D3D11_TEXTURE2D_DESC d{1, 1, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0};
-    Com<ID3D11Texture2D> one;
-    check(device_->CreateTexture2D(&d, nullptr, &one), "read back");
-    const auto u = static_cast<UINT>(x * folded_.width), v = static_cast<UINT>(y * folded_.height);
-    const D3D11_BOX there{u, v, 0, u + 1, v + 1, 1};
-    context_->CopySubresourceRegion(one.Get(), 0, 0, 0, 0, folded_.texture.Get(), 0, &there);
-    D3D11_MAPPED_SUBRESOURCE at{};
-    check(context_->Map(one.Get(), 0, D3D11_MAP_READ, 0, &at), "read back");
-    const float far_ = PackedVector::XMConvertHalfToFloat(static_cast<const PackedVector::HALF*>(at.pData)[3]);
-    context_->Unmap(one.Get(), 0);
+    PackedVector::HALF texel[4];
+    std::memcpy(texel, context_->read(folded_.texture, static_cast<int>(x * folded_.width), static_cast<int>(y * folded_.height), 1, 1).data(), sizeof texel);
+    const float far_ = PackedVector::XMConvertHalfToFloat(texel[3]);
     return far_ > 0 && far_ < 40 ? std::optional(far_) : std::nullopt;
 }
 

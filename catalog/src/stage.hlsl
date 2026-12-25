@@ -2,7 +2,8 @@
 // reflections come from one view all round the model, and the colours go through the same curve as the final picture.
 // Materials: the ones of Pipeline/screenshots/stage.py, term by term. Metres, Z up.
 
-cbuffer Frame : register(b0) {
+#include "bindless.hlsli"
+cbuffer Frame : BLOCK(0) {
     float4x4 viewProj;
     float3 eye; float fogThick;
     float3 fogColour; float roundMips;
@@ -13,7 +14,7 @@ cbuffer Frame : register(b0) {
     float4 cube;                // low, span, edge of the colour cube; grain of the last bit
     float4 meltEdge;            // half size of the near and of the far picture of the melt
 };
-cbuffer Draw : register(b1) {
+cbuffer Draw : BLOCK(1) {
     uint kind;
     uint firstPlace;            // of a live set: where the list of the places of this mesh begins
     uint live;                  // 1: the light is gathered here, by the passes at the end of this file
@@ -25,21 +26,21 @@ cbuffer Draw : register(b1) {
 struct Part { float4 r0, r1, r2; float4 tune; };   // object to world; tone, glow of the model, shift, glow of a prop or how bright flesh is
 struct Place { uint part; uint light; int piece; };
 struct Gathered { float4 light; float4 way; };     // on a white matt surface; where it comes from, as long as it is bright
-StructuredBuffer<Part> parts : register(t0);
-StructuredBuffer<Place> places : register(t10);
-StructuredBuffer<Gathered> gathered : register(t11);
-Texture2D map0 : register(t1);
-Texture2D map1 : register(t2);
-Texture2D map2 : register(t3);
-Texture2D map3 : register(t4);
-Texture2D grainMap : register(t5);
-Texture2D roundMap : register(t6);
-Texture2D picture : register(t7);
-Texture2D glowing : register(t8);
-Texture3D colours : register(t9);
+BOUND StructuredBuffer<Part> parts SLOT(0);
+BOUND StructuredBuffer<Place> places SLOT(10);
+BOUND StructuredBuffer<Gathered> gathered SLOT(11);
+BOUND Texture2D map0 SLOT(1);
+BOUND Texture2D map1 SLOT(2);
+BOUND Texture2D map2 SLOT(3);
+BOUND Texture2D map3 SLOT(4);
+BOUND Texture2D grainMap SLOT(5);
+BOUND Texture2D roundMap SLOT(6);
+BOUND Texture2D picture SLOT(7);
+BOUND Texture2D glowing SLOT(8);
+BOUND Texture3D colours SLOT(9);
 SamplerState tiling : register(s0);
 SamplerState edge : register(s1);
-SamplerState around : register(s2);   // wraps to the sides only
+SamplerState around : register(s5);   // wraps to the sides only
 
 static const uint MODEL = 0, PROP = 1, BASALT = 2, STONE = 3, CRUST = 4, MELT = 5, STANDIN = 6, EMBER = 7, ASHES = 8, FUR = 9;
 static const float3 ASH = float3(.125, .115, .112);
@@ -373,17 +374,17 @@ struct Cast {                   // something that shines, and the camera that lo
     float3 colour; float pad;   // times its watts
 };
 struct Spot { float3 at; uint normal; };
-cbuffer Round : register(b2) {
+cbuffer Round : BLOCK(2) {
     uint which, count, side, casters;   // which: of the casts; count: corners; side: of the picture of the shadow
     float2 lands; float2 roundPad;      // the ray that goes on, in that picture, 0 to 1
     float4 matte;                       // how much of the light goes on, by colour
 };
-StructuredBuffer<Cast> casts : register(t12);
-StructuredBuffer<Spot> spots : register(t13);
-Texture2D<float> shadowMap : register(t14);
-SamplerComparisonState nearer : register(s3);
-RWStructuredBuffer<Gathered> sum : register(u0);
-RWStructuredBuffer<Cast> castsOut : register(u1);
+BOUND StructuredBuffer<Cast> casts SLOT(12);
+BOUND StructuredBuffer<Spot> spots SLOT(13);
+BOUND Texture2D<float> shadowMap SLOT(14);
+SamplerComparisonState nearer : register(s6);
+BOUND RWStructuredBuffer<Gathered> sum PLACE_TO(0);
+BOUND RWStructuredBuffer<Cast> castsOut PLACE_TO(1);
 
 static const float NEAR = .05, FAR = 60, DEEP = FAR / (FAR - NEAR), FLAT = -NEAR * FAR / (FAR - NEAR);
 
@@ -458,9 +459,9 @@ float3 seen_at(Cast c, int2 texel, out float depth) {
 // ---- the view all round a live set, for its reflections: six pictures laid on one, the lamps put into it, then rougher and rougher
 
 struct Shining { float3 at; float radius; float3 dir; float edge; float3 colour; float even; };   // radius below 0: a flame; colour: its brightness
-StructuredBuffer<Shining> shining : register(t12);
-Texture2DArray<float4> sides : register(t15);
-cbuffer Round2 : register(b3) { float4 middle; uint shinings; float rough; float2 round2Pad; };
+BOUND StructuredBuffer<Shining> shining SLOT(12);
+BOUND Texture2DArray<float4> sides SLOT(15);
+cbuffer Round2 : BLOCK(3) { float4 middle; uint shinings; float rough; float2 round2Pad; };
 static const float3 AHEAD[6] = {float3(1, 0, 0), float3(-1, 0, 0), float3(0, 1, 0), float3(0, -1, 0), float3(0, 0, 1), float3(0, 0, -1)};
 static const float3 ABOVE[6] = {float3(0, 0, 1), float3(0, 0, 1), float3(0, 0, 1), float3(0, 0, 1), float3(0, 1, 0), float3(0, 1, 0)};
 
@@ -523,8 +524,11 @@ float4 PSRough(Screen i) : SV_Target {      // as a surface of this roughness mi
 
 // ---- the light in the air of a live set: the beams of the lamps, step by step through their shadows, and the glow round the flames
 
-cbuffer Air : register(b3) { float3 airAhead; float airThick; float3 airAcross; uint airBeams; float3 airAbove; uint airAll; };   // the way of the camera, to the edges of the picture
-Texture2D<float> beamShadows[4] : register(t15);
+cbuffer Air : BLOCK(3) { float3 airAhead; float airThick; float3 airAcross; uint airBeams; float3 airAbove; uint airAll; };   // the way of the camera, to the edges of the picture
+BOUND Texture2D<float> beamShadow0 SLOT(15);
+BOUND Texture2D<float> beamShadow1 SLOT(16);
+BOUND Texture2D<float> beamShadow2 SLOT(17);
+BOUND Texture2D<float> beamShadow3 SLOT(18);
 static const float3 DUST = float3(.75, .80, .9);   // as Stage.air of stage.py; it throws light rather on than back
 static const float STEPS[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 
@@ -551,10 +555,10 @@ float4 PSAir(Screen i) : SV_Target {
     const float3 ray = airAhead + airAcross * xy.x + airAbove * xy.y, d = normalize(ray);
     const float most = min(far, 26) * length(ray), stride = most / 40, first = (STEPS[(at.y & 3) * 4 + (at.x & 3)] + .5) / 16;
     float3 o = 0;
-    if (airBeams > 0) o += beam(casts[0], beamShadows[0], d, stride, first);
-    if (airBeams > 1) o += beam(casts[1], beamShadows[1], d, stride, first);
-    if (airBeams > 2) o += beam(casts[2], beamShadows[2], d, stride, first);
-    if (airBeams > 3) o += beam(casts[3], beamShadows[3], d, stride, first);
+    if (airBeams > 0) o += beam(casts[0], beamShadow0, d, stride, first);
+    if (airBeams > 1) o += beam(casts[1], beamShadow1, d, stride, first);
+    if (airBeams > 2) o += beam(casts[2], beamShadow2, d, stride, first);
+    if (airBeams > 3) o += beam(casts[3], beamShadow3, d, stride, first);
     [loop] for (uint n = airBeams; n < airAll; ++n) {
         const float3 q = casts[n].at - eye;
         const float t = dot(q, d), h = sqrt(max(dot(q, q) - t * t, .0064));

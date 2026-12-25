@@ -47,8 +47,8 @@ void App::leave_set() {
     set_file_.clear();
     shot_ = -1;
     stage_.reset();
-    renderer_.context()->ClearState();
-    renderer_.context()->Flush();
+    renderer_.context()->reset();
+    renderer_.context()->finish();
 }
 
 void App::renew_set() {   // the open set was laid out again by somebody else: the new one comes, seen from where the camera is

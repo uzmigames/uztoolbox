@@ -1,7 +1,7 @@
 #include "app.hpp"
 #include "fall.hpp"
+#include "ui_draw.hpp"
 
-#include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 #include <imgui_internal.h>
 
@@ -54,7 +54,7 @@ App::App(std::filesystem::path root, HWND window, float scale)
     }
     set_scale(scale);
     if (window_) ImGui_ImplWin32_Init(window_);
-    ImGui_ImplDX11_Init(renderer_.device(), renderer_.context());
+    ui_draw_ = std::make_unique<UiDraw>(*renderer_.device());
     loads_ = std::make_unique<Worker>(wake_event_, "loads");
     pictures_ = std::make_unique<Worker>(wake_event_, "pictures");
     notes_ = std::make_unique<Worker>(wake_event_, "notes");
@@ -71,7 +71,7 @@ App::~App() {
     loads_.reset();
     pictures_.reset();
     notes_.reset();
-    ImGui_ImplDX11_Shutdown();
+    ui_draw_.reset();
     if (window_) ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
     CloseHandle(wake_event_);
@@ -1013,7 +1013,7 @@ void App::crash_test(const std::string& kind) {
     settle(*this);
 }
 
-void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds) {
+void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     const Tempo::In part(tempo_, Tempo::Interface);
     say_what_is_open();
     const auto now = std::chrono::steady_clock::now();
@@ -1040,7 +1040,6 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
     } else {
         sounds_.hush();
     }
-    ImGui_ImplDX11_NewFrame();
     auto& io = ImGui::GetIO();
     if (window_) ImGui_ImplWin32_NewFrame();
     else { io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)}; io.DeltaTime = 1 / 60.f; }
@@ -1050,9 +1049,10 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
     ImGui::Render();
     auto* context = renderer_.context();
     const float black[4] = {0, 0, 0, 1};
-    context->OMSetRenderTargets(1, &target, nullptr);
-    context->ClearRenderTargetView(target, black);
-    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    context->clear(target, black);
+    context->targets(target);
+    ui_draw_->draw(ImGui::GetDrawData());
+    context->no_targets();
     --frames_;
     if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) wake(1);
 }
@@ -1066,18 +1066,15 @@ void settle(App& app) {
 
 Picture picture_of(App& app, int width, int height) {
     auto& r = app.renderer();
-    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
-    Com<ID3D11Texture2D> screen;
-    Com<ID3D11RenderTargetView> target;
-    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
-        throw std::runtime_error("no memory for the picture");
+    const auto screen = r.device()->texture({.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height), .usage = gpu::Usage::RenderTarget});
+    const auto target = r.device()->view(screen, gpu::Usage::RenderTarget);
     for (int i = 0, asked = 0; i < 6 || (i < 300 && (r.unfinished() || i < asked + 3)); ++i) {   // a frame finds out what it needs; the last three found everything there
-        app.draw_frame(target.Get(), width, height, 0);
+        app.draw_frame(target, width, height, 0);
         if (!app.settled()) asked = i;
         settle(app);
         app.light_set();
     }
-    return r.read_back(screen.Get());
+    return r.read_back(screen);
 }
 
 // ---- the window
@@ -1087,38 +1084,27 @@ namespace {
 struct Shell {
     HWND window = nullptr;
     std::unique_ptr<App> app;
-    Com<IDXGISwapChain1> chain;
-    Com<ID3D11RenderTargetView> back;
+    std::unique_ptr<gpu::Window> screen;   // goes before the card
     int width = 0, height = 0;
     LONGLONG last = 0, frequency = 1;
     std::uint64_t frames = 0;
     int screens = 1;   // refreshes of the screen each picture stays
 
     void size(int w, int h) {
-        if (!chain || w <= 0 || h <= 0 || (w == width && h == height)) return;
+        if (!screen || w <= 0 || h <= 0 || (w == width && h == height)) return;
         width = w;
         height = h;
-        back.Reset();
-        app->renderer().context()->OMSetRenderTargets(0, nullptr, nullptr);
-        if (const HRESULT hr = chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0); FAILED(hr)) {
-            fall::card(hr, "the window gets another size");
-            throw std::runtime_error("Direct3D: the window could not be resized");
-        }
+        screen->resize(w, h);
         app->wake();
     }
     void frame() {
-        if (!back) {
-            Com<ID3D11Texture2D> buffer;
-            if (FAILED(chain->GetBuffer(0, IID_PPV_ARGS(&buffer))) || FAILED(app->renderer().device()->CreateRenderTargetView(buffer.Get(), nullptr, &back)))
-                throw std::runtime_error("Direct3D: no picture for the window");
-        }
         LARGE_INTEGER now;
         QueryPerformanceCounter(&now);
         const float seconds = std::min(.1f, static_cast<float>(now.QuadPart - last) / frequency);
         last = now.QuadPart;
-        app->draw_frame(back.Get(), width, height, seconds);
+        app->draw_frame(screen->picture(), width, height, seconds);
         const Tempo::In part(app->tempo(), Tempo::Present);
-        const HRESULT hr = chain->Present(screens, 0);
+        const HRESULT hr = screen->present(screens);
         if (FAILED(hr)) fall::card(hr, "Present");
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The video driver was restarted. Open the catalogue again.");
         ++frames;
@@ -1155,7 +1141,7 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     }
     switch (message) {
     case WM_SIZE:
-        if (shell && shell->chain && w != SIZE_MINIMIZED) {
+        if (shell && shell->screen && w != SIZE_MINIMIZED) {
             shell->size(LOWORD(l), HIWORD(l));
             shell->frame();   // the system runs its own loop while a border is dragged
         }
@@ -1234,30 +1220,13 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     shell.app = std::make_unique<App>(root, shell.window, GetDpiForWindow(shell.window) / 96.f);
 
     auto& app = *shell.app;
-    Com<IDXGIDevice1> device;
-    Com<IDXGIAdapter> adapter;
-    Com<IDXGIFactory2> factory;
-    if (FAILED(app.renderer().device()->QueryInterface(IID_PPV_ARGS(&device))) || FAILED(device->GetAdapter(&adapter)) || FAILED(adapter->GetParent(IID_PPV_ARGS(&factory))))
-        throw std::runtime_error("Direct3D: no window support");
-    device->SetMaximumFrameLatency(1);
     RECT inside;
     GetClientRect(shell.window, &inside);
     shell.width = std::max(1L, inside.right);
     shell.height = std::max(1L, inside.bottom);
-    DXGI_ADAPTER_DESC card{};
-    adapter->GetDesc(&card);
-    const auto told = std::filesystem::path(card.Description).u8string();
-    const std::string card_name(told.begin(), told.end());
-    DXGI_SWAP_CHAIN_DESC1 d{};
-    d.Width = shell.width;
-    d.Height = shell.height;
-    d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    d.SampleDesc.Count = 1;
-    d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    d.BufferCount = 2;
-    d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-    if (FAILED(factory->CreateSwapChainForHwnd(app.renderer().device(), shell.window, &d, nullptr, nullptr, &shell.chain))) throw std::runtime_error("Direct3D: no picture for the window");
-    factory->MakeWindowAssociation(shell.window, DXGI_MWA_NO_ALT_ENTER);
+    const auto& rhi = app.renderer().device()->rhi();
+    const std::string card_name = rhi.GetAdapterName(), card_api = rhi.GetFeatureLevel();
+    shell.screen = std::make_unique<gpu::Window>(*app.renderer().device(), shell.window, shell.width, shell.height);
     LARGE_INTEGER t;
     QueryPerformanceFrequency(&t);
     shell.frequency = t.QuadPart;
@@ -1396,7 +1365,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
         app.tempo().turned(drew, !unseen && (app.animating() || app.signs()));
     }
     CloseHandle(timer);
-    std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"card", card_name}, {"process", GetCurrentProcessId()},
+    std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"card", card_name}, {"api", card_api}, {"process", GetCurrentProcessId()},
                                            {"model_on_screen_s", model_ready}, {"phases_from_s", measured_from}, {"phases", phases}}.dump(1);
     return 0;
 }

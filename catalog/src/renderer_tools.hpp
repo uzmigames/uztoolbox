@@ -1,8 +1,9 @@
-// What renderer.cpp (the studio) and renderer_day.cpp (out of doors) share: the buffers both fill and small Direct3D helpers.
+// What renderer.cpp (the studio) and renderer_day.cpp (out of doors) share: the buffers both fill and the states they draw with.
 #pragma once
 #include "fall.hpp"
 #include "renderer.hpp"
 
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
@@ -23,35 +24,25 @@ struct FrameData {
 struct ObjectData {
     DirectX::XMFLOAT4 color{1, 1, 1, 1};
     DirectX::XMFLOAT3 emissive{0, 0, 0}; float cutoff = 0;
-    float metallic = 0, roughness = 1; UINT maps = 0, bone_base = 0;
+    float metallic = 0, roughness = 1; unsigned maps = 0, bone_base = 0;
     DirectX::XMFLOAT4 line{0, 0, 0, 0};
 };
 
-constexpr UINT kSkin = 32, kTiled = 64, kEye = 128, kHair = 256;   // MAP_SKIN and those after it in shaders.hlsl, beside the maps in ObjectData::maps; skin is for the mode "render" alone
+constexpr unsigned kSkin = 32, kTiled = 64, kEye = 128, kHair = 256;   // MAP_SKIN and those after it in shaders.hlsl, beside the maps in ObjectData::maps; skin is for the mode "render" alone
 
-constexpr UINT kLeaf = 512;   // MAP_LEAF of leaf.hlsli, for the mode "render" alone
+constexpr unsigned kLeaf = 512;   // MAP_LEAF of leaf.hlsli, for the mode "render" alone
 
-inline void check(HRESULT hr, const char* what) {
-    if (FAILED(hr)) {
-        fall::card(hr, what);
-        throw std::runtime_error(std::string("Direct3D: ") + what);
-    }
-}
+inline constexpr gpu::Raster cull_back_{}, cull_front_{.cullMode = gpu::RHICullMode::Front}, cull_none_{.cullMode = gpu::RHICullMode::None};   // glTF faces turn counter-clockwise
+inline constexpr gpu::Raster behind_{.cullMode = gpu::RHICullMode::None, .depthBias = 64, .slopeScaledDepthBias = 1.5f}, wire_{.cullMode = gpu::RHICullMode::None, .fillMode = gpu::RHIFillMode::Wireframe};
+inline constexpr gpu::Blend opaque_{};
+inline constexpr gpu::Blend over_{true, gpu::RHIBlendFactor::SrcAlpha, gpu::RHIBlendFactor::InvSrcAlpha, gpu::RHIBlendOp::Add, gpu::RHIBlendFactor::Zero, gpu::RHIBlendFactor::One, gpu::RHIBlendOp::Add};
+inline constexpr gpu::Blend darkest_{true, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::One, gpu::RHIBlendOp::Max, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::One, gpu::RHIBlendOp::Max};
+inline constexpr gpu::Blend mix_{true, gpu::RHIBlendFactor::Constant, gpu::RHIBlendFactor::InvConstant, gpu::RHIBlendOp::Add, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::Zero, gpu::RHIBlendOp::Add};
+inline constexpr gpu::Depth depth_on_{}, depth_read_{.depthWrite = false}, depth_off_{.depthEnable = false, .depthWrite = false};
 
-template <class T> void put(ID3D11DeviceContext* context, ID3D11Buffer* buffer, const T* data, std::size_t count) {
-    D3D11_MAPPED_SUBRESOURCE at{};
-    check(context->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &at), "cannot write a buffer");
-    std::memcpy(at.pData, data, count * sizeof(T));
-    context->Unmap(buffer, 0);
-}
-
-inline Com<ID3D11Buffer> buffer(ID3D11Device* device, std::size_t bytes, UINT bind, const void* data, UINT misc = 0, UINT stride = 0) {
-    D3D11_BUFFER_DESC d{static_cast<UINT>(bytes), data ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DYNAMIC, bind,
-                        data ? 0u : D3D11_CPU_ACCESS_WRITE, misc, stride};
-    const D3D11_SUBRESOURCE_DATA from{data, 0, 0};
-    Com<ID3D11Buffer> out;
-    check(device->CreateBuffer(&d, data ? &from : nullptr, &out), "no memory for a buffer");
-    return out;
+inline std::uint16_t levels_of(int width, int height) { return static_cast<std::uint16_t>(std::bit_width(static_cast<unsigned>(width > height ? width : height))); }   // down to one texel
+inline uz::RHITextureDesc picture_of(int width, int height, gpu::Format format, gpu::Usage usage, const char* name) {
+    return {.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height), .format = format, .usage = usage, .debugName = name};
 }
 
 inline DirectX::XMFLOAT3 camera_direction(const Camera& c) {   // from the target to the camera

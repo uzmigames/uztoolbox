@@ -6,7 +6,7 @@
 #include "skin.hlsli"
 
 static const uint SKY = 32;
-cbuffer Day : register(b2) {
+cbuffer Day : BLOCK(2) {
     float3 eye;         float sunWidth;    // the tangent of half the angle the sun is wide
     float3 sunWay;      float turn;        // to the sun; which picture of the same view this is
     float3 sunLight;    float skies;       // on a surface that faces it; how many sides of the sky are drawn so far
@@ -25,17 +25,17 @@ cbuffer Day : register(b2) {
     float4 underU, underV, underD, underSpan;   // the same map, seen from below: how high over the ground the lowest thing hangs
     float4 skyU[SKY], skyV[SKY], skyD[SKY], skySpan[SKY], skyLight[SKY];
 };
-Texture2D<float> sunMap : register(t8);
-Texture2DArray<float> skyMap : register(t9);
-Texture2DMS<float4, 4> drawn : register(t10);
-Texture2D<float4> averaged : register(t11);
-Texture2D<float4> halo : register(t12);
-Texture2DMS<float, 4> depthSeen : register(t13);
-Texture2D<float4> lastPicture : register(t14);   // as PSAverage leaves it
-Texture2D<float4> skyPicture : register(t15);    // across: 0 to 180 degrees round from the sun; down: the root of the height
-Texture2DArray<float4> groundColour : register(t16);   // grass, earth, gravel
-Texture2DArray<float4> groundShape : register(t17);    // slope to the two sides, height, roughness
-Texture2D<float> underMap : register(t18);
+BOUND Texture2D<float> sunMap SLOT(8);
+BOUND Texture2DArray<float> skyMap SLOT(9);
+BOUND Texture2DMS<float4, 4> drawn SLOT(10);
+BOUND Texture2D<float4> averaged SLOT(11);
+BOUND Texture2D<float4> halo SLOT(12);
+BOUND Texture2DMS<float, 4> depthSeen SLOT(13);
+BOUND Texture2D<float4> lastPicture SLOT(14);   // as PSAverage leaves it
+BOUND Texture2D<float4> skyPicture SLOT(15);    // across: 0 to 180 degrees round from the sun; down: the root of the height
+BOUND Texture2DArray<float4> groundColour SLOT(16);   // grass, earth, gravel
+BOUND Texture2DArray<float4> groundShape SLOT(17);    // slope to the two sides, height, roughness
+BOUND Texture2D<float> underMap SLOT(18);
 SamplerState outside : register(s2);       // the nearest texel; beyond the edge nothing stands in the way
 
 float most(float3 c) { return max(c.r, max(c.g, c.b)); }
@@ -47,14 +47,16 @@ float3 sky_at(float3 d, float blur) {      // blur: a rough surface mirrors it s
     return lerp(skyPicture.SampleLevel(bilinear, (uv * float2(127, 63) + .5) / float2(128, 64), 0).rgb, openSky / PI, saturate(blur * blur * .8));
 }
 
-float speck(float2 p) {   // Dave Hoskins: hash without sine
-    float3 q = frac(p.xyx * .1031);
+float speck(float2 p) {   // Dave Hoskins: hash without sine. EXACT: two cells side by side must get the same number for the corner they share, however it was reached
+    EXACT float3 q = frac(p.xyx * .1031);
     q += dot(q, q.yzx + 33.33);
-    return frac((q.x + q.y) * q.z);
+    EXACT float one = frac((q.x + q.y) * q.z);
+    return one;
 }
 float patches(float2 p) {   // smooth, 0 to 1
     const float2 c = floor(p), f = p - c, w = f * f * (3 - 2 * f);
-    return lerp(lerp(speck(c), speck(c + float2(1, 0)), w.x), lerp(speck(c + float2(0, 1)), speck(c + 1), w.x), w.y);
+    EXACT float2 right = c + float2(1, 0), above = c + float2(0, 1), both = c + 1;
+    return lerp(lerp(speck(c), speck(right), w.x), lerp(speck(above), speck(both), w.x), w.y);
 }
 float many(float2 p, uint often) {   // patches of patches, 0 to 1
     float sum = 0, share = .5;

@@ -9,7 +9,7 @@
 
 struct Map { float4 u, v, d, span; };   // world to the place in the map, metres behind its front; span: one over its width and height, its depth, one texel, in metres
 static const uint SIDES = 32;
-cbuffer Scene : register(b2) {
+cbuffer Scene : BLOCK(2) {
     float3 eye;       float before;      // pictures of this view so far
     float3 sunWay;    float resting;     // 1: the maps of the sun are drawn from points of its disc, a new one for one of them in each picture
     float3 sunLight;  float sunWide;     // on a surface that faces it; the tangent of half the angle it is wide
@@ -30,28 +30,28 @@ cbuffer Scene : register(b2) {
     float4 freshSide;                    // which it is; 1: there is one
     float4 film;                         // of the cube of colours: the stops where it begins and that it spans, its side; 0: there is none
 };
-Texture2D<float> nearMap : register(t8);
-Texture2D<float> midMap : register(t9);
-Texture2D<float> farMap : register(t10);
-Texture2DArray<float> nearSides : register(t11);
-Texture2DArray<float> farSides : register(t12);
-Texture2D<float4> airTable : register(t13);    // across: 0 to 180 degrees round from the sun; down: the root of the height
-Texture2D<float4> panorama : register(t14);    // the whole sky with its clouds: once round, and the root of the height
-Texture3D<float4> thrownR : register(t15);     // light that something has thrown: the mean from all sides, and three times the mean of light times way
-Texture3D<float4> thrownG : register(t16);
-Texture3D<float4> thrownB : register(t17);
-Texture3D<float4> wholeR : register(t18);      // the same with the sky
-Texture3D<float4> wholeG : register(t19);
-Texture3D<float4> wholeB : register(t20);
-Texture2D throughMap : register(t22);          // the colour of the light that has gone through a leaf
-StructuredBuffer<uint> standing : register(t23);   // which places of a mesh are in the picture
-Texture2DMS<float4, 4> drawn : register(t24);
-Texture2DMS<float, 4> depthSeen : register(t25);
-Texture2D<float4> averaged : register(t26);
-Texture2D<float4> halo : register(t27);
-Texture2D<float4> sideLight : register(t21);    // the light of each side of the sky
-Texture3D<float4> developed : register(t28);
-Texture2DArray<float> fresh : register(t31);    // the near and the wide
+BOUND Texture2D<float> nearMap SLOT(8);
+BOUND Texture2D<float> midMap SLOT(9);
+BOUND Texture2D<float> farMap SLOT(10);
+BOUND Texture2DArray<float> nearSides SLOT(11);
+BOUND Texture2DArray<float> farSides SLOT(12);
+BOUND Texture2D<float4> airTable SLOT(13);    // across: 0 to 180 degrees round from the sun; down: the root of the height
+BOUND Texture2D<float4> panorama SLOT(14);    // the whole sky with its clouds: once round, and the root of the height
+BOUND Texture3D<float4> thrownR SLOT(15);     // light that something has thrown: the mean from all sides, and three times the mean of light times way
+BOUND Texture3D<float4> thrownG SLOT(16);
+BOUND Texture3D<float4> thrownB SLOT(17);
+BOUND Texture3D<float4> wholeR SLOT(18);      // the same with the sky
+BOUND Texture3D<float4> wholeG SLOT(19);
+BOUND Texture3D<float4> wholeB SLOT(20);
+BOUND Texture2D throughMap SLOT(22);          // the colour of the light that has gone through a leaf
+BOUND StructuredBuffer<uint> standing SLOT(23);   // which places of a mesh are in the picture
+BOUND Texture2DMS<float4, 4> drawn SLOT(24);
+BOUND Texture2DMS<float, 4> depthSeen SLOT(25);
+BOUND Texture2D<float4> averaged SLOT(26);
+BOUND Texture2D<float4> halo SLOT(27);
+BOUND Texture2D<float4> sideLight SLOT(21);    // the light of each side of the sky
+BOUND Texture3D<float4> developed SLOT(28);
+BOUND Texture2DArray<float> fresh SLOT(31);    // the near and the wide
 SamplerState outside : register(s2);
 SamplerComparisonState nearer : register(s3);  // 1 where nothing stands in the way; so it is beyond the edge
 SamplerState bilinearWrap : register(s4);
@@ -425,7 +425,7 @@ float4 PSBeams(Behind i) : SV_Target {
 
 // ---- the light that goes on from thing to thing
 
-RWStructuredBuffer<uint> counted : register(u1);   // for each cell: how much stands in it, its colour three times, how much of it is earth
+BOUND RWStructuredBuffer<uint> counted PLACE_TO(1);   // for each cell: how much stands in it, its colour three times, how much of it is earth
 static const uint KEPT = 5;
 void PSCount(Grown i) {   // the scene drawn from three sides, 4 x 4 points to a cell
     const int3 at = (int3)floor((i.at - cellsAt) / cell);
@@ -448,11 +448,11 @@ void PSCount(Grown i) {   // the scene drawn from three sides, 4 x 4 points to a
     InterlockedAdd(counted[k + 3], w.b);
     if (maps & MAP_EARTH) InterlockedAdd(counted[k + 4], 1);
 }
-StructuredBuffer<uint> count : register(t28);
-RWTexture3D<float4> matterOut : register(u0);      // its colour; how much of the light a metre of it takes
-Texture3D<float4> matter : register(t29);
-RWTexture3D<float4> shineOut : register(u0);       // what a metre of it throws to all sides; how much it takes
-Texture3D<float4> shine : register(t30);
+BOUND StructuredBuffer<uint> count SLOT(28);
+BOUND RWTexture3D<float4> matterOut PLACE_TO(0);      // its colour; how much of the light a metre of it takes
+BOUND Texture3D<float4> matter SLOT(29);
+BOUND RWTexture3D<float4> shineOut PLACE_TO(0);       // what a metre of it throws to all sides; how much it takes
+BOUND Texture3D<float4> shine SLOT(30);
 [numthreads(4, 4, 4)] void CSMatter(uint3 id : SV_DispatchThreadID) {
     const uint3 many = (uint3)cellsMany;
     if (any(id >= many)) return;
@@ -474,12 +474,12 @@ Texture3D<float4> shine : register(t30);
     const float3 mean = float3(wholeR.SampleLevel(bilinear, uvw, 0).x, wholeG.SampleLevel(bilinear, uvw, 0).x, wholeB.SampleLevel(bilinear, uvw, 0).x);
     shineOut[id] = float4(m.rgb * m.a * (sunLight * open / 8 / (4 * PI) + mean), m.a);
 }
-RWTexture3D<float4> outTR : register(u0);
-RWTexture3D<float4> outTG : register(u1);
-RWTexture3D<float4> outTB : register(u2);
-RWTexture3D<float4> outWR : register(u3);
-RWTexture3D<float4> outWG : register(u4);
-RWTexture3D<float4> outWB : register(u5);
+BOUND RWTexture3D<float4> outTR PLACE_TO(0);
+BOUND RWTexture3D<float4> outTG PLACE_TO(1);
+BOUND RWTexture3D<float4> outTB PLACE_TO(2);
+BOUND RWTexture3D<float4> outWR PLACE_TO(3);
+BOUND RWTexture3D<float4> outWG PLACE_TO(4);
+BOUND RWTexture3D<float4> outWB PLACE_TO(5);
 [numthreads(4, 4, 4)] void CSFollow(uint3 of : SV_DispatchThreadID) {   // from every cell to 64 sides
     const uint3 id = of + uint3(0, 0, (uint)slab);
     if (any(id >= (uint3)cellsMany)) return;

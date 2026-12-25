@@ -3,10 +3,11 @@
 // colours, encoded to sRGB.
 #define A_GPU 1
 #define A_HLSL 1
+#include "bindless.hlsli"
 #include "../third_party/fsr1/ffx_a.h"
 
-cbuffer Object : register(b1) { float4 sizes; float sharpness; };   // small, full; 0 is the sharpest, each 1 halves it
-Texture2D sourceMap : register(t7);
+cbuffer Object : BLOCK(1) { float4 sizes; float sharpness; };   // small, full; 0 is the sharpest, each 1 halves it
+BOUND Texture2D sourceMap SLOT(7);
 SamplerState bilinear : register(s1);   // clamp
 
 #define FSR_EASU_F 1

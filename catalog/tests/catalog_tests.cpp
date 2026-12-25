@@ -613,14 +613,13 @@ constexpr int kTabs = 37;   // how high the tabs are: every place below is count
 struct Hand {
     App& app;
     int width = 1616, height = 869;   // of what is below the tabs
-    Com<ID3D11Texture2D> screen;
-    Com<ID3D11RenderTargetView> target;
+    gpu::Ref<gpu::Texture> screen;
+    gpu::Ref<gpu::View> target;
     explicit Hand(App& a) : app(a) {
-        const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height + kTabs, 1, 1, D3D11_BIND_RENDER_TARGET);
-        if (FAILED(app.renderer().device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(app.renderer().device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
-            throw std::runtime_error("no picture to draw into");
+        screen = app.renderer().device()->texture({.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height + kTabs), .usage = gpu::Usage::RenderTarget});
+        target = app.renderer().device()->view(screen, gpu::Usage::RenderTarget);
     }
-    void frame(float seconds = 0) { app.draw_frame(target.Get(), width, height + kTabs, seconds); }
+    void frame(float seconds = 0) { app.draw_frame(target, width, height + kTabs, seconds); }
     void settle() {
         for (int calm = 0, i = 0; calm < 3 && i < 50; ++i) {   // a helper may bring a picture of the list just now
             for (int wait = 0; !app.settled() && wait < 10000; ++wait) { Sleep(1); app.poll(); }
@@ -632,7 +631,7 @@ struct Hand {
     }
     void move(float x, float y) { ImGui::GetIO().AddMousePosEvent(x, y + kTabs); frame(); frame(); }
     Picture read() {
-        auto all = app.renderer().read_back(screen.Get());
+        auto all = app.renderer().read_back(screen);
         all.rgba.erase(all.rgba.begin(), all.rgba.begin() + std::size_t{4} * all.width * kTabs);
         all.height -= kTabs;
         return all;
@@ -1841,7 +1840,7 @@ void test_now(const fs::path& work) {
     for (int i = 0; i < 3; ++i) hand.frame();
     CHECK(!app.wants_frame() && !app.animating() && app.signs());   // only the signs ask for the next picture
     const auto top = [&] {   // the sign in the line at the top, as it is now
-        const auto all = app.renderer().read_back(hand.screen.Get());
+        const auto all = app.renderer().read_back(hand.screen);
         std::vector<std::uint8_t> out;
         for (int y = 6; y < 31; ++y) for (int x = 320; x < 480; ++x) out.push_back(all.rgba[(std::size_t(y) * all.width + x) * 4]);
         return out;
@@ -3110,7 +3109,7 @@ void test_fall(const fs::path& work) {
     hand.settle();
     const auto box = sign();
     CHECK(box[2] - box[0] > 300 && box[3] - box[1] > 20 && box[3] - box[1] < 60);
-    write_png(work / "fell.png", app.renderer().read_back(hand.screen.Get()));
+    write_png(work / "fell.png", app.renderer().read_back(hand.screen));
     hand.click(box[2] - 20.f, (box[1] + box[3]) / 2.f);
     CHECK(sign()[2] == 0 && !fall::untold(crash));
 
@@ -3183,8 +3182,12 @@ void test_restless(const fs::path& work) {
 int main(int count, char** list) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // what was found before a crash is worth reading
     if (fall::reader()) return 0;   // one of its own processes has fallen
+    if (count > 3 && !std::strcmp(list[count - 2], "--backend")) {
+        Renderer::wanted = {.backend = std::strcmp(list[count - 1], "d3d12") ? uz::RHIBackend::DX11 : uz::RHIBackend::DX12, .debug = true};
+        count -= 2;
+    }
     if (count == 4 && !std::strcmp(list[1], "--crash-test")) return fallen(list[2], list[3]);
-    if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
+    if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST] [--backend d3d11|d3d12]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
     const auto work = fs::absolute(list[1]);
     fs::remove_all(work);
     fs::create_directories(work);

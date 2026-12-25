@@ -20,16 +20,13 @@ struct FrameData {
 };
 struct DrawData { unsigned kind = 0, first = 0, live = 0; float share = 1; DirectX::XMFLOAT4 size{}; int chosen = 0; float pad[3]{}; };
 
-inline void check(HRESULT hr, const char* what) {
-    if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);
-}
+inline constexpr gpu::Raster both_sides_{.cullMode = gpu::RHICullMode::None};
+inline constexpr gpu::Blend added_{true, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::One, gpu::RHIBlendOp::Add, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::Zero, gpu::RHIBlendOp::Add};
+inline constexpr gpu::Blend opaque_{};
+inline constexpr gpu::Depth depth_on_{}, depth_off_{.depthEnable = false, .depthWrite = false};
 
-inline Com<ID3D11Buffer> buffer(ID3D11Device* device, std::size_t bytes, UINT bind, const void* data, UINT misc = 0, UINT stride = 0) {
-    const D3D11_BUFFER_DESC d{static_cast<UINT>(bytes), data ? D3D11_USAGE_IMMUTABLE : D3D11_USAGE_DEFAULT, bind, 0, misc, stride};
-    const D3D11_SUBRESOURCE_DATA from{data, 0, 0};
-    Com<ID3D11Buffer> out;
-    check(device->CreateBuffer(&d, data ? &from : nullptr, &out), "no memory for the set");
-    return out;
+inline uz::RHITextureDesc picture_of(int width, int height, gpu::Format format, gpu::Usage usage, const char* name) {
+    return {.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height), .format = format, .usage = usage, .debugName = name};
 }
 
 }  // namespace catalog

@@ -3,28 +3,28 @@
 #include "daylight.hpp"
 #include "renderer_tools.hpp"
 
-#include "shaders/CSFollow.h"
-#include "shaders/CSMatter.h"
-#include "shaders/CSShine.h"
-#include "shaders/DSEarth.h"
-#include "shaders/HSEarth.h"
-#include "shaders/PSBeams.h"
-#include "shaders/PSBloom.h"
-#include "shaders/PSBloomWide.h"
-#include "shaders/PSClouds.h"
-#include "shaders/PSCount.h"
-#include "shaders/PSCut.h"
-#include "shaders/PSCutOne.h"
-#include "shaders/PSEarth.h"
-#include "shaders/PSFilm.h"
-#include "shaders/PSGather.h"
-#include "shaders/PSHard.h"
-#include "shaders/PSLeaf.h"
-#include "shaders/PSPanorama.h"
-#include "shaders/PSSides.h"
-#include "shaders/VSBehind.h"
-#include "shaders/VSEarth.h"
-#include "shaders/VSPlant.h"
+#include "shaders/CSFollow.hpp"
+#include "shaders/CSMatter.hpp"
+#include "shaders/CSShine.hpp"
+#include "shaders/DSEarth.hpp"
+#include "shaders/HSEarth.hpp"
+#include "shaders/PSBeams.hpp"
+#include "shaders/PSBloom.hpp"
+#include "shaders/PSBloomWide.hpp"
+#include "shaders/PSClouds.hpp"
+#include "shaders/PSCount.hpp"
+#include "shaders/PSCut.hpp"
+#include "shaders/PSCutOne.hpp"
+#include "shaders/PSEarth.hpp"
+#include "shaders/PSFilm.hpp"
+#include "shaders/PSGather.hpp"
+#include "shaders/PSHard.hpp"
+#include "shaders/PSLeaf.hpp"
+#include "shaders/PSPanorama.hpp"
+#include "shaders/PSSides.hpp"
+#include "shaders/VSBehind.hpp"
+#include "shaders/VSEarth.hpp"
+#include "shaders/VSPlant.hpp"
 
 #include <DirectXPackedVector.h>
 
@@ -46,7 +46,10 @@ constexpr int kTableWide = 128, kTableHigh = 64, kRoundWide = 512, kRoundHigh = 
 constexpr float kCell = .625f, kGrid = 120;   // the grid of the light, metres
 constexpr int kSlabs = 16;           // parts of the grid in which the light is followed anew when the sun has moved: two with every picture
 constexpr XMFLOAT3 kSkyOfCycles{15.4f, 16.9f, 19.0f};     // scattered() of a sun of power 1 times this is the sky of Blender's "multiple scattering" at a strength of .115 (four heights of the sun compared, within a tenth)
-constexpr UINT kEarthStones = 1024, kThrough = 2048;      // MAP_EARTH and MAP_THROUGH of photo.hlsl
+constexpr unsigned kEarthStones = 1024, kThrough = 2048;      // MAP_EARTH and MAP_THROUGH of photo.hlsl
+
+constexpr gpu::Blend kThin{true, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::SrcAlpha, gpu::RHIBlendOp::Add, gpu::RHIBlendFactor::One, gpu::RHIBlendFactor::Zero, gpu::RHIBlendOp::Add};
+constexpr gpu::Depth kSame{.depthWrite = false, .depthFunc = gpu::RHICompareFunc::Equal};
 
 struct MapData { XMFLOAT4 u, v, d, span; };
 struct SceneData {   // as cbuffer Scene
@@ -84,7 +87,7 @@ enum class Draws { Cast, First, Lit, Count };
 }  // namespace
 
 struct Renderer::Outdoors {
-    struct Shape { const Draw* draw; UINT indices; };   // of a leaf only one of its two sides, which lie one behind the other in the file
+    struct Shape { const Draw* draw; unsigned indices; };   // of a leaf only one of its two sides, which lie one behind the other in the file
     struct Kind {   // what a plant has of one material, in all its levels of detail
         int material = 0;
         unsigned which = 0;
@@ -95,8 +98,8 @@ struct Renderer::Outdoors {
     std::vector<Kind> kinds;
     std::vector<std::vector<std::uint32_t>> chosen;     // for each level of each kind
     std::vector<std::uint32_t> all;
-    Com<ID3D11Buffer> standing;
-    Com<ID3D11ShaderResourceView> standing_view;
+    gpu::Ref<gpu::Buffer> standing;
+    gpu::Ref<gpu::View> standing_view;
 
     Depths sun[3], near_sides, far_sides, fresh;
     Fit sun_fit[3]{}, near_fit[kSides]{}, far_fit[kSides]{};
@@ -106,14 +109,14 @@ struct Renderer::Outdoors {
     bool sun_moved = true;           // it stands elsewhere now
     bool off_centre[3]{};            // the maps that were drawn from another point of its disc than the middle
 
-    Com<ID3D11ShaderResourceView> table;
+    gpu::Ref<gpu::View> table;
     Target panorama, side_light;
-    Com<ID3D11ShaderResourceView> film;
+    gpu::Ref<gpu::View> film;
     std::array<float, 10> sky_key{};
 
-    Com<ID3D11Texture3D> cells[8];    // three of what was thrown, three of the whole, what stands there, what it throws
-    Com<ID3D11ShaderResourceView> cells_view[8];
-    Com<ID3D11UnorderedAccessView> cells_way[8];
+    gpu::Ref<gpu::Texture> cells[8];    // three of what was thrown, three of the whole, what stands there, what it throws
+    gpu::Ref<gpu::View> cells_view[8];
+    gpu::Ref<gpu::View> cells_way[8];
     XMFLOAT3 cells_at{0, 0, 0};
     XMINT3 cells_many{0, 0, 0};
     std::array<float, 12> light_key{};
@@ -121,15 +124,12 @@ struct Renderer::Outdoors {
 };
 
 struct Renderer::PhotoShaders {
-    Com<ID3D11VertexShader> plant, earth, behind;
-    Com<ID3D11HullShader> hull;
-    Com<ID3D11DomainShader> domain;
-    Com<ID3D11PixelShader> cut, cut_one, leaf, hard, ground, clouds, panorama, sides, beams, count, gather, bloom, bloom_wide, film;
-    Com<ID3D11ComputeShader> matter, shine, follow;
-    Com<ID3D11Buffer> constants;
-    Com<ID3D11SamplerState> outside, nearer, wrap;
-    Com<ID3D11BlendState> mix, thin;
-    Com<ID3D11DepthStencilState> same;
+    gpu::Ref<gpu::Shader> plant, earth, behind;
+    gpu::Ref<gpu::Shader> hull;
+    gpu::Ref<gpu::Shader> domain;
+    gpu::Ref<gpu::Shader> cut, cut_one, leaf, hard, ground, clouds, panorama, sides, beams, count, gather, bloom, bloom_wide, film;
+    gpu::Ref<gpu::Shader> matter, shine, follow;
+    gpu::Ref<gpu::Buffer> constants;
 };
 
 bool Renderer::like_a_photograph(const View& view) const {
@@ -139,31 +139,13 @@ bool Renderer::like_a_photograph(const View& view) const {
 void Renderer::enter_photo() {
     if (!photo_shaders_) {
         auto s = std::make_shared<PhotoShaders>();
-#define SHADER(kind, member, name) check(device_->Create##kind##Shader(g_##name, sizeof(g_##name), nullptr, &s->member), "shader " #name)
+#define SHADER(kind, member, name) s->member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
         SHADER(Vertex, plant, VSPlant); SHADER(Vertex, earth, VSEarth); SHADER(Vertex, behind, VSBehind); SHADER(Hull, hull, HSEarth); SHADER(Domain, domain, DSEarth);
         SHADER(Pixel, cut, PSCut); SHADER(Pixel, cut_one, PSCutOne); SHADER(Pixel, leaf, PSLeaf); SHADER(Pixel, hard, PSHard); SHADER(Pixel, ground, PSEarth); SHADER(Pixel, clouds, PSClouds);
         SHADER(Pixel, panorama, PSPanorama); SHADER(Pixel, sides, PSSides); SHADER(Pixel, beams, PSBeams); SHADER(Pixel, count, PSCount); SHADER(Pixel, gather, PSGather); SHADER(Pixel, bloom, PSBloom); SHADER(Pixel, bloom_wide, PSBloomWide);
         SHADER(Pixel, film, PSFilm); SHADER(Compute, matter, CSMatter); SHADER(Compute, shine, CSShine); SHADER(Compute, follow, CSFollow);
 #undef SHADER
-        s->constants = buffer(device_.Get(), sizeof(SceneData), D3D11_BIND_CONSTANT_BUFFER, nullptr);
-        D3D11_SAMPLER_DESC d{D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_BORDER, D3D11_TEXTURE_ADDRESS_CLAMP, 0, 1, D3D11_COMPARISON_LESS_EQUAL, {1, 1, 1, 1}, 0, D3D11_FLOAT32_MAX};
-        check(device_->CreateSamplerState(&d, &s->outside), "sampler");
-        d.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
-        check(device_->CreateSamplerState(&d, &s->nearer), "sampler");
-        d.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-        d.AddressU = d.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-        check(device_->CreateSamplerState(&d, &s->wrap), "sampler");
-        D3D11_BLEND_DESC b{};
-        b.RenderTarget[0] = {TRUE, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_INV_BLEND_FACTOR, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_COLOR_WRITE_ENABLE_ALL};
-        check(device_->CreateBlendState(&b, &s->mix), "blend");
-        b.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-        b.RenderTarget[0].DestBlend = D3D11_BLEND_SRC_ALPHA;
-        check(device_->CreateBlendState(&b, &s->thin), "blend");
-        D3D11_DEPTH_STENCIL_DESC z{};
-        z.DepthEnable = TRUE;
-        z.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-        z.DepthFunc = D3D11_COMPARISON_EQUAL;
-        check(device_->CreateDepthStencilState(&z, &s->same), "depth");
+        s->constants = device_->constants(sizeof(SceneData));
         photo_shaders_ = std::move(s);
     }
     if (day_->outdoors) return;
@@ -176,11 +158,11 @@ void Renderer::enter_photo() {
         const auto* v = &model_.vertices[d.base_vertex];
         const unsigned which = m.earth >= 0 ? Earth | (m.earth > 0 ? Stones : 0u) : m.cutoff > 0 && m.leaf > 0 && m.base >= 0 ? static_cast<unsigned>(Leaves) : static_cast<unsigned>(Hard);
         Outdoors::Shape k{&d, d.index_count};
-        if (const UINT half = d.index_count / 2; which == Leaves && half % 3 == 0) {   // the same leaves turned over: the shader lights both sides of one
+        if (const unsigned half = d.index_count / 2; which == Leaves && half % 3 == 0) {   // the same leaves turned over: the shader lights both sides of one
             bool twice = half > 0;
-            const auto spot = [&](UINT i) { return XMLoadFloat3(&v[index[i]].position); };
-            for (UINT i = 0; i < half && twice; i += 3)
-                for (UINT c = 0; c < 3 && twice; ++c) {
+            const auto spot = [&](unsigned i) { return XMLoadFloat3(&v[index[i]].position); };
+            for (unsigned i = 0; i < half && twice; i += 3)
+                for (unsigned c = 0; c < 3 && twice; ++c) {
                     const XMVECTOR p = spot(i + c);
                     twice = XMVector3Equal(p, spot(half + i)) || XMVector3Equal(p, spot(half + i + 1)) || XMVector3Equal(p, spot(half + i + 2));
                 }
@@ -195,14 +177,14 @@ void Renderer::enter_photo() {
         kind.levels.push_back(k);
         places += d.instances;
         XMVECTOR lo = XMVectorReplicate(1e30f), hi = -lo;
-        for (UINT i = 0; i < k.indices; ++i) {
+        for (unsigned i = 0; i < k.indices; ++i) {
             const auto p = XMLoadFloat3(&v[index[i]].position);
             lo = XMVectorMin(lo, p);
             hi = XMVectorMax(hi, p);
         }
         const XMVECTOR middle = (lo + hi) / 2;
         float wide = 0;
-        for (UINT i = 0; i < k.indices; ++i) wide = std::max(wide, XMVectorGetX(XMVector3LengthSq(XMLoadFloat3(&v[index[i]].position) - middle)));
+        for (unsigned i = 0; i < k.indices; ++i) wide = std::max(wide, XMVectorGetX(XMVector3LengthSq(XMLoadFloat3(&v[index[i]].position) - middle)));
         wide = std::sqrt(wide);
         for (std::uint32_t i = 0; i < d.instances; ++i) {
             const XMMATRIX to = XMLoadFloat3x4(&palette_[d.bone_base + i]);
@@ -212,8 +194,8 @@ void Renderer::enter_photo() {
         }
     }
     for (auto& k : o->kinds) std::sort(k.levels.begin(), k.levels.end(), [](const auto& a, const auto& b) { return a.indices > b.indices; });
-    o->standing = buffer(device_.Get(), places * 4, D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
-    check(device_->CreateShaderResourceView(o->standing.Get(), nullptr, &o->standing_view), "places");
+    o->standing = device_->written(places * 4, uz::RHIBufferUsage::StructuredBuffer, 4);
+    o->standing_view = device_->view(o->standing);
     o->sun[0] = depths(kNear, 1);
     o->sun[1] = depths(kWide, 1);
     o->sun[2] = depths(kWide, 1);
@@ -221,24 +203,20 @@ void Renderer::enter_photo() {
     o->far_sides = depths(kSideFar, kSides);
     o->fresh = depths(kFresh, 2);
 
-    const CD3D11_TEXTURE2D_DESC p(DXGI_FORMAT_R16G16B16A16_FLOAT, kRoundWide, kRoundHigh, 1, 0, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS);
-    check(device_->CreateTexture2D(&p, nullptr, &o->panorama.texture), "no memory for the sky");
-    check(device_->CreateShaderResourceView(o->panorama.texture.Get(), nullptr, &o->panorama.srv), "sky");
-    const CD3D11_RENDER_TARGET_VIEW_DESC first(D3D11_RTV_DIMENSION_TEXTURE2D, p.Format, 0);
-    check(device_->CreateRenderTargetView(o->panorama.texture.Get(), &first, &o->panorama.rtv), "sky");
+    auto p = picture_of(kRoundWide, kRoundHigh, gpu::Format::RGBA16Float, gpu::Usage::ShaderResource | gpu::Usage::RenderTarget, "the sky");
+    p.mipLevels = levels_of(kRoundWide, kRoundHigh);
+    o->panorama.texture = device_->texture(p);
+    o->panorama.srv = device_->view(o->panorama.texture, gpu::Usage::ShaderResource);
+    o->panorama.rtv = device_->view(o->panorama.texture, gpu::Usage::RenderTarget, {.mips = 1});
 
     if (const auto& f = model_.film; f.side > 0) {
-        const auto side = static_cast<UINT>(f.side);
-        const CD3D11_TEXTURE3D_DESC cube(DXGI_FORMAT_R16G16B16A16_UNORM, side, side, side, 1);
-        const D3D11_SUBRESOURCE_DATA cells{f.cells.data(), side * 8, side * side * 8};
-        Com<ID3D11Texture3D> texture;
-        check(device_->CreateTexture3D(&cube, &cells, &texture), "no memory for the film");
-        check(device_->CreateShaderResourceView(texture.Get(), nullptr, &o->film), "film");
+        auto cube = picture_of(f.side, f.side, gpu::Format::RGBA16Unorm, gpu::Usage::ShaderResource, "the film");
+        cube.depthOrArraySize = static_cast<std::uint16_t>(f.side);
+        cube.is3D = true;
+        const uz::RHISubresourceData cells{f.cells.data(), cube.width * 8, cube.width * cube.width * 8};
+        o->film = device_->view(device_->texture(cube, {&cells, 1}), gpu::Usage::ShaderResource);
     }
-    const CD3D11_TEXTURE2D_DESC row(DXGI_FORMAT_R16G16B16A16_FLOAT, kSides, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
-    check(device_->CreateTexture2D(&row, nullptr, &o->side_light.texture), "no memory for the sky");
-    check(device_->CreateShaderResourceView(o->side_light.texture.Get(), nullptr, &o->side_light.srv), "sky");
-    check(device_->CreateRenderTargetView(o->side_light.texture.Get(), nullptr, &o->side_light.rtv), "sky");
+    o->side_light = target(kSides, 1, gpu::Format::RGBA16Float);
 
     const auto& box = model_.box;
     const auto& at = model_.photo->from;
@@ -247,12 +225,12 @@ void Renderer::enter_photo() {
     o->cells_many = {flat, high, flat};
     o->cells_at = {std::clamp(at[0], box.lo.x, box.hi.x) - flat * kCell / 2, box.lo.y - kCell * 1.5f, std::clamp(at[2], box.lo.z, box.hi.z) - flat * kCell / 2};
     for (int i = 0; i < 8; ++i) {
-        const CD3D11_TEXTURE3D_DESC d(DXGI_FORMAT_R16G16B16A16_FLOAT, flat, high, flat, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-        check(device_->CreateTexture3D(&d, nullptr, &o->cells[i]), "no memory for the light");
-        check(device_->CreateShaderResourceView(o->cells[i].Get(), nullptr, &o->cells_view[i]), "light");
-        check(device_->CreateUnorderedAccessView(o->cells[i].Get(), nullptr, &o->cells_way[i]), "light");
-        const float dark[4] = {};
-        context_->ClearUnorderedAccessViewFloat(o->cells_way[i].Get(), dark);
+        auto d = picture_of(flat, high, gpu::Format::RGBA16Float, gpu::Usage::ShaderResource | gpu::Usage::UnorderedAccess, "the light");
+        d.depthOrArraySize = static_cast<std::uint16_t>(flat);
+        d.is3D = true;
+        o->cells[i] = device_->texture(d);   // it begins dark
+        o->cells_view[i] = device_->view(o->cells[i], gpu::Usage::ShaderResource);
+        o->cells_way[i] = device_->view(o->cells[i], gpu::Usage::UnorderedAccess);
     }
     day_->outdoors = std::move(o);
 }
@@ -297,16 +275,15 @@ void Renderer::draw_standing(int as, unsigned which, const XMFLOAT4X4& clip, flo
         }
     }
     if (o.all.empty()) return;
-    put(context_.Get(), o.standing.Get(), o.all.data(), o.all.size());
+    context_->write(o.standing, o.all.data(), o.all.size() * 4);
     FrameData f{};
     f.view_proj = clip;
-    put(context_.Get(), frame_.Get(), &f, 1);
-    const UINT stride = sizeof(Vertex), offset = 0;
-    context_->IASetInputLayout(mesh_layout_.Get());
-    context_->IASetVertexBuffers(0, 1, vertices_.GetAddressOf(), &stride, &offset);
-    context_->IASetIndexBuffer(indices_.Get(), DXGI_FORMAT_R32_UINT, 0);
-    context_->VSSetShaderResources(0, 1, bones_view_.GetAddressOf());
-    context_->VSSetShaderResources(23, 1, o.standing_view.GetAddressOf());
+    context_->write(frame_, &f, sizeof f);
+    context_->layout(mesh_layout_);
+    context_->vertices(vertices_, sizeof(Vertex));
+    context_->indices(indices_);
+    context_->resources(0, {bones_view_});
+    context_->resources(23, {o.standing_view});
     for (const auto& batch : batches) {
         const auto& k = *batch.kind;
         const auto& m = model_.materials[k.material];
@@ -318,11 +295,11 @@ void Renderer::draw_standing(int as, unsigned which, const XMFLOAT4X4& clip, flo
         d.metallic = m.metallic;
         d.roughness = m.roughness;
         d.line = {m.through >= 0 ? m.through_by : m.leaf, static_cast<float>(batch.first), stones ? m.earth : 0, 0};
-        ID3D11ShaderResourceView *maps[5] = {}, *through = nullptr;
-        const auto bind = [&](int image, unsigned flag, ID3D11ShaderResourceView*& to) {
+        gpu::View* maps[5] = {}, *through = nullptr;
+        const auto bind = [&](int image, unsigned flag, gpu::View* & to) {
             if (image < 0) return;
             d.maps |= flag;
-            to = maps_[image].view.Get();
+            to = maps_[image].view;
         };
         bind(m.base, MapColor, maps[0]);
         bind(m.normal, MapNormal, maps[1]);
@@ -333,32 +310,29 @@ void Renderer::draw_standing(int as, unsigned which, const XMFLOAT4X4& clip, flo
             bind(m.through, kThrough, through);
         }
         if (k.which & Earth) d.maps |= kEarthStones;
-        put(context_.Get(), object_.Get(), &d, 1);
-        context_->PSSetShaderResources(1, 5, maps);
-        context_->PSSetShaderResources(22, 1, &through);
-        context_->VSSetShader(stones ? s.earth.Get() : s.plant.Get(), nullptr, 0);
-        context_->HSSetShader(stones ? s.hull.Get() : nullptr, nullptr, 0);
-        context_->DSSetShader(stones ? s.domain.Get() : nullptr, nullptr, 0);
-        if (stones) context_->DSSetShaderResources(1, 5, maps);
-        context_->IASetPrimitiveTopology(stones ? D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST : D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        context_->write(object_, &d, sizeof d);
+        context_->resources(1, maps);
+        context_->resources(22, {through});
+        context_->vertex_shader(stones ? s.earth : s.plant);
+        context_->hull_shader(stones ? s.hull : nullptr);
+        context_->domain_shader(stones ? s.domain : nullptr);
+        context_->topology(stones ? gpu::Topology::PatchList3 : gpu::Topology::TriangleList);
         const bool cut = m.cutoff > 0 && m.base >= 0;
-        ID3D11PixelShader* shader = nullptr;
-        if (how == Draws::Cast && cut) shader = s.cut_one.Get();
-        if (how == Draws::First && cut) shader = s.cut.Get();
-        if (how == Draws::Count) shader = s.count.Get();
-        if (how == Draws::Lit) shader = leaf ? s.leaf.Get() : k.which & Earth ? s.ground.Get() : s.hard.Get();
-        context_->PSSetShader(shader, nullptr, 0);
-        context_->RSSetState(how == Draws::Cast || how == Draws::Count || leaf || m.two_sided ? cull_none_.Get() : cull_back_.Get());
-        context_->DrawIndexedInstanced(batch.shape->indices, batch.count, batch.shape->draw->first_index, static_cast<INT>(batch.shape->draw->base_vertex), 0);
+        gpu::Shader* shader = nullptr;
+        if (how == Draws::Cast && cut) shader = s.cut_one;
+        if (how == Draws::First && cut) shader = s.cut;
+        if (how == Draws::Count) shader = s.count;
+        if (how == Draws::Lit) shader = leaf ? s.leaf : k.which & Earth ? s.ground : s.hard;
+        context_->pixel_shader(shader);
+        context_->raster(how == Draws::Cast || how == Draws::Count || leaf || m.two_sided ? cull_none_ : cull_back_);
+        context_->draw_indexed(batch.shape->indices, batch.count, batch.shape->draw->first_index, static_cast<int>(batch.shape->draw->base_vertex));
     }
-    ID3D11ShaderResourceView* none[5] = {};
-    context_->HSSetShader(nullptr, nullptr, 0);
-    context_->DSSetShader(nullptr, nullptr, 0);
-    context_->DSSetShaderResources(1, 5, none);
-    context_->VSSetShaderResources(23, 1, none);
+    context_->hull_shader(nullptr);
+    context_->domain_shader(nullptr);
+    context_->no_resources(23, 1);
 }
 
-ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width, int full_height, float scale) {
+gpu::View* Renderer::draw_photo(const View& view, int full_width, int full_height, float scale) {
     day_canvas(full_width, full_height);
     pose(view);
     enter_photo();
@@ -374,7 +348,7 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     day.wanted = kPictures;
     if (same && day.rounds >= day.wanted) {   // it does not get better any more
         if (measure) end_clock();
-        return day.shown.Get();
+        return day.shown;
     }
     if (!same) day.rounds = 0;
     day.view = view;
@@ -476,12 +450,8 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
             const float high = std::pow(j / (kTableHigh - 1.f), 2.f), flat = std::sqrt(1 - high * high), a = i * XM_PI / (kTableWide - 1);
             PackedVector::XMStoreHalf4(&sky[std::size_t(j) * kTableWide + i], scattered(air, to, XMVectorSet(std::sin(a) * flat, high, std::cos(a) * flat, 0)));
         }
-        const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R16G16B16A16_FLOAT, kTableWide, kTableHigh, 1, 1);
-        const D3D11_SUBRESOURCE_DATA from{sky.data(), kTableWide * sizeof(sky[0]), 0};
-        Com<ID3D11Texture2D> texture;
-        check(device_->CreateTexture2D(&d, &from, &texture), "no memory for the sky");
-        o.table.Reset();
-        check(device_->CreateShaderResourceView(texture.Get(), nullptr, &o.table), "sky");
+        const uz::RHISubresourceData from{sky.data(), static_cast<std::uint32_t>(kTableWide * sizeof(sky[0]))};
+        o.table = device_->view(device_->texture(picture_of(kTableWide, kTableHigh, gpu::Format::RGBA16Float, gpu::Usage::ShaderResource, "the sky"), {&from, 1}), gpu::Usage::ShaderResource);
     }
     o.sky_key = sky_key;
 
@@ -545,135 +515,115 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
     c.cells_many = {static_cast<float>(o.cells_many.x), static_cast<float>(o.cells_many.y), static_cast<float>(o.cells_many.z)};
 
     // ready to draw
-    ID3D11ShaderResourceView* nothing[24] = {};
-    ID3D11Buffer* constants[] = {frame_.Get(), object_.Get(), s.constants.Get()};
-    ID3D11SamplerState* samplers[] = {aniso_.Get(), bilinear_.Get(), s.outside.Get(), s.nearer.Get(), s.wrap.Get()};
-    put(context_.Get(), s.constants.Get(), &c, 1);
-    context_->PSSetShaderResources(8, 20, nothing);
-    context_->VSSetConstantBuffers(0, 3, constants);
-    context_->HSSetConstantBuffers(0, 3, constants);
-    context_->DSSetConstantBuffers(0, 3, constants);
-    context_->PSSetConstantBuffers(0, 3, constants);
-    context_->CSSetConstantBuffers(0, 3, constants);
-    context_->VSSetSamplers(0, 5, samplers);
-    context_->DSSetSamplers(0, 5, samplers);
-    context_->PSSetSamplers(0, 5, samplers);
-    context_->CSSetSamplers(0, 5, samplers);
-    context_->GSSetShader(nullptr, nullptr, 0);
-    context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
-    context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+    context_->write(s.constants, &c, sizeof c);
+    context_->no_resources(8, 20);
+    context_->constants(0, {frame_, object_, s.constants});
+    context_->blend(opaque_);
+    context_->depth(depth_on_);
     const auto window = [&](int w, int h) {
-        const D3D11_VIEWPORT port{0, 0, static_cast<float>(w), static_cast<float>(h), 0, 1};
-        context_->RSSetViewports(1, &port);
+        context_->viewport(w, h);
     };
-    const auto screen = [&](ID3D11VertexShader* vertex, ID3D11PixelShader* pixel) {
-        context_->IASetInputLayout(nullptr);
-        context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        context_->RSSetState(cull_none_.Get());
-        context_->VSSetShader(vertex, nullptr, 0);
-        context_->PSSetShader(pixel, nullptr, 0);
-        context_->Draw(3, 0);
+    const auto screen = [&](gpu::Shader* vertex, gpu::Shader* pixel) {
+        context_->layout(nullptr);
+        context_->topology(gpu::Topology::TriangleList);
+        context_->raster(cull_none_);
+        context_->vertex_shader(vertex);
+        context_->pixel_shader(pixel);
+        context_->draw(3);
     };
     if (new_sky) {
-        context_->OMSetRenderTargets(1, o.panorama.rtv.GetAddressOf(), nullptr);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-        context_->PSSetShaderResources(13, 1, o.table.GetAddressOf());
+        context_->targets(o.panorama.rtv);
+        context_->depth(depth_off_);
+        context_->resources(13, {o.table});
         window(kRoundWide, kRoundHigh);
-        screen(s.behind.Get(), s.panorama.Get());
-        context_->OMSetRenderTargets(0, nullptr, nullptr);
-        context_->GenerateMips(o.panorama.srv.Get());
-        context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+        screen(s.behind, s.panorama);
+        context_->no_targets();
+        context_->generate_mips(o.panorama.srv);
+        context_->depth(depth_on_);
     }
     if (new_sky || !sides.empty()) {
-        context_->OMSetRenderTargets(1, o.side_light.rtv.GetAddressOf(), nullptr);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-        context_->PSSetShaderResources(14, 1, o.panorama.srv.GetAddressOf());
+        context_->targets(o.side_light.rtv);
+        context_->depth(depth_off_);
+        context_->resources(14, {o.panorama.srv});
         window(kSides, 1);
-        screen(s.behind.Get(), s.sides.Get());
-        context_->OMSetRenderTargets(0, nullptr, nullptr);
-        context_->PSSetShaderResources(13, 2, nothing);
-        context_->OMSetDepthStencilState(depth_on_.Get(), 0);
+        screen(s.behind, s.sides);
+        context_->no_targets();
+        context_->no_resources(13, 2);
+        context_->depth(depth_on_);
     }
 
+    lap("sky");
     // the maps
-    const auto cast = [&](const Fit& map, ID3D11DepthStencilView* into, int size, unsigned which) {
-        context_->OMSetRenderTargets(0, nullptr, into);
-        context_->ClearDepthStencilView(into, D3D11_CLEAR_DEPTH, 1, 0);
+    const auto cast = [&](const Fit& map, gpu::View* into, int size, unsigned which) {
+        context_->targets(nullptr, into);
+        context_->clear_depth(into);
         window(size, size);
         draw_standing(static_cast<int>(Draws::Cast), which, map.clip, static_cast<float>(size), .3f, .8f);
     };
     for (int i = 0; i < 3 && sun_shines; ++i)
-        if (sun_new[i]) cast(o.sun_fit[i], o.sun[i].dsv[0].Get(), sizes[i], i ? static_cast<unsigned>(Standing) : Standing | Stones);
+        if (sun_new[i]) cast(o.sun_fit[i], o.sun[i].dsv[0], sizes[i], i ? static_cast<unsigned>(Standing) : Standing | Stones);
     for (const int i : sides) {
-        cast(o.near_fit[i], o.near_sides.dsv[i].Get(), kSideNear, Standing);
-        cast(o.far_fit[i], o.far_sides.dsv[i].Get(), kSideFar, Standing);
+        cast(o.near_fit[i], o.near_sides.dsv[i], kSideNear, Standing);
+        cast(o.far_fit[i], o.far_sides.dsv[i], kSideFar, Standing);
     }
     if (c.fresh_side.y > 0) {
-        cast(fresh[0], o.fresh.dsv[0].Get(), kFresh, Standing);
-        cast(fresh[1], o.fresh.dsv[1].Get(), kFresh, Standing);
+        cast(fresh[0], o.fresh.dsv[0], kFresh, Standing);
+        cast(fresh[1], o.fresh.dsv[1], kFresh, Standing);
     }
 
+    lap("maps");
     // the light that goes on from thing to thing
-    ID3D11ShaderResourceView* maps[] = {o.sun[0].srv.Get(), o.sun[1].srv.Get(), o.sun[2].srv.Get(), o.near_sides.srv.Get(), o.far_sides.srv.Get(), o.table.Get(), o.panorama.srv.Get()};
+    gpu::View* maps[] = {o.sun[0].srv, o.sun[1].srv, o.sun[2].srv, o.near_sides.srv, o.far_sides.srv, o.table, o.panorama.srv};
     const std::array<float, 12> light_key{c.sun_way.x, c.sun_way.y, c.sun_way.z, p.sunlight, p.warm, p.fill, p.sky, p.clouds, p.drift, static_cast<float>(view.weather), p.dust, 1};
     const bool dark = o.slabs_left < 0;
     const XMINT3 many = o.cells_many;
-    const auto work = [&](int deep) { context_->Dispatch((many.x + 3) / 4, (many.y + 3) / 4, (deep + 3) / 4); };
+    const auto work = [&](int deep) { context_->dispatch((many.x + 3) / 4, (many.y + 3) / 4, (deep + 3) / 4); };
     if (dark) {   // what stands where: the scene drawn once from three sides
-        const CD3D11_BUFFER_DESC d(static_cast<UINT>(many.x * many.y * many.z) * 5 * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
-        Com<ID3D11Buffer> count;
-        Com<ID3D11UnorderedAccessView> way;
-        Com<ID3D11ShaderResourceView> read;
-        check(device_->CreateBuffer(&d, nullptr, &count), "no memory for the light");
-        check(device_->CreateUnorderedAccessView(count.Get(), nullptr, &way), "light");
-        check(device_->CreateShaderResourceView(count.Get(), nullptr, &read), "light");
-        const UINT zero[4] = {}, keep = 0;
-        context_->ClearUnorderedAccessViewUint(way.Get(), zero);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
+        const auto count = device_->buffer(static_cast<std::size_t>(many.x) * many.y * many.z * 5 * 4, uz::RHIBufferUsage::StructuredBuffer | uz::RHIBufferUsage::UnorderedAccess, nullptr, 4, "the light");   // it begins with zeros
+        const auto way = device_->view(count, gpu::Usage::UnorderedAccess), read = device_->view(count);
+        context_->depth(depth_off_);
         const XMFLOAT3 lo = o.cells_at;
         const Box all{lo, {lo.x + many.x * kCell, lo.y + many.y * kCell, lo.z + many.z * kCell}};
         for (int side = 0; side < 3; ++side) {
             const Fit map = fit(XMVectorSet(side == 0, side == 1, side == 2, 0), all, 4 * many.x);
-            context_->OMSetRenderTargetsAndUnorderedAccessViews(0, nullptr, nullptr, 1, 1, way.GetAddressOf(), &keep);
+            context_->pixel_writes(1, way);
             window(4 * many.x, 4 * (side == 1 ? many.z : many.y));
             draw_standing(static_cast<int>(Draws::Count), Standing | Earth, map.clip, 4.f * many.x, 0, 0);
         }
-        context_->OMSetRenderTargets(0, nullptr, nullptr);
-        context_->OMSetDepthStencilState(depth_on_.Get(), 0);
-        ID3D11UnorderedAccessView* no = nullptr;
-        context_->CSSetShader(s.matter.Get(), nullptr, 0);
-        context_->CSSetShaderResources(28, 1, read.GetAddressOf());
-        context_->CSSetUnorderedAccessViews(0, 1, o.cells_way[6].GetAddressOf(), nullptr);
+        context_->no_targets();
+        context_->depth(depth_on_);
+        context_->compute_shader(s.matter);
+        context_->compute_resources(28, {read});
+        context_->compute_writes(0, {o.cells_way[6]});
         work(many.z);
-        context_->CSSetUnorderedAccessViews(0, 1, &no, nullptr);
-        context_->CSSetShaderResources(28, 1, nothing);
+        context_->no_compute_writes();
+        context_->no_compute_resources(28, 1);
     }
     if (dark || light_key != o.light_key) o.slabs_left = 2 * kSlabs;
     o.light_key = light_key;
     if (o.slabs_left > 0) {
-        ID3D11UnorderedAccessView* no[6] = {};
         const auto shine = [&] {
-            ID3D11ShaderResourceView* sources[13] = {maps[0], maps[1], maps[2], maps[3], maps[4], maps[5], maps[6]};
-            for (int i = 0; i < 6; ++i) sources[7 + i] = o.cells_view[i].Get();
-            context_->CSSetShaderResources(8, 13, sources);
-            context_->CSSetShaderResources(29, 1, o.cells_view[6].GetAddressOf());
-            context_->CSSetUnorderedAccessViews(0, 1, o.cells_way[7].GetAddressOf(), nullptr);
-            context_->CSSetShader(s.shine.Get(), nullptr, 0);
+            gpu::View* sources[13] = {maps[0], maps[1], maps[2], maps[3], maps[4], maps[5], maps[6]};
+            for (int i = 0; i < 6; ++i) sources[7 + i] = o.cells_view[i];
+            context_->compute_resources(8, sources);
+            context_->compute_resources(29, {o.cells_view[6]});
+            context_->compute_writes(0, {o.cells_way[7]});
+            context_->compute_shader(s.shine);
             work(many.z);
-            context_->CSSetUnorderedAccessViews(0, 1, no, nullptr);
+            context_->no_compute_writes();
         };
         const auto go_on = [&](int slab, int slabs) {
-            ID3D11UnorderedAccessView* to[6];
-            for (int i = 0; i < 6; ++i) to[i] = o.cells_way[i].Get();
-            context_->CSSetShaderResources(15, 6, nothing);
-            context_->CSSetShaderResources(30, 1, o.cells_view[7].GetAddressOf());
-            context_->CSSetUnorderedAccessViews(0, 6, to, nullptr);
-            context_->CSSetShader(s.follow.Get(), nullptr, 0);
+            gpu::View* to[6];
+            for (int i = 0; i < 6; ++i) to[i] = o.cells_way[i];
+            context_->no_compute_resources(15, 6);
+            context_->compute_resources(30, {o.cells_view[7]});
+            context_->compute_writes(0, to);
+            context_->compute_shader(s.follow);
             c.slab = static_cast<float>(slab * (many.z / kSlabs));
-            put(context_.Get(), s.constants.Get(), &c, 1);
+            context_->write(s.constants, &c, sizeof c);
             work(slabs * (many.z / kSlabs));
-            context_->CSSetUnorderedAccessViews(0, 6, no, nullptr);
-            context_->CSSetShaderResources(30, 1, nothing);
+            context_->no_compute_writes();
+            context_->no_compute_resources(30, 1);
         };
         if (dark) for (int i = 0; i < 2; ++i) {   // the first picture has the light already
             shine();
@@ -686,73 +636,76 @@ ID3D11ShaderResourceView* Renderer::draw_photo(const View& view, int full_width,
             go_on(kSlabs - 1 - (o.slabs_left - 1) % kSlabs, 1);
             --o.slabs_left;
         }
-        context_->CSSetShaderResources(8, 24, nothing);
-        context_->CSSetShader(nullptr, nullptr, 0);
+        context_->no_compute_resources(8, 24);
+        context_->compute_shader(nullptr);
     }
 
+    lap("cells");
     // the picture: its depth first, then the light of what is seen
     const float black[4] = {};
     window(width, height);
-    context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_dsv.Get());
-    context_->ClearRenderTargetView(day.light_rtv.Get(), black);
-    context_->ClearDepthStencilView(day.depth_dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+    context_->targets(day.light_rtv, day.depth_dsv);
+    context_->clear(day.light_rtv, black);
+    context_->clear_depth(day.depth_dsv);
     const float fine = round ? 1.f : .1f;   // a picture that moves has lighter plants
     draw_standing(static_cast<int>(Draws::First), Standing | Earth, seen, static_cast<float>(height), fine, .3f);
-    ID3D11ShaderResourceView* light[6];
-    for (int i = 0; i < 6; ++i) light[i] = o.cells_view[i].Get();
-    context_->PSSetShaderResources(8, 7, maps);
-    context_->PSSetShaderResources(15, 6, light);
-    context_->PSSetShaderResources(31, 1, o.fresh.srv.GetAddressOf());
-    context_->PSSetShaderResources(21, 1, o.side_light.srv.GetAddressOf());
-    context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), day.depth_kept.Get());
-    context_->OMSetDepthStencilState(s.same.Get(), 0);
+    lap("depth");
+    gpu::View* light[6];
+    for (int i = 0; i < 6; ++i) light[i] = o.cells_view[i];
+    context_->resources(8, maps);
+    context_->resources(15, light);
+    context_->resources(31, {o.fresh.srv});
+    context_->resources(21, {o.side_light.srv});
+    context_->targets(day.light_rtv, day.depth_kept);
+    context_->depth(kSame);
     draw_standing(static_cast<int>(Draws::Lit), Standing | Earth, seen, static_cast<float>(height), fine, .3f);
-    context_->OMSetDepthStencilState(depth_read_.Get(), 0);
-    screen(s.behind.Get(), s.clouds.Get());
+    lap("light");
+    context_->depth(depth_read_);
+    screen(s.behind, s.clouds);
     if (c.air_thick > 0) {
-        context_->OMSetRenderTargets(1, day.light_rtv.GetAddressOf(), nullptr);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-        context_->OMSetBlendState(s.thin.Get(), nullptr, ~0u);
-        context_->PSSetShaderResources(25, 1, day.depth_srv.GetAddressOf());
-        screen(s.behind.Get(), s.beams.Get());
-        context_->OMSetBlendState(opaque_.Get(), nullptr, ~0u);
+        context_->targets(day.light_rtv);
+        context_->depth(depth_off_);
+        context_->blend(kThin);
+        context_->resources(25, {day.depth_srv});
+        screen(s.behind, s.beams);
+        context_->blend(opaque_);
     }
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
-    context_->PSSetShaderResources(8, 20, nothing);
-    context_->PSSetShaderResources(31, 1, nothing);
+    context_->no_targets();
+    context_->no_resources(8, 20);
+    context_->no_resources(31, 1);
 
+    lap("air");
     // from the light to the picture
-    const auto pass = [&](ID3D11PixelShader* shader, const Target& to, UINT slot, ID3D11ShaderResourceView* from, int w, int h, const XMFLOAT4& what, float share = 1) {
+    const auto pass = [&](gpu::Shader* shader, const Target& to, unsigned slot, gpu::View* from, int w, int h, const XMFLOAT4& what, float share = 1) {
         ObjectData d;
         d.line = what;
-        put(context_.Get(), object_.Get(), &d, 1);
-        const float factor[4] = {share, share, share, share};
+        context_->write(object_, &d, sizeof d);
         window(w, h);
-        context_->OMSetRenderTargets(1, to.rtv.GetAddressOf(), nullptr);
-        context_->OMSetBlendState(share < 1 ? s.mix.Get() : opaque_.Get(), factor, ~0u);
-        context_->OMSetDepthStencilState(depth_off_.Get(), 0);
-        context_->PSSetShaderResources(slot, 1, &from);
-        screen(vs_screen_.Get(), shader);
-        context_->OMSetRenderTargets(0, nullptr, nullptr);
-        context_->PSSetShaderResources(slot, 1, nothing);
+        context_->targets(to.rtv);
+        context_->blend(share < 1 ? mix_ : opaque_, share);
+        context_->depth(depth_off_);
+        context_->resources(slot, {from});
+        screen(vs_screen_, shader);
+        context_->no_targets();
+        context_->no_resources(slot, 1);
     };
-    context_->PSSetShaderResources(25, 1, day.depth_srv.GetAddressOf());
-    pass(s.gather.Get(), day.sum, 24, day.light_srv.Get(), width, height, {opening * height / (2 * half) / std::sqrt(static_cast<float>(kPictures)), 1 / away, 0, 0}, 1.f / (round + 1));
-    context_->PSSetShaderResources(25, 1, nothing);
+    context_->resources(25, {day.depth_srv});
+    pass(s.gather, day.sum, 24, day.light_srv, width, height, {opening * height / (2 * half) / std::sqrt(static_cast<float>(kPictures)), 1 / away, 0, 0}, 1.f / (round + 1));
+    context_->no_resources(25, 1);
     ++day.rounds;
     const int across = (width + 3) / 4, down = (height + 3) / 4;
-    pass(s.bloom.Get(), day.halo, 26, day.sum.srv.Get(), across, down, {static_cast<float>(width), static_cast<float>(height), 0, 0});
+    pass(s.bloom, day.halo, 26, day.sum.srv, across, down, {static_cast<float>(width), static_cast<float>(height), 0, 0});
     for (const float step : {1.f, 3.f}) {
-        pass(s.bloom_wide.Get(), day.halo_temp, 27, day.halo.srv.Get(), across, down, {step, 0, across - 1.f, down - 1.f});
-        pass(s.bloom_wide.Get(), day.halo, 27, day.halo_temp.srv.Get(), across, down, {0, step, across - 1.f, down - 1.f});
+        pass(s.bloom_wide, day.halo_temp, 27, day.halo.srv, across, down, {step, 0, across - 1.f, down - 1.f});
+        pass(s.bloom_wide, day.halo, 27, day.halo_temp.srv, across, down, {0, step, across - 1.f, down - 1.f});
     }
     const auto& made = day_picture(reduced, width, height);
     const float all_x = static_cast<float>((full_width + 3) / 4 * 4), all_y = static_cast<float>((full_height + 3) / 4 * 4);
-    context_->PSSetShaderResources(27, 1, day.halo.srv.GetAddressOf());
-    context_->PSSetShaderResources(28, 1, o.film.GetAddressOf());
-    pass(s.film.Get(), made, 26, day.sum.srv.Get(), width, height, {width / all_x, height / all_y, (across * 4 - 2) / all_x, (down * 4 - 2) / all_y});
-    context_->PSSetShaderResources(0, 24, nothing);
-    context_->PSSetShaderResources(24, 5, nothing);
+    context_->resources(27, {day.halo.srv});
+    context_->resources(28, {o.film});
+    pass(s.film, made, 26, day.sum.srv, width, height, {width / all_x, height / all_y, (across * 4 - 2) / all_x, (down * 4 - 2) / all_y});
+    context_->no_resources(0, 24);
+    context_->no_resources(24, 5);
     return show_day(reduced, width, height, full_width, full_height, measure);
 }
 

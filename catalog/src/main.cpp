@@ -17,10 +17,13 @@
 //                                                        seconds on the first model and again on it at the end
 //   UzCatalog --hidden-run S --report out.json [--tour]  the window loop without showing it: frames, CPU and what held up the drawing, playing/idle/minimised;
 //                                                        the tour goes on with a sign that turns, a list that is read again, other models and the pictures of their steps
+//   UzCatalog --bench N --report out.json [as for a picture]     no window: what a picture of that view costs on the processor and on the card, over N of them while the camera turns
 //   UzCatalog --restless N [--seed S] [--filter WORDS]   no window: N steps through whatever there is, in any order
 //   UzCatalog --crash-test memory|worker|terminate|throw|purecall|parameter|stack|heap|card [--hidden-run 1]    falls on purpose: its log is in Pipeline/panel/cache/crash
+//   any of them with --backend d3d11|d3d12     how it talks to the video card; with [--card-debug | --card-validate]: what the debug layer of Direct3D finds goes to stderr, and without a window the program ends with 3
 // Whoever falls starts the program again with --fell LOG and what belongs to it (fall.hpp); --again opens the window too.
 #include "app.hpp"
+#include "bench.hpp"
 #include "fall.hpp"
 
 #include <nlohmann/json.hpp>
@@ -31,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 
@@ -53,8 +57,8 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers"},
-        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "tour"};
+    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend"},
+        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "tour", "card-debug", "card-validate"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
     Arguments out;
@@ -102,6 +106,10 @@ double milliseconds(LONGLONG from) {
 }
 LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
 
+double opened_ms = 0;   // from the order to open a model until its first picture was on the card
+
+int bench_of(App& app, const Arguments& a, int width, int height, bool clocked, const std::function<void(int)>& draw);
+
 int moves_picture(App& app, const Arguments& a, int width, int height) {
     app.show_area(kAreas[1]);
     app.show_moves(true);
@@ -127,7 +135,17 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
         if (std::sscanf(a.get("eye").c_str(), "%f,%f,%f", &yaw, &pitch, &away) != 3) throw std::runtime_error("--eye takes yaw,pitch,metres");
         room.turn_eye(yaw / 57.29578f, pitch / 57.29578f, away);
     }
+    if (a.has("bench")) return bench_of(app, a, width, height, false, [&](int) { room.draw_clip(width, height); });
     write_png(wide(a.get("screenshot")), picture_of(app, width, height));
+    return 0;
+}
+
+int bench_of(App& app, const Arguments& a, int width, int height, bool clocked, const std::function<void(int)>& draw) {
+    auto out = bench(app.renderer(), std::stoi(a.get("bench")), clocked, draw);
+    out["size"] = {width, height};
+    out["opened_ms"] = opened_ms;
+    if (const auto* m = app.renderer().model()) out["triangles"] = m->triangles();
+    std::ofstream(wide(a.get("report"))) << out.dump(1);
     return 0;
 }
 
@@ -141,8 +159,14 @@ int screenshot(App& app, const Arguments& a) {
     if (std::sscanf(a.get("size", "1200x900").c_str(), "%dx%d", &width, &height) != 2 || width < 16 || height < 16 || width > 8192 || height > 8192)
         throw std::runtime_error("--size is WIDTHxHEIGHT");
     if (a.has("moves")) return moves_picture(app, a, width, height);
+    const auto begun = ticks();
     app.open(a.get("model"));
     settle(app);
+    if (a.has("bench") && app.renderer().model()) {
+        app.renderer().draw(app.view(), width, height);
+        app.renderer().read_back(app.renderer().drawn());
+    }
+    opened_ms = milliseconds(begun);
     if (a.has("tab")) app.show_tab(tab_of(a));
     if (a.has("shot") && app.photographed()) {   // a scene that is lit like a photograph
         const int view = app.find_view(a.get("shot"));
@@ -163,6 +187,14 @@ int screenshot(App& app, const Arguments& a) {
             if (piece == -1) throw std::runtime_error("no piece called " + a.get("edit"));
             app.edit_scene(true);
             app.choose_piece(piece);
+        }
+        if (a.has("bench")) {   // its light is gathered while the camera turns, as in the window
+            Lens lens = app.lens();
+            return bench_of(app, a, width, height, false, [&](int) {
+                lens.turn(.01f, 0);
+                app.stage()->refine(1);
+                app.stage()->draw(lens, width, height);
+            });
         }
         app.light_set();
         if (!a.has("ui")) {
@@ -254,6 +286,17 @@ int screenshot(App& app, const Arguments& a) {
         View shot = app.in_render() ? app.scene_view(static_cast<float>(width) / height) : view;
         shot.maps = MapAll & ~app.maps_off();
         const float scale = choose<float>(a.get("upscale", "off"), {{kUpscales[0].name, kUpscales[0].scale}, {kUpscales[1].name, kUpscales[1].scale}, {kUpscales[2].name, kUpscales[2].scale}, {kUpscales[3].name, kUpscales[3].scale}});
+        if (a.has("bench")) {
+            const float length = model && shot.clip >= 0 ? model->clips[shot.clip].duration : 0;
+            return bench_of(app, a, width, height, true, [&](int) {
+                shot.camera.yaw += .01f;
+                if (length > 0) {
+                    shot.time = std::fmod(shot.time + 1 / 60.f, length);
+                    r.move_cloth(shot, 1 / 60.f, 1);
+                }
+                r.draw(shot, width, height, scale);
+            });
+        }
         if (a.has("film")) {   // played on from that time, as the window does it
             const int count = std::clamp(std::stoi(a.get("film")), 1, 64);
             const float every = std::clamp(std::stof(a.get("every", ".0333")), .001f, 10.f), length = model && shot.clip >= 0 ? model->clips[shot.clip].duration : 0;
@@ -361,9 +404,13 @@ int without_window(const std::filesystem::path& root, const Arguments& a) {
         picture_of(app, 640, 400);
         app.crash_test(a.get("crash-test"));
     }
-    if (a.has("check")) return check_all(app);
-    if (a.has("restless")) return restless(app, a);
-    return a.has("switches") ? switches(app, a) : screenshot(app, a);
+    const int code = a.has("check") ? check_all(app) : a.has("restless") ? restless(app, a) : a.has("switches") ? switches(app, a) : screenshot(app, a);
+    app.renderer().flush();
+    if (const auto errors = app.renderer().device()->rhi().GetErrorCount()) {
+        std::fprintf(stderr, "UzCatalog: %u errors of the debug layer\n", errors);
+        return 3;
+    }
+    return code;
 }
 
 }  // namespace
@@ -376,7 +423,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const auto a = parse();
         if (fell && !a.has("again")) return 0;
         const char* run = "window";
-        for (const char* name : {"screenshot", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
+        for (const char* name : {"screenshot", "bench", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
         const bool windowless = std::strcmp(run, "window") && !a.has("hidden-run");
         quiet = windowless || a.has("hidden-run");
         if (fell && !fall::opens_again(*fell)) {   // a second time within a minute: it would go on like that
@@ -385,6 +432,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         const auto root = find_root(a);
         fall::watch(root, run, !quiet);
+        if (a.has("backend")) Renderer::wanted.backend = choose<uz::RHIBackend>(a.get("backend"), {{"d3d11", uz::RHIBackend::DX11}, {"d3d12", uz::RHIBackend::DX12}});
+        Renderer::wanted.validate = a.has("card-validate");
+        Renderer::wanted.debug = a.has("card-debug") || a.has("card-validate");
         const int code = windowless ? without_window(root, a) : run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"), a.has("tour"), a.get("crash-test"));
         fall::over();
         return code;

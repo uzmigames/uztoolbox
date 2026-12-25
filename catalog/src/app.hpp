@@ -21,6 +21,8 @@
 
 namespace catalog {
 
+class UiDraw;
+
 enum class Tab { Model, Process, Screenshots, Render };
 
 inline constexpr float kFlight = .9f;   // seconds the camera is on its way to where a photograph was taken
@@ -145,7 +147,7 @@ public:
     bool upscaled() const { return drawn_scale_ < 1; }   // the last picture of the model was drawn small
 
     // ---- drawing
-    void draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds);   // interface and model
+    void draw_frame(gpu::View* target, int width, int height, float seconds);   // interface and model
     bool wants_frame() const { return frames_ > 0; }
     bool animating() const;
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
@@ -256,6 +258,7 @@ private:
     HANDLE wake_event_;
     Tempo tempo_;
     Renderer renderer_;
+    std::unique_ptr<UiDraw> ui_draw_;
     std::unique_ptr<Worker> loads_, pictures_, notes_;   // the open model; the list's pictures; the list itself, the notes of what is being made, and what has to be looked for in folders
 
     std::shared_ptr<const Library> library_ = std::make_shared<Library>();   // never changed, only replaced: the thread that reads the next one compares them
@@ -287,7 +290,7 @@ private:
     std::string status_;
 
     View view_, drawn_view_;
-    ID3D11ShaderResourceView* drawn_ = nullptr;
+    gpu::View* drawn_ = nullptr;
     int drawn_width_ = 0, drawn_height_ = 0;
     float drawn_scale_ = 1;                      // below 1: it moved; at rest it is drawn once more in full
     int upscale_ = 1;
@@ -353,7 +356,7 @@ private:
     std::filesystem::file_time_type opened_time_{};
     std::string opened_, composing_, choose_next_, open_lamp_;   // the set on the card; the one that is laid out again
     Child composer_;
-    ID3D11ShaderResourceView* set_picture_ = nullptr;
+    gpu::View* set_picture_ = nullptr;
     int set_width_ = 0, set_height_ = 0;
 
     std::optional<fall::Told> fell_;
