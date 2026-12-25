@@ -1,7 +1,7 @@
 # The source document (`.uzsource`, `uzasset.source/2`)
 
 One scene as it goes from stage to stage: meshes with their layers and weights, materials, one skeleton at rest, clips.
-Code: `include/uzasset/fbx_scene.hpp`, `src/fbx_scene.cpp`; tests: `fbx_tests`. Taken by `export.fbx`, written by `import.fbx`.
+Code: `include/uzasset/fbx_scene.hpp`, `src/fbx_scene.cpp`; tests: `fbx_tests`. Taken by `export.fbx` and `export.blend`, written by `import.fbx`.
 
 ## The file
 

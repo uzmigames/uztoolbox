@@ -36,7 +36,7 @@ application API, not a browser UI or a remotely exposed service.
 - Async input is deliberately self-contained `.glb`, at most 64 MiB, except a
   source the registry declares `json` (`source_kinds`): a `.json` file of the same
   size bound, snapshotted as `<name>.json` and checked as strict UTF-8 JSON
-  (nesting at most 32), and a source it declares `uzsource` (`export.fbx`) or `fbx`
+  (nesting at most 32), and a source it declares `uzsource` (`export.fbx`, `export.blend`) or `fbx`
   (`import.fbx`): a `.uzsource` or `.fbx` file of the same size bound, whose content the
   operation itself checks in the worker. Direct inspection still supports glTF. Inputs must remain inside the configured
   root and outside the store; reparse paths and external resources are rejected.

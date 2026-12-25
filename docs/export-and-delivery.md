@@ -94,6 +94,10 @@ every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton al
 - The bones that neither deform nor hold a weight nor carry such a bone stay out of the file (`bones_left_out` in the report). A
   map is named by its file name alone.
 
+`export.blend` (source `input`, a `.uzsource` document) writes a `.blend` that Blender opens: meshes, UV, colours, normals, materials with
+linked pictures, skeleton, weights and clips as actions. Hair, cloth simulation, cameras, lights and blend shapes are not written.
+Parameters, what is kept and what is not: [blend-export.md](blend-export.md).
+
 `import.fbx` (source `input`, an `.fbx` file; no parameters; writes outputs) reads an FBX with the pinned ufbx into
 `<first mesh object>.uzsource`; a file without a mesh gives a document under its own name.
 
