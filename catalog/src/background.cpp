@@ -1,12 +1,14 @@
 #include "background.hpp"
 
+#include "fall.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cwctype>
 
 namespace catalog {
 
-Worker::Worker(HANDLE wake) : wake_(wake), thread_([this] { loop(); }) {}
+Worker::Worker(HANDLE wake, const char* name) : wake_(wake), name_(name), thread_([this] { loop(); }) {}
 
 Worker::~Worker() {
     {
@@ -28,6 +30,7 @@ void Worker::post(std::function<Apply()> job) {
 }
 
 void Worker::loop() {
+    fall::here(name_);
     for (;;) {
         std::function<Apply()> job;
         {
@@ -96,6 +99,8 @@ bool Child::start(const std::wstring& command, const std::filesystem::path& fold
     ResumeThread(made.hThread);
     CloseHandle(made.hThread);
     process_ = made.hProcess;
+    const auto said = std::filesystem::path(command).u8string();
+    fall::note("helper %lu starts: %s", made.dwProcessId, reinterpret_cast<const char*>(said.c_str()));
     return true;
 }
 
@@ -103,6 +108,7 @@ std::optional<DWORD> Child::finished() {
     if (!process_ || WaitForSingleObject(process_, 0) != WAIT_OBJECT_0) return {};
     DWORD code = 1;
     GetExitCodeProcess(process_, &code);
+    fall::note("helper %lu has ended with %lu", GetProcessId(process_), code);
     CloseHandle(process_);
     process_ = nullptr;
     return code;

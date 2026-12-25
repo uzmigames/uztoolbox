@@ -17,7 +17,11 @@
 //                                                        seconds on the first model and again on it at the end
 //   UzCatalog --hidden-run S --report out.json [--tour]  the window loop without showing it: frames, CPU and what held up the drawing, playing/idle/minimised;
 //                                                        the tour goes on with a sign that turns, a list that is read again, other models and the pictures of their steps
+//   UzCatalog --restless N [--seed S] [--filter WORDS]   no window: N steps through whatever there is, in any order
+//   UzCatalog --crash-test memory|worker|terminate|throw|purecall|parameter|stack|heap|card [--hidden-run 1]    falls on purpose: its log is in Pipeline/panel/cache/crash
+// Whoever falls starts the program again with --fell LOG and what belongs to it (fall.hpp); --again opens the window too.
 #include "app.hpp"
+#include "fall.hpp"
 
 #include <nlohmann/json.hpp>
 #include <shellapi.h>
@@ -49,8 +53,8 @@ std::string narrow(const wchar_t* text) {
 }
 
 Arguments parse() {
-    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every"},
-        plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion", "tour"};
+    static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers"},
+        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "tour"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
     Arguments out;
@@ -340,23 +344,53 @@ int switches(App& app, const Arguments& a) {
     return 0;
 }
 
+int restless(App& app, const Arguments& a) {
+    const int steps = std::stoi(a.get("restless"));
+    app.list_as(a.get("filter"), Order::Name);
+    const auto r = be_restless(app, steps, std::stoul(a.get("seed", "1")));
+    std::printf("%d steps: %d models opened, %d lists read, %d pictures, %d refused, at most %.2f GB on the card\n", steps, r.opened, r.lists, r.pictures, r.refused, r.most / 1073741824.);
+    return 0;
+}
+
+int without_window(const std::filesystem::path& root, const Arguments& a) {
+    App app(root, nullptr, 1);
+    if (!wide(a.get("model")).has_extension()) app.read_index();
+    if (a.has("crash-test")) {
+        app.open(a.get("model"));
+        settle(app);
+        picture_of(app, 640, 400);
+        app.crash_test(a.get("crash-test"));
+    }
+    if (a.has("check")) return check_all(app);
+    if (a.has("restless")) return restless(app, a);
+    return a.has("switches") ? switches(app, a) : screenshot(app, a);
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     bool quiet = true;
+    fall::here("drawing");
     try {
+        const auto fell = fall::reader();
         const auto a = parse();
-        const bool windowless = a.has("screenshot") || a.has("check") || a.has("switches");
+        if (fell && !a.has("again")) return 0;
+        const char* run = "window";
+        for (const char* name : {"screenshot", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
+        const bool windowless = std::strcmp(run, "window") && !a.has("hidden-run");
         quiet = windowless || a.has("hidden-run");
+        if (fell && !fall::opens_again(*fell)) {   // a second time within a minute: it would go on like that
+            if (!quiet) fall::tell(*fell);
+            return 0;
+        }
         const auto root = find_root(a);
-        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"), a.has("tour"));
-        App app(root, nullptr, 1);
-        if (!wide(a.get("model")).has_extension()) app.read_index();
-        if (a.has("check")) return check_all(app);
-        return a.has("switches") ? switches(app, a) : screenshot(app, a);
+        fall::watch(root, run, !quiet);
+        const int code = windowless ? without_window(root, a) : run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"), a.has("tour"), a.get("crash-test"));
+        fall::over();
+        return code;
     } catch (const std::exception& e) {
         if (quiet) std::fprintf(stderr, "UzCatalog: %s\n", e.what());
-        else MessageBoxW(nullptr, wide(e.what()).c_str(), L"Catalogue", MB_ICONERROR);
+        else if (!fall::caught(e.what())) MessageBoxW(nullptr, wide(e.what()).c_str(), L"Catalogue", MB_ICONERROR);
         return 1;
     }
 }

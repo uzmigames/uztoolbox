@@ -5,6 +5,7 @@
 
 #include <imgui_impl_dx11.h>
 #include <imgui_internal.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -163,6 +164,35 @@ void App::ui() {
     middle({left, top + bar}, {width, screen.y - top - bar * (clips ? 2 : 1)});
     if (clips) clip_bar({left, screen.y - bar}, width, bar);
     if (window_open_) texture_window();
+}
+
+// The last time it fell, until it was read: over the foot of the middle, where no control lies.
+void App::fall_line() {
+    const auto screen = ImGui::GetIO().DisplaySize;
+    const float high = std::round(ImGui::GetFrameHeight() + px(16));
+    const auto& style = ImGui::GetStyle();
+    const char* const buttons[] = {"open the log", "ok"};
+    float keep = style.WindowPadding.x * 2;
+    for (const char* b : buttons) keep += ImGui::CalcTextSize(b).x + style.FramePadding.x * 2 + px(8);
+    const auto said = clipped("The catalogue fell on " + fell_->when + ": " + fell_->what + (fell_->where.empty() ? "" : kDot + fell_->where), std::max(px(120), screen.x - px(700) - keep));
+    const float across = ImGui::CalcTextSize(said.c_str()).x + keep + px(8);
+    ImGui::SetNextWindowPos({std::round((screen.x - across) / 2), std::round(screen.y - high * 2 - px(24))});
+    ImGui::SetNextWindowSize({across, high});
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, kSelected);
+    ImGui::Begin("fell", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::SetCursorPosY((high - ImGui::GetFrameHeight()) / 2);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(said.c_str());
+    ImGui::SameLine(0, px(16));
+    if (ImGui::Button(buttons[0])) ShellExecuteW(nullptr, L"open", fell_->log.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    ImGui::SameLine(0, px(8));
+    const bool read = ImGui::Button(buttons[1]);
+    ImGui::End();
+    ImGui::PopStyleColor();
+    if (!read) return;
+    fall::seen(fell_->log);
+    fell_.reset();
+    wake();
 }
 
 // ---- top

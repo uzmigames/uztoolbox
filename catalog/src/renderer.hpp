@@ -70,6 +70,7 @@ struct Texture {
 class Renderer {
 public:
     Renderer();
+    ~Renderer();
     ID3D11Device* device() const { return device_.Get(); }
     ID3D11DeviceContext* context() const { return context_.Get(); }
 
@@ -161,6 +162,7 @@ private:
     ID3D11ShaderResourceView* show_day(bool reduced, int width, int height, int full_width, int full_height, bool measure);
     bool like_a_photograph(const View& view) const;
     void enter_photo();
+    void forget_mesh();
     void draw_standing(int as, unsigned which, const DirectX::XMFLOAT4X4& clip, float pixels, float fine, float least);
     ID3D11ShaderResourceView* draw_photo(const View& view, int width, int height, float scale);
     Depths depths(int size, int count);

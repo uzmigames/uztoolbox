@@ -20,7 +20,7 @@ namespace catalog {
 class Worker {
 public:
     using Apply = std::function<void()>;
-    explicit Worker(HANDLE wake);
+    explicit Worker(HANDLE wake, const char* name = "worker");   // name: in the log of a fall
     ~Worker();
     void post(std::function<Apply()> job);
     bool run_finished(double milliseconds = 1e9);   // true when something was applied; what does not fit into that time waits for the next call, which it brings about
@@ -29,6 +29,7 @@ public:
 private:
     void loop();
     HANDLE wake_;
+    const char* name_;
     std::mutex lock_;
     std::condition_variable ready_;
     std::deque<std::function<Apply()>> jobs_;

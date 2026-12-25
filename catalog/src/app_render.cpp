@@ -100,6 +100,7 @@ void App::begin_photo(bool keep) {
 void App::look_from(int view) {
     if (view < 0 || view >= static_cast<int>(views_.size())) return;
     const auto& s = views_[view];
+    fall::note("photograph %s", s.name.c_str());
     seen_ = view;
     Lens to = lens_at(s.photo.from, s.mm, s.stop);
     to.room = renderer_.model() ? renderer_.model()->room : to.room;

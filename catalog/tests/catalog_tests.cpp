@@ -1,6 +1,7 @@
 // Windowless checks of UzCatalog: the list, a skinned GLB made here, the studio, the helpers and the interface driven by
 // simulated input. Everything is written below the folder given on the command line.
 #include "app.hpp"
+#include "fall.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -10,6 +11,8 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <random>
+#include <sstream>
 #include <stdexcept>
 
 using namespace catalog;
@@ -1174,6 +1177,23 @@ void test_photo(const fs::path& work) {   // a scene that is lit like a photogra
     int most = 0;
     for (std::size_t i = 0; i < first.rgba.size(); ++i) most = std::max(most, std::abs(first.rgba[i] - again.rgba[i]));
     CHECK(most <= 12);
+
+    // another such scene in its place, the view as it was: nothing that stood in the first is looked for in it. On 2026-12-25 the window fell here, with materials the second did not have
+    auto rich = load_glb(work / "lit.glb");
+    rich.materials.resize(4000, rich.materials[0]);
+    for (auto& d : rich.draws) d.material = 3999;
+    r.leave_day();
+    r.open(std::move(rich), true);
+    r.set_ground({}, false);   // as the program does it
+    rest();
+    r.open(load_glb(work / "lit.glb"), true);
+    r.set_ground({}, false);
+    rest();
+    const auto third = r.read_back(r.drawn());
+    most = 0;
+    for (std::size_t i = 0; i < first.rgba.size(); ++i) most = std::max(most, std::abs(first.rgba[i] - third.rgba[i]));
+    CHECK(most <= 12);
+
     write_changed(work / "lit.glb", work / "folded.glb", [&](json& doc) { doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["NORMAL"].get<int>()]["bufferView"] = last(doc); }, std::string(24 * 12, '\0'));
     CHECK(farthest("lit.glb", "folded.glb", Mode::Render) <= 30);   // cloth that lies flat upon itself has corners without a normal: that of the face stands in, which is the same on a block
 }
@@ -2984,8 +3004,185 @@ void test_cloth(const fs::path& work) {
 
 }  // namespace
 
+// ---- falling, in a process of its own
+
+std::string text_of(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+int fallen(const std::string& kind, const fs::path& root) {
+    fall::here("drawing");
+    fall::watch(root, "window", true);
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Red");
+    picture_of(app, 640, 400);
+    if (kind == "gone") {   // as when Windows ends it at once
+        fall::note("the last word");
+        TerminateProcess(GetCurrentProcess(), 9);
+    }
+    if (kind != "caught") app.crash_test(kind);
+    try { app.crash_test("throw"); } catch (const std::exception& e) { return fall::caught(e.what()) ? 5 : 6; }
+    return 7;
+}
+
+void test_fall(const fs::path& work) {
+    const auto root = work / "fall", cache = root / "Pipeline/panel/cache", crash = cache / "crash";
+    fs::create_directories(cache / "glb");
+    fs::create_directories(crash);
+    fs::copy_file(work / "red.glb", cache / "glb/red.glb");
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Red", "Red", 50, {listed("00-Body", glb_of("red"), 12, 2)})}));
+    std::wstring self(32768, L'\0');
+    self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+    const auto logs = [&] {
+        std::set<fs::path> out;
+        for (const auto& f : fs::directory_iterator(crash)) if (f.path().extension() == ".txt") out.insert(f.path());
+        return out;
+    };
+    for (const char* day : {"01", "02", "03", "04"}) write(crash / (std::string("2020-01-") + day + "-120000-window-1.txt"), "UzCatalog fell long ago\n");
+    write(crash / "2020-01-01-120000-window-1.dmp", "MDMP");
+
+    struct Kind { const char* name; DWORD code; std::vector<const char*> says; };
+    const Kind kinds[] = {{"memory", EXCEPTION_ACCESS_VIOLATION, {"What:     memory that is not there (access violation), it was written at 0000000000000008", "Where:    catalog::fall::test  fall.cpp:", ", drawing\n", "catalog::App::crash_test  app.cpp:"}},
+                          {"worker", 3, {"What:     std::terminate", "Words:    a test of the crash log", "App::crash_test", "app.cpp:", ", loads\n", "catalog::Worker::loop  background.cpp:"}},
+                          {"terminate", 3, {"What:     std::terminate", "Where:    catalog::fall::test  fall.cpp:"}},
+                          {"throw", 0xE06D7363, {"What:     an exception that nobody caught", "Words:    a test of the crash log", "Where:    catalog::fall::test  fall.cpp:"}},
+                          {"caught", 5, {"What:     an exception ended the program", "Words:    a test of the crash log", "Where:    catalog::fall::test  fall.cpp:"}},
+                          {"purecall", 3, {"What:     a virtual function that has no body", "catalog::fall::test  fall.cpp:"}},
+                          {"parameter", 3, {"What:     a wrong parameter", "catalog::fall::test  fall.cpp:"}},
+                          {"stack", EXCEPTION_STACK_OVERFLOW, {"What:     the stack is full", "deeper  fall.cpp:"}},
+                          {"card", 0, {"went on after a fault", "What:     the video card was lost", "the card says that nothing is wrong with it (887a0005, a test)", "catalog::fall::test  fall.cpp:"}}};
+    const auto until = [](auto&& done) { for (int i = 0; i < 3000 && !done(); ++i) Sleep(10); return done(); };
+    for (const auto& k : kinds) {
+        const auto before = logs();
+        Child child;
+        CHECK(child.start(L"\"" + self + L"\" --crash-test " + wide(k.name).wstring() + L" \"" + root.wstring() + L"\"", root, work / "fall.txt"));
+        std::optional<DWORD> code;
+        CHECK(until([&] { return code || (code = child.finished()); }) && *code == k.code);
+        fs::path log;
+        CHECK(until([&] {   // the names come a moment later
+            for (const auto& f : logs()) if (!before.contains(f)) log = f;
+            return !log.empty() && text_of(log).find("not read yet") == std::string::npos && text_of(log).size() > 500;
+        }));
+        const auto text = text_of(log);
+        bool good = text.starts_with("UzCatalog ") && text.find("UTC)\n") != text.npos && text.find("\nVersion:  Toolbox ") != text.npos && text.find("\nOpen:     Creatures/Demons/Red/00-Body, tab model; Creatures, mode textured") != text.npos &&
+                    text.find(", clip idle at ") != text.npos && text.find("\nMachine:  ") != text.npos && text.find("on the card: 12 triangles") != text.npos && text.find("a test of the crash log") != text.npos;
+        for (const char* s : k.says) good = good && text.find(s) != text.npos;
+        const bool goes_on = !std::strcmp(k.name, "card");
+        good = good && log.filename().string().find(goes_on ? "-card-lost-" : "-window-") != std::string::npos && text_of(fs::path(log).replace_extension(".dmp")).starts_with("MDMP") == !goes_on;
+        if (!good) std::printf("%s:\n%s\n", k.name, text.c_str());
+        CHECK(good);
+    }
+    CHECK(until([&] { return logs().size() == 10 && !fs::exists(crash / "2020-01-01-120000-window-1.dmp"); }) && fs::exists(crash / "2020-01-04-120000-window-1.txt"));   // the newest ten
+
+    // the window is opened again, but not in a circle; what fell is told until it was read
+    const auto all = logs();
+    CHECK(fall::opens_again(*std::next(all.begin())));   // the first of those that fell now
+    write(crash / "2020-02-01-120000-window-7.txt", "UzCatalog fell\n\nWhat:     this\nWords:    that\nWhere:    here  a.cpp:1\n");
+    write(crash / "2020-02-01-120059-window-8.txt", "UzCatalog fell\n");
+    write(crash / "2020-02-01-120159-window-9.txt", "UzCatalog fell\n");
+    write(crash / "2020-02-01-120200-screenshot-9.txt", "UzCatalog fell\n");
+    CHECK(!fall::opens_again(crash / "2020-02-01-120059-window-8.txt") && fall::opens_again(crash / "2020-02-01-120159-window-9.txt"));
+    const auto that = fall::told(crash / "2020-02-01-120000-window-7.txt");
+    CHECK(that.when == "01 Feb, 12:00:00" && that.what == "that" && that.where == "here  a.cpp:1");
+    const auto last = fall::untold(crash);
+    CHECK(last && last->log.filename().string().find("-window-") != std::string::npos && !last->when.empty() && !last->what.empty());
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Red");
+    Hand hand(app);
+    hand.settle();
+    const auto sign = [&] {   // the line at the foot of the middle: from where to where it goes
+        const auto p = hand.read();
+        std::array<int, 4> box{p.width, p.height, 0, 0};
+        for (int y = p.height - 120; y < p.height; ++y)
+            for (int x = 310; x < p.width - 350; ++x)
+                if (apart(at(p, x, y), {0x4a, 0x44, 0x34}) == 0) box = {std::min(box[0], x), std::min(box[1], y), std::max(box[2], x), std::max(box[3], y)};
+        return box;
+    };
+    CHECK(sign()[2] == 0);
+    app.tell_fall(last);
+    hand.settle();
+    const auto box = sign();
+    CHECK(box[2] - box[0] > 300 && box[3] - box[1] > 20 && box[3] - box[1] < 60);
+    write_png(work / "fell.png", app.renderer().read_back(hand.screen.Get()));
+    hand.click(box[2] - 20.f, (box[1] + box[3]) / 2.f);
+    CHECK(sign()[2] == 0 && !fall::untold(crash));
+
+    // ended by Windows, without a word of its own: what it did last is in window.run, the rest in the dump of Windows
+    Child child;
+    CHECK(child.start(L"\"" + self + L"\" --crash-test gone \"" + root.wstring() + L"\"", root, work / "fall.txt"));
+    WaitForSingleObject(child.handle(), 30000);
+    const auto left = text_of(crash / "window.run");
+    DWORD process = 0;
+    if (left.size() > sizeof process) std::memcpy(&process, left.data(), sizeof process);
+    const std::wstring local_data = _wgetenv(L"LOCALAPPDATA") ? _wgetenv(L"LOCALAPPDATA") : L"";
+    _wputenv_s(L"LOCALAPPDATA", (work / "local").c_str());
+    write(work / "local/CrashDumps" / (fs::path(self).filename().string() + "." + std::to_string(process) + ".dmp"), "MDMP");
+    fall::after_a_hard_end(crash);
+    _wputenv_s(L"LOCALAPPDATA", local_data.c_str());
+    const auto hard = fall::untold(crash);
+    CHECK(process && hard && text_of(hard->log).find("Windows ended it at once") != std::string::npos && text_of(hard->log).find("the last word") != std::string::npos &&
+          text_of(hard->log).find("\nOpen:     Creatures/Demons/Red/00-Body") != std::string::npos && !fs::exists(crash / "window.run"));
+}
+
+// Someone without patience, while the list and the files change under them.
+void test_restless(const fs::path& work) {
+    const auto root = work / "restless", cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    const char* const files[] = {"red", "blue", "scene", "rooms", "lit", "alive", "stone", "leaf"};
+    for (const char* f : files) fs::copy_file(work / (std::string(f) + ".glb"), cache / "glb" / (std::string(f) + ".glb"));
+    fs::copy_file(work / "level.glb", cache / "glb/level.glb");
+    write_told(work / "rooms.glb", cache / "glb/dusk.glb", {{"photo", json::object()}}, nullptr);
+    std::mt19937 chance(5);
+    const auto list = [&] {
+        const auto map = [&](const char* piece, const char* glb, const std::vector<const char*>& names) {
+            auto one = listed(piece, glb_of(glb), 24, 0);
+            one["scene"] = json::array();
+            for (const char* n : names) one["scene"].push_back({{"name", n}, {"triangles", 12}});
+            return one;
+        };
+        auto body = listed("00-Body", glb_of(files[chance() % 2]), 12, 2);   // another version of it now and then
+        body["lods"] = {glb_of("level")};
+        body["process"] = {step("concept", "done"), step("low", chance() % 2 ? "done" : "working")};
+        std::vector<json> all{entry("Creatures/Demons/Red", "Red", chance() % 90, {body}), entry("Creatures/Demons/Blue", "Blue", 40, {listed("00-Body", glb_of("blue"), 12, 2)}), entry("Creatures/Demons/None", "None", 30, {listed("00-Body", "", 0, 0)}),
+                              entry("Environments/Farm", "Farm", 20, {map("lit", chance() % 3 ? "lit" : "dusk", {"Altar", "Bell"}), map("dusk", "dusk", {"Hall", "Cell"}), map("plain", "scene", {"Altar", "Bell"})}, true)};
+        if (chance() % 3 == 0) all.erase(all.begin() + chance() % all.size());   // it is gone from the list
+        write(cache / "catalog.json", index_of(all));
+    };
+    list();
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("");
+    const auto change = [&](int) {
+        if (chance() % 6 == 0) list();
+        if (chance() % 6 == 0) {   // a file that is written again, or half of it, or gone, while it may be read
+            const std::string name = files[chance() % std::size(files)];
+            const auto to = cache / "glb" / (name + ".glb");
+            std::error_code none;
+            const int what = chance() % 4;
+            if (what == 0) fs::remove(to, none);
+            else if (what == 1) { if (std::ofstream out(to, std::ios::binary); out) out << text_of(work / (name + ".glb")).substr(0, 900); }
+            else fs::copy_file(work / (name + ".glb"), to, fs::copy_options::overwrite_existing, none);
+        }
+    };
+    for (const auto light : {App::light_model, std::uint64_t{0}}) {   // as light models, and as heavy ones that wait for the open one to leave
+        const auto kept = std::exchange(App::light_model, light);
+        const auto r = be_restless(app, 400, light ? 11 : 12, change);
+        App::light_model = kept;
+        CHECK(app.settled() && r.opened > 60 && r.lists > 5 && r.pictures > 400);
+        if (r.opened <= 60) std::printf("%d opened, %d lists, %d pictures, %d refused\n", r.opened, r.lists, r.pictures, r.refused);
+    }
+}
+
 int main(int count, char** list) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);   // what was found before a crash is worth reading
+    if (fall::reader()) return 0;   // one of its own processes has fallen
+    if (count == 4 && !std::strcmp(list[1], "--crash-test")) return fallen(list[2], list[3]);
     if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
     const auto work = fs::absolute(list[1]);
     fs::remove_all(work);
@@ -2997,7 +3194,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         const int before = failures;

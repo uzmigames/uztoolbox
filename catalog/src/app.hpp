@@ -1,6 +1,7 @@
 // The catalogue program: what is open, what is loading, and when a frame is worth drawing.
 #pragma once
 #include "background.hpp"
+#include "fall.hpp"
 #include "library.hpp"
 #include "moves_room.hpp"
 #include "now.hpp"
@@ -149,6 +150,8 @@ public:
     bool animating() const;
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
     void set_scale(float scale);
+    void tell_fall(std::optional<fall::Told> fell) { fell_ = std::move(fell); wake(); }   // the last time: a line until it was read
+    void crash_test(const std::string& kind);    // as fall::test; "worker": in the thread that loads
 
     // ---- work beside the drawing
     std::vector<HANDLE> handles() const;
@@ -185,6 +188,8 @@ private:
     std::filesystem::path glb_file(const Listed& model) const { return root_ / wide(model.glb); }
 
     void ui();
+    void fall_line();
+    void say_what_is_open();
     void tab_bar(float width, float height);
     void nothing_here(ImVec2 at, ImVec2 size);
     void list_column(ImVec2 at, ImVec2 size);
@@ -351,6 +356,8 @@ private:
     ID3D11ShaderResourceView* set_picture_ = nullptr;
     int set_width_ = 0, set_height_ = 0;
 
+    std::optional<fall::Told> fell_;
+    ULONGLONG card_asked_ = 0;                   // when the log of a fall gets the memory on the card again
     std::vector<Job> jobs_;                      // what is worked on first, then what waits
     std::deque<Change> changes_;
     Job own_build_, own_photo_;                  // what this window is making
@@ -393,6 +400,10 @@ private:
 void settle(App& app);                                  // without a window: until all that was asked for has been read and is on the card
 Picture picture_of(App& app, int width, int height);    // the whole interface without a window, once everything in it is there
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {}, const std::string& moves = {}, bool tour = false);   // moves: a clip of the players, or "game"; tour: the hidden run goes on to what is hard on the drawing
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {}, const std::string& moves = {}, bool tour = false, const std::string& crash_test = {});   // moves: a clip of the players, or "game"; tour: the hidden run goes on to what is hard on the drawing
+
+// Opens whatever the list has, in any order, and seldom waits for it: tabs, pieces, levels, photographs, new lists. What falls only now and then falls here.
+struct Restless { int opened = 0, lists = 0, pictures = 0, refused = 0; std::uint64_t most = 0; };   // most: bytes on the card
+Restless be_restless(App& app, int steps, unsigned seed, const std::function<void(int)>& before = {});   // before: each step
 
 }  // namespace catalog

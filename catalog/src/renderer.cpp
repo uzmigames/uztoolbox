@@ -99,6 +99,7 @@ Renderer::Renderer() {
         hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, wanted, 1, D3D11_SDK_VERSION,
                                &device_, nullptr, &context_);
     check(hr, "no Direct3D 11 device");
+    fall::card_of(device_.Get());
     Com<IDXGIDevice> dxgi;
     Com<IDXGIAdapter> adapter;
     if (SUCCEEDED(device_.As(&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter))) adapter.As(&adapter_);
@@ -241,6 +242,8 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool
     return out;
 }
 
+Renderer::~Renderer() { fall::card_of(nullptr); }
+
 void Renderer::close() {
     loaded_ = timing_ = away_ = false;
     frame_ms_ = 0;
@@ -251,13 +254,20 @@ void Renderer::close() {
     maps_.clear();
     vertices_.Reset(); indices_.Reset(); bones_.Reset(); bones_view_.Reset(); lines_.Reset(); uv_edges_.Reset();
     uv_edge_count_ = 0;
-    if (day_) day_->box_clip = -2;
+    forget_mesh();
     available_ = 0;
     posed_clip_ = -2;
     context_->ClearState();
     context_->Flush();   // released resources leave the card now, before the next model arrives
     Com<IDXGIDevice3> driver;
     if (SUCCEEDED(device_.As(&driver))) driver->Trim();   // and so does what the driver keeps of them for later
+}
+
+void Renderer::forget_mesh() {   // what out of doors knows of the mesh that was open: its shadows, and the list of what stands in it, with its draws and materials
+    if (!day_) return;
+    day_->box_clip = -2;
+    day_->rounds = 0;
+    day_->outdoors.reset();
 }
 
 std::uint64_t Renderer::weight(const Model& model) {
@@ -297,7 +307,7 @@ void Renderer::upload_mesh(Brought* brought) {
     uv_edges_.Reset();
     uv_edge_count_ = 0;
     posed_clip_ = -2;
-    if (day_) day_->box_clip = -2;   // another mesh: its shadows are drawn anew
+    forget_mesh();
     timing_ = false;
     first_time_ = true;
     frame_ms_ = 0;

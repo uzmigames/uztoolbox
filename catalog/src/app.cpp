@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "fall.hpp"
 
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
@@ -33,6 +34,8 @@ std::filesystem::file_time_type stamp(const std::filesystem::path& file) {
     return none ? std::filesystem::file_time_type{} : time;
 }
 
+constexpr const char *kTabs[] = {"model", "process", "screenshots", "render"}, *kModes[] = {"textured", "clay", "wire", "uv", "render"};
+
 }  // namespace
 
 App::App(std::filesystem::path root, HWND window, float scale)
@@ -52,9 +55,9 @@ App::App(std::filesystem::path root, HWND window, float scale)
     set_scale(scale);
     if (window_) ImGui_ImplWin32_Init(window_);
     ImGui_ImplDX11_Init(renderer_.device(), renderer_.context());
-    loads_ = std::make_unique<Worker>(wake_event_);
-    pictures_ = std::make_unique<Worker>(wake_event_);
-    notes_ = std::make_unique<Worker>(wake_event_);
+    loads_ = std::make_unique<Worker>(wake_event_, "loads");
+    pictures_ = std::make_unique<Worker>(wake_event_, "pictures");
+    notes_ = std::make_unique<Worker>(wake_event_, "notes");
     if (!window_) sounds_.without_device();
 }
 
@@ -133,6 +136,7 @@ void App::read_index(bool beside) {
         return [this, beside, same, read, changes = std::move(changes), old = std::move(old), why] {
             const Tempo::In part(tempo_, Tempo::List);
             --reading_;
+            fall::note(same ? "the list was read again: the same" : read ? "a new list: %zu entries" : "the list could not be read", read ? read->entries.size() : 0);
             if (same) {   // but a file that it names may be another one
                 for (const auto& file : old) read_again(file);
                 bring();
@@ -215,6 +219,7 @@ void App::open(const std::string& wanted) {
 
 void App::show_area(const std::string& area) {
     if (area == area_) return;
+    fall::note("goes to %s", area.c_str());
     area_ = area;
     if (moves_) moves_->leave();
     wake();
@@ -235,6 +240,7 @@ MovesRoom& App::moves() {
 }
 
 void App::show_moves(bool on) {
+    fall::note(on ? "the animations of the players" : "the players");
     moves_on_ = on;
     if (on) moves();
     else if (moves_) moves_->leave();
@@ -301,6 +307,7 @@ void App::follow(const Entry& entry, const Listed& model) {
 }
 
 void App::show_tab(Tab tab) {
+    fall::note("tab %s", kTabs[static_cast<int>(tab)]);
     tab_ = tab;
     pictures_due_ = true;   // the views of a scene have small pictures of their own
     if (photographed()) {
@@ -314,12 +321,14 @@ void App::show_step(int step) {
     step_ = std::min(step, static_cast<int>(shown_.steps.size()) - 1);
     ++shots_load_;
     shots_.clear();
+    if (step_ >= 0) fall::note("step %s", shown_.steps[step_].id.c_str());
     wake();
 }
 
 void App::show(const Entry& entry, const Listed& model, bool keep) {
     if (stage_) leave_set();
     follow(entry, model);
+    fall::note("%s %s: %s", keep ? "a newer" : "opens", open_id().c_str(), (model.glb.empty() ? model.picture : model.glb).c_str());
     ++level_load_;
     ++own_load_;
     coming_.clear();
@@ -343,6 +352,7 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     const auto failed = [this, request](const std::string& why) -> Worker::Apply {
         return [this, request, why] {
             if (load_ != request) return;
+            fall::note("could not be opened: %s", why.c_str());
             clear_card();
             status_ = "This model could not be opened. " + why;
         };
@@ -368,6 +378,7 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     loads_->post([this, request, file, keep, painted = model.painted || model.sketch, failed]() -> Worker::Apply {
         const auto stop = [this, request] { return load_ != request; };
         if (stop()) return {};
+        fall::note("reads %s", file.filename().string().c_str());
         try {
             auto loaded = std::make_shared<Model>(load_glb(file, stop));
             if (stop()) return {};
@@ -389,6 +400,7 @@ Worker::Apply App::to_card(std::shared_ptr<Model> loaded, std::function<bool()> 
     if (Renderer::weight(*loaded) < light_model) return bring();
     return [this, bring, unwanted] {
         if (unwanted()) return;
+        fall::note("a heavy one comes: the open one leaves the card");
         renderer_.give_way();
         own_.clear();   // whatever is wanted next has to be read, also what was open until now
         loads_->post([bring, unwanted]() -> Worker::Apply { return unwanted() ? Worker::Apply{} : bring(); });
@@ -396,6 +408,7 @@ Worker::Apply App::to_card(std::shared_ptr<Model> loaded, std::function<bool()> 
 }
 
 void App::clear_card() {
+    fall::note("the card is cleared");
     renderer_.close();
     whole_ = {};
     own_.clear();
@@ -432,6 +445,7 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
     stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();
+    fall::note("on the card: %zu triangles, %zu draws, %zu materials, %zu clips", static_cast<std::size_t>(m.triangles()), m.draws.size(), m.materials.size(), m.clips.size());
     model_changed_ = true;
     status_.clear();
     view_.only = pointed_ = listed_ = object.empty() ? -1 : find_object(object);
@@ -478,6 +492,7 @@ Counted App::object_counts(int object) const {
 void App::show_object(int object) {
     if (!in_scene() || object >= static_cast<int>(renderer_.model()->objects.size()) || (opening_ && own_piece_ >= 0)) return;
     if (object != alone_) {
+        fall::note("piece %s", object < 0 ? "none: all of them" : object_name(object).c_str());
         look_.clear();
         status_.clear();
     }
@@ -531,6 +546,7 @@ void App::show_look(const std::string& name) {
 
 void App::show_mode(Mode mode) {
     if (mode == Mode::Render && photographed()) return show_tab(Tab::Render);   // it has its own place for that
+    if (view_.mode != mode) fall::note("mode %s", kModes[static_cast<int>(mode)]);
     view_.mode = mode;
     bring();   // of a piece alone Mode::Render shows the painted look
     wake();
@@ -577,11 +593,13 @@ void App::bring() {
     const auto failed = [this, request, next, what](const std::string& why) {
         if (own_load_ != request) return;
         coming_.clear();
+        fall::note("%s could not be opened: %s", what.c_str(), why.c_str());
         status_ = what + " could not be opened. " + why;
         if (next == kScene) return;   // the piece stays: the next click tries again
         failed_.insert(next);
         bring();
     };
+    fall::note("%s comes: %s", what.c_str(), next.c_str());
     loads_->post([this, request, next, file, failed, piece = alone_, stands = stands_]() -> Worker::Apply {
         const auto stop = [this, request] { return own_load_ != request; };
         if (stop()) return {};
@@ -622,6 +640,7 @@ void App::bring() {
 
 void App::show_level(int level) {
     if (!renderer_.model() || level == level_ || level < 0 || level > static_cast<int>(shown_.lods.size())) return;
+    fall::note("level of detail %d", level);
     level_ = level;
     const int request = ++level_load_;
     wake();
@@ -960,8 +979,34 @@ void App::run_helpers() {
 
 // ---- drawing
 
+void App::say_what_is_open() {   // for the log of a fall: so that it can be seen again
+    char more[700];
+    const auto* m = renderer_.model();
+    int n = std::snprintf(more, sizeof more, "%s%s, mode %s, step %d, level %d", area_.c_str(), in_moves() ? ", the animations" : "", kModes[static_cast<int>(view_.mode)], step_, level_);
+    const auto add = [&](const char* format, auto... what) { if (n < static_cast<int>(sizeof more) - 1) n += std::snprintf(more + n, sizeof more - n, format, what...); };
+    if (m && view_.clip >= 0 && view_.clip < static_cast<int>(m->clips.size())) add(", clip %s at %.2f s%s", m->clips[view_.clip].name.c_str(), view_.time, animating() ? ", playing" : "");
+    if (m && alone_ >= 0 && alone_ < static_cast<int>(m->objects.size())) add(", piece %s", object_name(alone_).c_str());
+    if (in_render() && seen_ >= 0 && seen_ < static_cast<int>(views_.size())) add(", photograph %s", views_[seen_].name.c_str());
+    if (stage_) add(", set %s", set_file_.c_str());
+    if (!renderer_.model() || renderer_.away()) add(", nothing on the card");
+    if (opening_) add(", another one is being opened");
+    if (!status_.empty()) add(", it says: %s", status_.c_str());
+    fall::now_open(open_id(), kTabs[static_cast<int>(in_screenshots() ? Tab::Screenshots : in_render() ? Tab::Render : in_process() ? Tab::Process : Tab::Model)], more);
+    if (GetTickCount64() >= card_asked_) {
+        fall::card_used(renderer_.video_memory());
+        card_asked_ = GetTickCount64() + 1000;
+    }
+}
+
+void App::crash_test(const std::string& kind) {
+    if (kind != "worker") fall::test(kind);
+    loads_->post([]() -> Worker::Apply { throw std::runtime_error("a test of the crash log"); });
+    settle(*this);
+}
+
 void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds) {
     const Tempo::In part(tempo_, Tempo::Interface);
+    say_what_is_open();
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<float> counted = now - pace_from_;
     if (now - frame_at_ > std::chrono::milliseconds(250)) {   // it stood still: a new count
@@ -992,6 +1037,7 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
     else { io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)}; io.DeltaTime = 1 / 60.f; }
     ImGui::NewFrame();
     ui();
+    if (fell_) fall_line();
     ImGui::Render();
     auto* context = renderer_.context();
     const float black[4] = {0, 0, 0, 1};
@@ -1045,7 +1091,10 @@ struct Shell {
         height = h;
         back.Reset();
         app->renderer().context()->OMSetRenderTargets(0, nullptr, nullptr);
-        if (FAILED(chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0))) throw std::runtime_error("Direct3D: the window could not be resized");
+        if (const HRESULT hr = chain->ResizeBuffers(0, w, h, DXGI_FORMAT_UNKNOWN, 0); FAILED(hr)) {
+            fall::card(hr, "the window gets another size");
+            throw std::runtime_error("Direct3D: the window could not be resized");
+        }
         app->wake();
     }
     void frame() {
@@ -1061,6 +1110,7 @@ struct Shell {
         app->draw_frame(back.Get(), width, height, seconds);
         const Tempo::In part(app->tempo(), Tempo::Present);
         const HRESULT hr = chain->Present(screens, 0);
+        if (FAILED(hr)) fall::card(hr, "Present");
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The video driver was restarted. Open the catalogue again.");
         ++frames;
     }
@@ -1141,7 +1191,7 @@ Pace pace_of(int hertz) {
     return {screens, static_cast<double>(screens) / hertz, true};
 }
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab, const std::string& moves, bool tour) {
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab, const std::string& moves, bool tour, const std::string& crash_test) {
     const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
     ImGui_ImplWin32_EnableDpiAwareness();
     const auto instance = GetModuleHandleW(nullptr);
@@ -1216,8 +1266,10 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
         app.show_moves(true);
         app.moves().start_with(moves);
     }
+    if (!hidden) app.tell_fall(fall::untold(root / "Pipeline/panel/cache/crash"));
     app.start_helpers();
     shell.frame();
+    if (!crash_test.empty()) app.crash_test(crash_test);
     if (!hidden) ShowWindow(shell.window, SW_SHOW);
 
     HMONITOR paced = nullptr;   // the screen the pace was made for: the window can be dragged to another one

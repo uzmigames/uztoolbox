@@ -1,5 +1,6 @@
 // What renderer.cpp (the studio) and renderer_day.cpp (out of doors) share: the buffers both fill and small Direct3D helpers.
 #pragma once
+#include "fall.hpp"
 #include "renderer.hpp"
 
 #include <cmath>
@@ -31,7 +32,10 @@ constexpr UINT kSkin = 32, kTiled = 64, kEye = 128, kHair = 256;   // MAP_SKIN a
 constexpr UINT kLeaf = 512;   // MAP_LEAF of leaf.hlsli, for the mode "render" alone
 
 inline void check(HRESULT hr, const char* what) {
-    if (FAILED(hr)) throw std::runtime_error(std::string("Direct3D: ") + what);
+    if (FAILED(hr)) {
+        fall::card(hr, what);
+        throw std::runtime_error(std::string("Direct3D: ") + what);
+    }
 }
 
 template <class T> void put(ID3D11DeviceContext* context, ID3D11Buffer* buffer, const T* data, std::size_t count) {

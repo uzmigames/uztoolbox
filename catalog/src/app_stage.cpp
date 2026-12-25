@@ -1,6 +1,7 @@
 // The tab of the screenshots: the set of a photograph with the model on it, seen through a camera that can be moved. A click on a
 // photograph flies the camera to where it was taken; a photograph can be taken from anywhere.
 #include "app.hpp"
+#include "fall.hpp"
 
 #include <imgui_internal.h>
 #include <nlohmann/json.hpp>
@@ -37,6 +38,7 @@ void App::fly(const Lens& to) {
 }
 
 void App::leave_set() {
+    fall::note("leaves the set");
     ++set_load_;
     end_scene();
     opened_.clear();
@@ -72,6 +74,7 @@ void App::go_to(int photograph) {
 }
 
 void App::open_set(const std::string& set_file, std::function<Lens(const Set&)> aim) {
+    fall::note("set %s", set_file.c_str());
     set_file_ = set_file;
     if (!stage_) stage_ = std::make_unique<Stage>(renderer_);
     const int request = ++set_load_;
