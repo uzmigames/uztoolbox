@@ -308,7 +308,7 @@ void packed_normals() {
     same_normals(blend::unpack_normals(fold, packed.sharp, packed.pairs), there, "a folded point");
 }
 
-// What Blender needs beside the document: without the shutter curve a render crashes it.
+// What Blender needs beside the document: without the shutter curve Cycles crashes, without the samples Workbench does.
 void standard_settings() {
     const File f(blend::write_blend(probe()).bytes);
     const Block& scene = *f.with_code("SC").front();
@@ -317,6 +317,7 @@ void standard_settings() {
     near(f.number(scene, "r.dither_intensity"), 1, 0, "dither");
     near(f.number(scene, "physics_settings.gravity[2]"), -9.81, 1e-6, "gravity");
     near(f.number(scene, "orientation_slots[1].index_custom"), -1, 0, "the slot of an own orientation");
+    near(f.number(scene, "display.matcap_ssao_samples"), 16, 0, "the samples that a Workbench render divides by");
     bool thrown = false;
     try {
         f.dna().place(scene.structure, "orientation_slots[99].index_custom");

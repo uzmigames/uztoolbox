@@ -1,6 +1,7 @@
 // The settings of an untouched scene, object, mesh and rig as Blender 5.3 saves them, every value that is not zero: "structure", then
 // "  member values". Observed in a file saved here and written down by Docs/analysis/blender-free/scripts/blend_scene_defaults.py.
-// Without them the file opens, but Cycles crashes on the missing shutter curve and the tools start with zeros (docs/blend-export.md).
+// Without them the file opens, but Cycles crashes on the missing shutter curve, Workbench on a zero in its display settings,
+// and the tools start with zeros (docs/blend-export.md).
 R"DEFAULTS(
 Scene
   cursor.rotation_quaternion 1 0 0 0
@@ -133,6 +134,23 @@ Scene
   display_settings.display_device "sRGB"
   sequencer_colorspace_settings.name "sRGB"
   sequencer_colorspace_settings.interop_id "srgb_rec709_display"
+  display.light_direction 0.57735026 0.57735026 0.57735026
+  display.shadow_shift 0.1
+  display.matcap_ssao_distance 0.2
+  display.matcap_ssao_attenuation 1
+  display.matcap_ssao_samples 16
+  display.viewport_aa 1
+  display.render_aa 8
+  display.shading.type 3
+  display.shading.prev_type 3
+  display.shading.flag 16
+  display.shading.light 1
+  display.shading.shadow_intensity 0.5
+  display.shading.single_color 0.8 0.8 0.8
+  display.shading.xray_alpha 0.5
+  display.shading.cavity_valley_factor 1
+  display.shading.cavity_ridge_factor 1
+  display.shading.render_pass 1
   eevee.flag 286328930
   eevee.gi_diffuse_bounces 3
   eevee.gi_cubemap_resolution 512
@@ -316,6 +334,8 @@ ViewLayer
 Object
   parent_bone_head_tail_factor 1
   avs.path_step 1
+  avs.path_viewflag 6
+  avs.path_bakeflag 2
   avs.path_bc 10
   avs.path_ac 10
   dscale 1 1 1
@@ -323,16 +343,24 @@ Object
   dquat 1 0 0 0
   rotAxis 0 1 0
   drotAxis 0 1 0
+  protectflag 1024
+  trackflag 1
+  upflag 2
+  duplicator_visibility_flag 3
   col_group 1
   col_mask -1
   rotmode 1
   dt 5
+  empty_drawtype 2
+  empty_drawsize 1
   dupfacesca 1
   col 1 1 1 1
   shadow_terminator_geometry_offset 0.1
   lineart.crease_threshold 2.443461
 Mesh
   act_face -1
+  editflag 1
+  remesh_voxel_size 0.1
   face_sets_color_default 1
   radial_symmetry 1 1 1
 bArmature
@@ -340,6 +368,9 @@ bArmature
   deformflag 3
   layer 1
 Material
+  specr 1
+  specg 1
+  specb 1
   spec 0.5
   use_nodes 1
   pr_type 1
