@@ -389,6 +389,7 @@ private:
     Child lister_, builder_, photographer_, maker_;
     std::string making_, making_file_;           // the look maker_ works on
     std::string photographing_;                  // the file it is working on
+    bool open_file_changed() const;
     std::vector<std::unique_ptr<FolderWatch>> watches_;
     ULONGLONG refresh_at_ = 0, refreshed_ = 0, build_after_ = 0;
     bool listing_ = false;                       // lister_ is refreshing the index (else it draws a tile)

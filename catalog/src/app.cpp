@@ -833,13 +833,22 @@ void App::poll() {
     if (watches_.empty())
         for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
     for (auto& w : watches_)
-        if (WaitForSingleObject(w->handle(), 0) == WAIT_OBJECT_0 && w->changed() && !refresh_at_)
-            refresh_at_ = std::max(GetTickCount64() + 2000, refreshed_ + 20000);   // let the writer finish; at most three times a minute
+        if (WaitForSingleObject(w->handle(), 0) == WAIT_OBJECT_0 && w->changed()) {
+            const auto now = GetTickCount64(), due = open_file_changed() ? now + 100 : std::max(now + 2000, refreshed_ + 20000);   // let the writer finish; at most three times a minute
+            refresh_at_ = refresh_at_ ? std::min(refresh_at_, due) : due;
+        }
     run_helpers();
 }
 
 // Of the previews, whose names are those of their contents; else the model is a file of somebody's folder that may change.
 static bool made_here(const Listed& model) { return model.glb.starts_with("Pipeline/panel/cache/"); }
+
+// The model on the screen is a file that its maker writes in one step, and it is another one now: a high that is put together out of parts is seen moving, not three times a minute.
+bool App::open_file_changed() const {
+    if (shown_.glb.empty() || made_here(shown_)) return false;
+    const auto written = stamp(root_ / wide(shown_.glb));
+    return written != std::filesystem::file_time_type{} && std::abs(std::chrono::duration<double>(std::chrono::clock_cast<std::chrono::system_clock>(written).time_since_epoch()).count() - shown_.time) > .01;
+}
 
 std::filesystem::path App::tile_file(const Listed& model) const {
     if (!model.picture.empty()) return root_ / wide(model.picture);
