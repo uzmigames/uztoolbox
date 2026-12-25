@@ -20,7 +20,7 @@
 //   UzCatalog --bench N --report out.json [as for a picture]     no window: what a picture of that view costs on the processor and on the card, over N of them while the camera turns
 //   UzCatalog --restless N [--seed S] [--filter WORDS]   no window: N steps through whatever there is, in any order
 //   UzCatalog --crash-test memory|worker|terminate|throw|purecall|parameter|stack|heap|card [--hidden-run 1]    falls on purpose: its log is in Pipeline/panel/cache/crash
-//   any of them with --backend d3d11|d3d12     how it talks to the video card; with [--card-debug | --card-validate]: what the debug layer of Direct3D finds goes to stderr, and without a window the program ends with 3
+//   any of them with --backend d3d11|d3d12     how it talks to the video card (d3d12 when not said); with [--card-debug | --card-validate]: what the debug layer of Direct3D finds goes to stderr, and without a window the program ends with 3
 // Whoever falls starts the program again with --fell LOG and what belongs to it (fall.hpp); --again opens the window too.
 #include "app.hpp"
 #include "bench.hpp"

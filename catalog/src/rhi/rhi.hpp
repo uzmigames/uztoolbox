@@ -228,7 +228,7 @@ public:
 };
 
 struct RHIDeviceDesc {
-    RHIBackend backend = RHIBackend::DX11;
+    RHIBackend backend = RHIBackend::DX12;
     bool debug = false;                                        // with the debug layer; what it finds goes to stderr
     bool validate = false;                                     // + and what the shaders do is looked at on the card itself: slow
     void (*onError)(long result, const char* doing) = nullptr;   // + told before the exception
