@@ -92,7 +92,9 @@ struct Library {
 
 enum class Order { Newest, Name, Clips, Triangles };
 
-Library read_library(const std::filesystem::path& index);   // throws std::runtime_error
+Library read_library(const std::filesystem::path& index);   // throws std::runtime_error, as do its two halves:
+std::string list_text(const std::filesystem::path& index);
+Library library_of(const std::string& list);
 // Entries of a tab (empty: of all) whose name, family, group or model names contain every word; group by group, in each the creatures before scenery.
 std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area = "");
 // "<family>/<name>", "<id>" or "<id>/<piece>", with a variant's name in place of the piece too; empty: the newest creature. {nullptr, nullptr} when nothing matches.

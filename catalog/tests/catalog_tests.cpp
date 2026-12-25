@@ -577,6 +577,23 @@ void test_background(const fs::path& work) {
     std::getline(std::ifstream(work / "child.log"), line);
     CHECK(line.starts_with("said"));
     CHECK(!child.start(L"no-such-program-anywhere.exe", work, work / "child.log"));
+
+    // what was read beside the drawing takes its place in the order it was asked for, and only as much of it at once as there is time for
+    const HANDLE wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    {
+        Worker worker(wake);
+        std::string order;
+        std::atomic<int> read{0};
+        for (int i = 0; i < 5; ++i) worker.post([&order, &read, i]() -> Worker::Apply { ++read; return [&order, i] { order += static_cast<char>('0' + i); Sleep(6); }; });
+        worker.post([&read]() -> Worker::Apply { ++read; return {}; });   // nothing comes of it
+        while (read < 6) Sleep(1);
+        Sleep(20);
+        ResetEvent(wake);
+        CHECK(worker.run_finished(4) && order == "0" && worker.busy() && WaitForSingleObject(wake, 0) == WAIT_OBJECT_0);   // it asks to be called again
+        CHECK(worker.run_finished(0) && order == "01" && WaitForSingleObject(wake, 0) == WAIT_OBJECT_0);   // one at least, or it would never end
+        CHECK(worker.run_finished() && order == "01234" && !worker.busy() && !worker.run_finished());
+    }
+    CloseHandle(wake);
 }
 
 void test_pace() {   // near 60 on every screen, and never more
@@ -1616,6 +1633,14 @@ shutil.copy(cache.parents[3] / 'blue.glb', cache / 'pieces/altar-high.glb')
     hand.settle();
     CHECK(!app.on_own_file() && !app.bringing() && app.renderer().model()->triangles() == 24 && app.object() == -1 && app.view().camera == whole);
 
+    for (const int wait : {0, 1, 4, 16}) {   // a piece and at once back to all of them, however far its file has come: the scene is there again
+        app.show_object(0);
+        for (int i = 0; i < wait && !app.on_own_file(); ++i) { Sleep(4); app.poll(); }
+        app.show_object(-1);
+        hand.settle();
+        CHECK(!app.renderer().away() && !app.on_own_file() && !app.bringing() && app.renderer().model()->triangles() == 24 && app.object() == -1);
+    }
+
     app.show_object(0);
     hand.settle();
     app.show_object(1);   // from one to another whose file cannot be made: the scene shows it
@@ -1791,16 +1816,30 @@ void test_now(const fs::path& work) {
     app.open("Demons/Beast");
     Hand hand(app);
     hand.settle();
-    CHECK(app.jobs().size() == 5 && app.turning() && app.changes().empty() && app.next_deadline() <= 200);   // the signs turn
+    CHECK(app.jobs().size() == 5 && app.turning() && app.signs() && app.changes().empty() && app.next_deadline() <= 1000);
+    app.playing = false;
     for (int i = 0; i < 3; ++i) hand.frame();
-    CHECK(!app.wants_frame());
-    Sleep(220);
-    app.poll();
-    CHECK(app.wants_frame());   // the next step of the signs, and nothing in between
+    CHECK(!app.wants_frame() && !app.animating() && app.signs());   // only the signs ask for the next picture
+    const auto top = [&] {   // the sign in the line at the top, as it is now
+        const auto all = app.renderer().read_back(hand.screen.Get());
+        std::vector<std::uint8_t> out;
+        for (int y = 6; y < 31; ++y) for (int x = 320; x < 480; ++x) out.push_back(all.rgba[(std::size_t(y) * all.width + x) * 4]);
+        return out;
+    };
+    std::set<std::vector<std::uint8_t>> stages;
+    const auto* model_picture = app.renderer().drawn();
+    for (int i = 0; i < 12; ++i) { hand.frame(1 / 60.f); stages.insert(top()); }
+    CHECK(stages.size() == 12 && app.renderer().drawn() == model_picture);   // each picture shows it a little further on, not five of them a second
+    app.open_shot({"Paint", "paint.png", 4, 4});   // over the whole window
+    CHECK(app.turning() && !app.signs());
+    hand.settle();
+    hand.key(ImGuiKey_Escape);
+    CHECK(app.signs());
     const auto line = [&](float x) { hand.click(x, -kTabs / 2.f); hand.settle(); return app.open_id(); };
     fs::remove(cache / "now/other.json");   // it would come first and leads nowhere
     Sleep(1100);
     app.poll();
+    hand.settle();
     CHECK(app.jobs().size() == 4 && line(600) == cave + "/Props" && app.area() == "Maps" && !app.in_process());   // to the scene that has the piece
 
     pieces["scene"][0].update({{"state", "High"}, {"share", .3}});
@@ -1836,7 +1875,149 @@ void test_now(const fs::path& work) {
     body["process"][2]["materials"] = json::array();
     list();
     app.read_index();
-    CHECK(app.jobs().empty() && !app.turning() && app.next_deadline() > 200 && sign() == 0);   // nothing turns any more
+    CHECK(app.jobs().empty() && !app.turning() && !app.signs() && sign() == 0);   // nothing turns any more
+}
+
+// The list, its small pictures and the pictures of a step are read beside the drawing: what was there stays until the next is there, and a picture without a window waits for all of it.
+void test_beside(const fs::path& work) {
+    const auto root = work / "beside";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::copy_file(work / "red.glb", cache / "glb/red.glb");
+    const auto colour = [](std::uint8_t r, std::uint8_t g, std::uint8_t b, int side) {
+        Picture p{side, side, {}};
+        for (int i = 0; i < side * side; ++i) p.rgba.insert(p.rgba.end(), {r, g, b, 255});
+        return p;
+    };
+    constexpr int kBeasts = 9, kPictures = 14;
+    for (int i = 0; i < kBeasts; ++i) fs::create_directories(root / ("Creatures/Demons/Beast " + std::to_string(i)) / "review");
+    json shots = json::array();
+    for (int i = 0; i < kPictures; ++i) {
+        const auto name = "Creatures/Demons/Beast 0/review/" + std::to_string(i) + ".png";
+        write_png(root / name, colour(250, 0, 250, 1500));
+        shots.push_back({{"name", std::to_string(i)}, {"path", name}, {"width", 1500}, {"height", 1500}});
+    }
+    const auto list = [&](const std::string& state, const std::string& last) {
+        std::vector<json> all;
+        for (int i = 0; i < kBeasts; ++i) {
+            auto body = listed("00-Body", glb_of("red"), 12, 0);
+            body["picture"] = "Creatures/Demons/Beast " + std::to_string(i) + "/preview.png";
+            body["process"] = {step("concept", "done"), step("source", state.c_str())};
+            if (!i) body["process"][0]["pictures"] = shots;
+            all.push_back(entry("Creatures/Demons/Beast " + std::to_string(i), i == kBeasts - 1 ? last : "Beast " + std::to_string(i), 50 - i, {body}));
+        }
+        write(cache / "catalog.json", index_of(all));
+    };
+    for (int i = 0; i < kBeasts; ++i) write_png(root / ("Creatures/Demons/Beast " + std::to_string(i) + "/preview.png"), colour(0, 250, 250, 900));
+    list("working", "Beast 8");
+
+    const auto count = [](const Picture& p, Pixel of) {
+        int found = 0;
+        for (int y = 0; y < p.height; y += 3) for (int x = 0; x < p.width; x += 3) found += apart(at(p, x, y), of) < 9;
+        return found;
+    };
+    const Pixel tiny{0, 250, 250}, large{250, 0, 250};
+    int whole = 0;
+    for (int round = 0; round < 3; ++round) {   // the same picture each time, however long the reading takes
+        App app(root, nullptr, 1);
+        app.read_index();
+        app.open("Demons/Beast 0");
+        app.show_tab(Tab::Process);
+        app.show_step(0);
+        const auto p = picture_of(app, 1600, 900);
+        const int here = count(p, large);
+        CHECK(app.settled() && count(p, tiny) > kBeasts * 200 && here > 40000 && (!round || here == whole));
+        whole = here;
+    }
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Beast 0");
+    Hand hand(app);
+    hand.settle();
+    app.show_tab(Tab::Process);
+    app.show_step(0);
+    hand.settle();
+    const auto before = count(hand.read(), tiny);
+    const auto* old = &app.library();
+    const auto kept = app.library().entries.back().name;
+    list("done", "Changed");
+    app.read_index(true);
+    CHECK(!app.settled() && app.helping() && &app.library() == old && app.library().entries.back().name == kept && app.changes().empty());   // it is only being read
+    list("done", "Changed twice");
+    app.read_index(true);   // and once more, before the first one has taken its place
+    hand.settle();
+    CHECK(app.library().entries.back().name == "Changed twice" && app.changes().size() == kBeasts);   // each change is said once
+    CHECK(app.open_id() == "Creatures/Demons/Beast 0/00-Body" && app.in_process() && app.step() == 0);
+    const auto* shown = &app.library();
+    list("done", "Changed twice");
+    app.read_index(true);   // written again as it was: nothing takes its place
+    settle(app);
+    CHECK(&app.library() == shown && app.changes().size() == kBeasts);
+    write(cache / "catalog.json", "{\"format\"");   // it is being written
+    app.read_index(true);
+    hand.settle();
+    CHECK(app.library().entries.size() == kBeasts && app.status().empty());
+
+    list("done", "Changed");
+    write_png(root / "Creatures/Demons/Beast 1/preview.png", colour(250, 250, 0, 900));
+    fs::last_write_time(root / "Creatures/Demons/Beast 1/preview.png", fs::file_time_type::clock::now() + std::chrono::seconds(5));
+    app.read_index(true);
+    const auto steady = count(hand.read(), tiny);
+    int least = steady;
+    for (int i = 0; i < 400 && !count(hand.read(), {250, 250, 0}); ++i) {   // the old picture stays until the new one is there
+        app.poll();
+        hand.frame();
+        const auto now = hand.read();
+        least = std::min(least, count(now, tiny) + count(now, {250, 250, 0}));
+        Sleep(1);
+    }
+    CHECK(count(hand.read(), {250, 250, 0}) > 100 && least > steady - 20);
+
+    // the rows and the numbers of the tabs are those of the filter and the order of now
+    app.list_as("changed", Order::Name);
+    hand.settle();
+    CHECK(count(hand.read(), tiny) < before / 4);
+    app.list_as("", Order::Newest);
+    hand.settle();
+    CHECK(count(hand.read(), tiny) > before / 2);
+}
+
+// A heavy model waits until the open one has left the card: all that is done with models and scenes goes as with light ones, and the last picture stays until the new one is there.
+void test_heavy(const fs::path& all) {
+    const auto work = all / "heavy", root = work / "two", cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    for (const auto& f : fs::directory_iterator(all)) if (f.path().extension() == ".glb") fs::copy_file(f.path(), work / f.path().filename());
+    const auto light = std::exchange(App::light_model, 0);
+    for (const auto& run : {test_program, test_scene, test_map, test_look, test_beside}) run(work);
+
+    for (const char* name : {"red", "blue"}) fs::copy_file(work / (std::string(name) + ".glb"), cache / "glb" / (std::string(name) + ".glb"));
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/Red", "Red", 50, {listed("00-Body", glb_of("red"), 12, 0)}), entry("Creatures/Demons/Blue", "Blue", 40, {listed("00-Body", glb_of("blue"), 12, 0)})}));
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open("Demons/Red");
+    Hand hand(app);
+    hand.settle();
+    const auto middle = [&] {
+        const auto screen = hand.read();
+        std::vector<Pixel> out;
+        for (int y = 200; y < 700; y += 5) for (int x = 400; x < 1200; x += 5) out.push_back(at(screen, x, y));
+        return out;
+    };
+    const auto differ = [](const std::vector<Pixel>& a, const std::vector<Pixel>& b) { int n = 0; for (std::size_t i = 0; i < a.size(); ++i) n += apart(a[i], b[i]) > 3; return n; };
+    const auto red = middle();
+    const auto leaves = [&] { for (int i = 0; i < 5000 && !app.renderer().away(); ++i) { Sleep(1); app.poll(); } return app.renderer().away(); };
+    app.open("Demons/Blue");
+    CHECK(leaves() && app.renderer().model());
+    hand.frame();
+    CHECK(differ(middle(), red) == 0);   // still seen
+    app.open("Demons/Red");              // and wanted again, before the other one was there
+    hand.settle();
+    CHECK(!app.renderer().away() && app.open_id() == "Creatures/Demons/Red/00-Body" && differ(middle(), red) == 0);
+    app.open("Demons/Blue");
+    hand.settle();
+    CHECK(!app.renderer().away() && differ(middle(), red) > 1000);
+    App::light_model = light;
 }
 
 // The first start on a project without a list: a stand-in for portal.py lists a model that has no preview and one whose preview
@@ -2816,7 +2997,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"program", test_program}, {"process", test_process}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"now", test_now}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         const int before = failures;

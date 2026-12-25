@@ -1,6 +1,7 @@
 #include "background.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cwctype>
 
 namespace catalog {
@@ -45,17 +46,23 @@ void Worker::loop() {
     }
 }
 
-bool Worker::run_finished() {
-    std::vector<Apply> done;
-    {
-        const std::lock_guard hold(lock_);
-        done.swap(finished_);
-    }
-    for (auto& apply : done) {
+bool Worker::run_finished(double milliseconds) {
+    const auto start = std::chrono::steady_clock::now();
+    for (bool any = false;; any = true) {
+        Apply apply;
+        {
+            const std::lock_guard hold(lock_);
+            if (finished_.empty()) return any;
+            if (any && std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() >= milliseconds) {
+                SetEvent(wake_);
+                return true;
+            }
+            apply = std::move(finished_.front());
+            finished_.pop_front();
+        }
         --pending_;
         if (apply) apply();
     }
-    return !done.empty();
 }
 
 Child::~Child() {

@@ -89,6 +89,7 @@ void App::begin_photo(bool keep) {
                 views_.insert(views_.end(), one.begin(), one.end());
             }
         } catch (const std::exception&) { status_ = "The list of the pictures that were kept cannot be read (views.json)."; }
+    pictures_due_ = true;
     if (!keep) tab_ = scene_tab_;
     if (stays) { hold_lens(); return; }
     look_from(std::clamp(before, 0, static_cast<int>(views_.size()) - 1));
@@ -153,7 +154,7 @@ View App::scene_view(float aspect) const {
 }
 
 void App::keep_picture() {
-    if (!in_render()) return;
+    if (!in_render() || renderer_.away()) return;
     arrive();
     const auto folder = pictures_folder(), listing = folder / "views.json";
     const auto now = std::time(nullptr);

@@ -18,7 +18,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM,
 namespace catalog {
 
 constexpr double kFresh = 8;         // seconds a step that was just passed is pointed out
-constexpr ULONGLONG kTurn = 200;     // milliseconds: the signs of what is at work turn in small steps
+constexpr double kRoom = 4;          // milliseconds: what small pictures that were read may take of one picture of the interface
 namespace {
 
 std::wstring own_path() {
@@ -54,6 +54,7 @@ App::App(std::filesystem::path root, HWND window, float scale)
     ImGui_ImplDX11_Init(renderer_.device(), renderer_.context());
     loads_ = std::make_unique<Worker>(wake_event_);
     pictures_ = std::make_unique<Worker>(wake_event_);
+    notes_ = std::make_unique<Worker>(wake_event_);
     if (!window_) sounds_.without_device();
 }
 
@@ -66,6 +67,7 @@ App::~App() {
     ++set_load_;
     loads_.reset();
     pictures_.reset();
+    notes_.reset();
     ImGui_ImplDX11_Shutdown();
     if (window_) ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
@@ -99,23 +101,69 @@ void App::set_scale(float scale) {
 
 // ---- what is open
 
-void App::read_index() {
-    try {
-        auto read = read_library(cache_ / "catalog.json");
-        for (auto& c : changes_between(library_, read, static_cast<double>(std::time(nullptr)))) changes_.push_front(std::move(c));
-        if (changes_.size() > 12) changes_.resize(12);
-        library_ = std::move(read);
-        look_for_work();
-    } catch (const std::exception& e) {
-        if (library_.entries.empty()) status_ = e.what();
-        wake();
-        return;
-    }
-    for (auto* pictures : {&tiles_, &shots_})
-        for (auto it = pictures->begin(); it != pictures->end();)   // a picture that was replaced is read again
-            it = !it->second.loading && stamp(it->first) != it->second.time ? pictures->erase(it) : std::next(it);
+void App::hand_over(bool beside, std::function<Worker::Apply()> job) {
+    if (beside) notes_->post(std::move(job));
+    else if (const auto apply = job()) apply();
+}
+
+// The list has a megabyte, and each picture on the card has a file that may be another one now: read on the drawing thread, that held up the signs.
+void App::read_index(bool beside) {
+    std::vector<std::pair<std::string, std::filesystem::file_time_type>> drawn;
+    for (const auto* pictures : {&tiles_, &shots_})
+        for (const auto& [file, t] : *pictures) if (!t.loading) drawn.emplace_back(file, t.time);
+    ++reading_;
+    hand_over(beside, [this, beside, drawn = std::move(drawn)]() -> Worker::Apply {
+        std::shared_ptr<const Library> read;
+        std::vector<Change> changes;
+        std::vector<std::string> old;
+        std::string why;
+        bool same = false;   // it was written again and says what it said: a job that writes files for hours brings that about three times a minute
+        try {
+            const std::lock_guard hold(last_read_lock_);
+            auto said = list_text(cache_ / "catalog.json");
+            same = said == last_said_;
+            if (!same) {
+                read = std::make_shared<Library>(library_of(said));
+                changes = changes_between(*last_read_, *read, static_cast<double>(std::time(nullptr)));
+                last_read_ = read;
+                last_said_ = std::move(said);
+            }
+        } catch (const std::exception& e) { why = e.what(); }
+        for (const auto& [file, time] : drawn) if (stamp(file) != time) old.push_back(file);
+        return [this, beside, same, read, changes = std::move(changes), old = std::move(old), why] {
+            const Tempo::In part(tempo_, Tempo::List);
+            --reading_;
+            if (same) {   // but a file that it names may be another one
+                for (const auto& file : old) read_again(file);
+                bring();
+                renew_set();
+                build_after_ = 0;
+                if (!old.empty()) wake();
+                return;
+            }
+            if (read) {
+                library_ = read;
+                look_for_work(beside);
+                take_list(changes, old);
+                build_after_ = 0;   // it says what waits for its turn
+                pictures_due_ = true;
+                if (beside && entry_id_.empty()) open("");
+            } else if (library_->entries.empty()) status_ = why;
+            wake();
+        };
+    });
+}
+
+void App::read_again(const std::string& file) {
+    for (auto* pictures : {&tiles_, &shots_}) if (const auto at = pictures->find(file); at != pictures->end()) at->second.old = true;
+}
+
+void App::take_list(const std::vector<Change>& changes, const std::vector<std::string>& old) {
+    for (const auto& c : changes) changes_.push_front(c);
+    if (changes_.size() > 12) changes_.resize(12);
+    for (const auto& file : old) read_again(file);
     if (entry_id_.empty()) return;
-    const auto now = find(library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
+    const auto now = find(*library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
     if (!now.model) return;
     const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
     const bool picture = now.model->glb.empty();
@@ -130,7 +178,18 @@ void App::read_index() {
     }
     bring();
     renew_set();
-    wake();
+}
+
+const std::vector<const Entry*>& App::arranged(const std::string& area) {
+    if (arranged_of_ != library_ || arranged_filter_ != filter_ || arranged_order_ != order_) {
+        arranged_.clear();
+        arranged_of_ = library_;
+        arranged_filter_ = filter_;
+        arranged_order_ = order_;
+    }
+    const auto [at, fresh] = arranged_.try_emplace(area);
+    if (fresh) at->second = arrange(*library_, filter_, order_, area);
+    return at->second;
 }
 
 void App::open(const std::string& wanted) {
@@ -145,7 +204,7 @@ void App::open(const std::string& wanted) {
         show(entry, model, false);
         return;
     }
-    const auto found = find(library_, wanted);
+    const auto found = find(*library_, wanted);
     if (found.model) area_ = found.entry->area;
     if (found.model && !wanted.empty()) fold(area_ + '/' + found.entry->group, false);   // what was asked for can be seen in the list
     if (found.model && own_piece_ >= 0 && !opening_ && found.entry->id == entry_id_ && found.model->piece == piece_) return;   // it is open, one of its pieces alone
@@ -160,10 +219,10 @@ void App::show_area(const std::string& area) {
     if (moves_) moves_->leave();
     wake();
     if (in_area() && !entry_id_.empty()) return;   // back from a tab that is empty
-    auto found = last_.contains(area) ? find(library_, last_[area]) : Found{};
+    auto found = last_.contains(area) ? find(*library_, last_[area]) : Found{};
     for (const auto& words : {filter_, std::string()}) {
         if (found.model) break;
-        if (const auto all = arrange(library_, words, order_, area); !all.empty()) found = {all.front(), &all.front()->models.front()};
+        if (const auto all = arrange(*library_, words, order_, area); !all.empty()) found = {all.front(), &all.front()->models.front()};
     }
     if (found.model) show(*found.entry, *found.model, false);
 }
@@ -205,8 +264,8 @@ void App::set_upscale(int choice) {
     wake();
 }
 
-void App::remember(const std::filesystem::path& file) {
-    kept_ = file;
+void App::remember(const std::filesystem::path& file, bool keep) {
+    if (keep) kept_ = file;
     std::ifstream in(file);
     try {
         const auto kept = nlohmann::json::parse(in);
@@ -243,6 +302,7 @@ void App::follow(const Entry& entry, const Listed& model) {
 
 void App::show_tab(Tab tab) {
     tab_ = tab;
+    pictures_due_ = true;   // the views of a scene have small pictures of their own
     if (photographed()) {
         scene_tab_ = tab;
         if (tab == Tab::Render && alone_ >= 0) show_object(-1);   // it is the whole scene that was photographed
@@ -310,13 +370,29 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
         if (stop()) return {};
         try {
             auto loaded = std::make_shared<Model>(load_glb(file, stop));
-            return [this, request, loaded, keep, painted] {
-                if (load_ == request) apply(std::move(*loaded), painted, keep);
-            };
+            if (stop()) return {};
+            return to_card(loaded, stop, [this, request, loaded, keep, painted](std::optional<Renderer::Brought> brought) {
+                if (load_ == request) apply(std::move(*loaded), painted, keep, std::move(brought));
+            });
         } catch (const std::exception& e) {
             return failed(e.what());
         }
     });
+}
+
+// A scene of the farm has a gigabyte of pictures: put on the card by the drawing thread, they held the window for a second. Two such models are never there at once, a generator may be at work beside
+// them: before a heavy one the open one leaves, and its last picture stays until the new one is drawn.
+Worker::Apply App::to_card(std::shared_ptr<Model> loaded, std::function<bool()> unwanted, std::function<void(std::optional<Renderer::Brought>)> then) {
+    const auto bring = [this, loaded, then = std::move(then)]() -> Worker::Apply {
+        return [then, brought = std::make_shared<std::optional<Renderer::Brought>>(renderer_.bring(*loaded))] { then(std::move(*brought)); };
+    };
+    if (Renderer::weight(*loaded) < light_model) return bring();
+    return [this, bring, unwanted] {
+        if (unwanted()) return;
+        renderer_.give_way();
+        own_.clear();   // whatever is wanted next has to be read, also what was open until now
+        loads_->post([bring, unwanted]() -> Worker::Apply { return unwanted() ? Worker::Apply{} : bring(); });
+    };
 }
 
 void App::clear_card() {
@@ -341,7 +417,7 @@ static bool has_meadow(const std::filesystem::path& biomes, const Entry* entry) 
     return false;
 }
 
-void App::apply(Model&& model, bool painted, bool keep) {
+void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought) {
     keep = keep && renderer_.model();
     std::string clip, object, piece;   // what the owner is looking at, carried over to a newer version of the same model
     if (keep && view_.only >= 0) object = object_name(view_.only);
@@ -351,8 +427,8 @@ void App::apply(Model&& model, bool painted, bool keep) {
     own_.clear();
     own_piece_ = -1;
     opening_ = false;
-    renderer_.open(std::move(model), painted);
-    renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", renderer_.model()->meadow || has_meadow(root_ / "Environments/biomes.json", find(library_, open_id()).entry));
+    renderer_.open(std::move(model), painted, std::move(brought));
+    renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", renderer_.model()->meadow || has_meadow(root_ / "Environments/biomes.json", find(*library_, open_id()).entry));
     stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
     const auto& m = *renderer_.model();
@@ -489,9 +565,9 @@ void App::bring() {
     if (wanted && !there && wanted->key() != own_ && !failed_.contains(wanted->key())) make_look(*wanted);
     if (wanted && failed_.contains(wanted->key())) wanted = nullptr;   // then the copy in the scene has to do
     std::string next;
-    if (wanted ? wanted->key() == own_ : own_piece_ < 0) next.clear();
+    if (wanted ? wanted->key() == own_ : own_piece_ < 0 && !renderer_.away()) next.clear();   // away: it left the card for one that is not wanted any more
     else if (wanted && there) next = wanted->key();
-    else if (own_piece_ >= 0 && (!wanted || own_piece_ != alone_)) next = kScene;   // while its file is made, a piece is seen in the scene, or in the look it had
+    else if (renderer_.away() || (own_piece_ >= 0 && (!wanted || own_piece_ != alone_))) next = kScene;   // while its file is made, a piece is seen in the scene, or in the look it had
     if (next == coming_) return;
     const int request = ++own_load_;
     coming_ = next;
@@ -513,21 +589,21 @@ void App::bring() {
             auto loaded = std::make_shared<Model>(load_glb(file, stop));
             if (stop()) return {};
             if (next != kScene) stand_in(*loaded, stands, piece);
-            return [this, request, next, piece, failed, loaded, points = next == kScene ? 0 : loaded->points()] {
+            return to_card(loaded, stop, [this, request, next, piece, failed, loaded, points = next == kScene ? 0 : loaded->points()](std::optional<Renderer::Brought> brought) {
                 if (own_load_ != request) return;
                 coming_.clear();
                 if (next == kScene) {
                     const auto said = status_;   // why the look is not shown
-                    apply(std::move(*loaded), true, true);
+                    apply(std::move(*loaded), true, true, std::move(brought));
                     status_ = said;
                     return;
                 }
                 try {
-                    renderer_.open(std::move(*loaded), true);
+                    renderer_.open(std::move(*loaded), true, std::move(brought));
                 } catch (const std::exception& e) {   // no room on the card: the scene again, from the start
                     failed_.insert(next);
                     clear_card();
-                    if (const auto now = find(library_, open_id()); now.model) show(*now.entry, *now.model, false);
+                    if (const auto now = find(*library_, open_id()); now.model) show(*now.entry, *now.model, false);
                     status_ = e.what();
                     return;
                 }
@@ -537,7 +613,7 @@ void App::bring() {
                 model_changed_ = true;
                 status_.clear();
                 if (view_.only != alone_) look_at(alone_);
-            };
+            });
         } catch (const std::exception& e) {
             return [failed, why = std::string(e.what())] { failed(why); };
         }
@@ -641,14 +717,26 @@ void App::open_source(const MapFile& map, const std::string& set, const std::str
 
 // ---- what is being made now
 
-void App::look_for_work() {
-    const auto now = static_cast<double>(std::time(nullptr));
+void App::look_for_work(bool beside) {
     look_at_ = GetTickCount64() + 1000;
-    auto found = read_jobs(cache_ / "now", now);
-    for (auto& job : paints_of(library_, now))
+    if (beside && looking_) return;
+    looking_ = true;
+    hand_over(beside, [this]() -> Worker::Apply {
+        return [this, found = read_jobs(cache_ / "now", static_cast<double>(std::time(nullptr)))]() mutable {
+            const Tempo::In part(tempo_, Tempo::Work);
+            looking_ = false;
+            take_jobs(std::move(found));
+        };
+    });
+}
+
+void App::take_jobs(std::vector<Job> found) {
+    const auto now = static_cast<double>(std::time(nullptr));
+    for (auto& job : paints_of(*library_, now))
         if (std::none_of(found.begin(), found.end(), [&](const Job& j) { return j.item == job.item && j.step == job.step; })) found.push_back(std::move(job));
     if (builder_.running()) found.push_back(own_build_);
     if (photographer_.running()) found.push_back(own_photo_);
+    if (pretended_) found = *pretended_;
     settle_queue(found);
     const bool fresh = !changes_.empty() && now - changes_.front().time <= kFresh + 1;
     if (found != jobs_ || !found.empty() || fresh) wake(1);   // its time goes on
@@ -673,8 +761,8 @@ const Change* App::fresh_change(const std::string& piece) const {
 }
 
 void App::go_to_job(Job job) {
-    const auto entry = std::find_if(library_.entries.begin(), library_.entries.end(), [&](const Entry& e) { return e.id == job.item; });
-    if (entry == library_.entries.end()) return;
+    const auto entry = std::find_if(library_->entries.begin(), library_->entries.end(), [&](const Entry& e) { return e.id == job.item; });
+    if (entry == library_->entries.end()) return;
     const auto open_model = [&](const Listed& m) {
         const auto id = m.piece.empty() ? entry->id : entry->id + '/' + m.piece;
         if (id != open_id() || area_ != entry->area) open(id);
@@ -692,7 +780,7 @@ void App::go_to_job(Job job) {
     }
 }
 
-bool App::settled() const { return !loads_->busy() && !pictures_->busy(); }
+bool App::settled() const { return !loads_->busy() && !pictures_->busy() && !notes_->busy(); }
 bool App::animating() const { if (in_moves()) return moves_ && moves_->running(); return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
 // ---- work beside the drawing
@@ -706,7 +794,6 @@ std::vector<HANDLE> App::handles() const {
 
 DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
-    if (turning()) at = std::min(at, std::max<ULONGLONG>(turn_at_, 1));   // 0 would say that nothing is due
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
     if (!at) return INFINITE;
@@ -715,14 +802,14 @@ DWORD App::next_deadline() const {
 }
 
 void App::poll() {
+    const Tempo::In part(tempo_, Tempo::Helpers);
     fit_screen();
-    if (loads_->run_finished() | pictures_->run_finished()) wake();
-    const auto now = GetTickCount64();
-    if (now >= look_at_) look_for_work();
-    if (turning() && now >= turn_at_) {   // only the interface is drawn again: the picture of the model holds
-        turn_at_ = now + kTurn;
-        wake(1);
+    {
+        const Tempo::In loads(tempo_, Tempo::Loads);
+        if (loads_->run_finished() | pictures_->run_finished(kRoom)) wake();
+        notes_->run_finished();   // what comes of it wakes the drawing where there is something new
     }
+    if (GetTickCount64() >= look_at_) look_for_work(true);
     if (!helpers_) return;
     if (watches_.empty())
         for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
@@ -744,19 +831,52 @@ std::filesystem::path App::tile_file(const Listed& model) const {
     return cache_ / "tiles" / wide(name + ".png");
 }
 
+// A model without a picture gets one drawn by this same program, out of sight. So does a view of a scene that was never photographed, and again after a change of the scene or of this program.
+void App::look_for_pictures() {
+    struct Missing { std::string name; std::filesystem::path file; std::vector<std::filesystem::path> made_from; std::wstring what; };
+    pictures_due_ = false;
+    std::vector<Missing> all;
+    for (int i = 0; in_render() && i < static_cast<int>(views_.size()); ++i) {
+        const auto file = root_ / wide(shot_of(i).path);
+        if (!views_[i].picture.empty() || failed_.contains(file.string())) continue;
+        all.push_back({file.string(), file, {own_path(), root_ / wide(shown_.glb)}, L"\"" + wide(open_id()).wstring() + L"\" --tab render --size 512x288 --shot \"" + wide(views_[i].name).wstring() + L"\""});
+    }
+    for (const auto& e : library_->entries)
+        for (const auto& m : e.models) {
+            if (m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
+            all.push_back({m.glb, tile_file(m), {}, L"\"" + wide(m.piece.empty() ? e.id : e.id + '/' + m.piece).wstring() + L"\" --size 256x256 --backdrop"});
+            if (!made_here(m)) all.back().made_from.push_back(root_ / wide(m.glb));
+        }
+    hand_over(true, [this, all = std::move(all)]() -> Worker::Apply {
+        const auto next = std::find_if(all.begin(), all.end(), [](const Missing& one) {
+            const auto there = stamp(one.file);
+            return there == std::filesystem::file_time_type{} || std::any_of(one.made_from.begin(), one.made_from.end(), [&](const auto& from) { return there < stamp(from); });
+        });
+        if (next == all.end()) return {};
+        std::error_code none;
+        std::filesystem::create_directories(next->file.parent_path(), none);
+        return [this, one = *next] {
+            pictures_due_ = true;
+            if (lister_.running() || (refresh_at_ && GetTickCount64() >= refresh_at_)) return;   // later
+            tile_glb_ = one.name;
+            tile_path_ = one.file.string();
+            listing_ = false;
+            if (!lister_.start(L"\"" + own_path() + L"\" --root \"" + root_.wstring() + L"\" --screenshot \"" + one.file.wstring() + L"\" --model " + one.what, root_, cache_ / "tile.log")) failed_.insert(one.name);
+        };
+    });
+}
+
 void App::run_helpers() {
     const auto now = GetTickCount64();
     if (const auto code = lister_.finished()) {
         if (listing_) {
             refreshed_ = now;
             if (*code) status_ = "The list could not be refreshed (Pipeline/panel/cache/catalog.log).";
-            else read_index();
-            build_after_ = 0;   // the new list says what waits for its turn
-            if (entry_id_.empty()) open("");
+            else read_index(true);
         } else {
             if (*code) failed_.insert(tile_glb_);
-            tiles_.erase(tile_path_);
-            shots_.erase(tile_path_);
+            read_again(tile_path_);
+            pictures_due_ = true;
         }
         wake();
     }
@@ -775,32 +895,7 @@ void App::run_helpers() {
             refresh_at_ = 0;
             listing_ = lister_.start(L"python \"" + (root_ / "Pipeline/panel/portal.py").wstring() + L"\" --index", root_, cache_ / "catalog.log");
             if (!listing_) status_ = "Python was not found: the list is the one of the last run.";
-        } else {   // a model without a picture gets one drawn by this same program, out of sight; also while files are written for hours and a new list is always due
-            for (int i = 0; in_render() && !lister_.running() && i < static_cast<int>(views_.size()); ++i) {   // so does a view that was never photographed; again after a change of the scene or of this program
-                if (!views_[i].picture.empty()) continue;
-                const auto file = root_ / wide(shot_of(i).path);
-                if (failed_.contains(file.string()) || stamp(file) > std::max(stamp(own_path()), stamp(root_ / wide(shown_.glb)))) continue;
-                std::error_code none;
-                std::filesystem::create_directories(file.parent_path(), none);
-                tile_glb_ = tile_path_ = file.string();
-                listing_ = false;
-                if (!lister_.start(L"\"" + own_path() + L"\" --root \"" + root_.wstring() + L"\" --model \"" + wide(open_id()).wstring() + L"\" --tab render --shot \"" + wide(views_[i].name).wstring() +
-                                   L"\" --screenshot \"" + file.wstring() + L"\" --size 512x288", root_, cache_ / "tile.log")) failed_.insert(tile_glb_);
-            }
-            for (const auto& e : library_.entries)
-                for (const auto& m : e.models) {
-                    if (lister_.running() || m.glb.empty() || !m.picture.empty() || failed_.contains(m.glb)) continue;
-                    std::error_code none;
-                    const auto file = tile_file(m);
-                    if (std::filesystem::exists(file, none) && (made_here(m) || stamp(file) >= stamp(root_ / wide(m.glb)))) continue;
-                    std::filesystem::create_directories(file.parent_path(), none);
-                    tile_glb_ = m.glb;
-                    tile_path_ = file.string();
-                    listing_ = false;
-                    if (!lister_.start(L"\"" + own_path() + L"\" --root \"" + root_.wstring() + L"\" --model \"" + wide(m.piece.empty() ? e.id : e.id + '/' + m.piece).wstring() +
-                                       L"\" --screenshot \"" + file.wstring() + L"\" --size 256x256 --backdrop", root_, cache_ / "tile.log")) failed_.insert(m.glb);
-                }
-        }
+        } else if (pictures_due_) look_for_pictures();   // also while files are written for hours and a new list is always due
     }
     if (const auto code = composer_.finished()) scene_kept(*code);
     if (const auto code = maker_.finished()) {
@@ -820,8 +915,8 @@ void App::run_helpers() {
         look_at_ = 0;
         wake();
     }
-    if (!photographer_.running() && composing_.empty() && !refresh_at_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
-        for (const auto& e : library_.entries)
+    if (!photographer_.running() && composing_.empty() && !refresh_at_ && !reading_ && !(lister_.running() && listing_))   // what was taken here waits for its final picture
+        for (const auto& e : library_->entries)
             for (const auto& m : e.models)
                 for (const auto& p : m.photographs) {
                     if (photographer_.running() || !p.own || p.state != "waiting" || failed_.contains(p.path)) continue;
@@ -834,11 +929,11 @@ void App::run_helpers() {
                 }
     if (!builder_.running() && now >= build_after_) {
         build_after_ = 0;
-        const bool reading = (lister_.running() && listing_) || (refresh_at_ && now >= refresh_at_);   // the list still says what was just built
+        const bool reading = reading_ || (lister_.running() && listing_) || (refresh_at_ && now >= refresh_at_);   // the list still says what was just built
         const Entry* entry = nullptr;   // the open model first, then whatever has no preview at all, then the outdated ones
         const Listed* model = nullptr;
         const double clock = static_cast<double>(std::time(nullptr));
-        for (const auto& e : library_.entries)
+        for (const auto& e : library_->entries)
             for (const auto& m : e.models) {
                 if (reading || !m.stale || failed_.contains(m.key)) continue;
                 if (m.after > clock) {   // its turn comes: look again then
@@ -866,6 +961,7 @@ void App::run_helpers() {
 // ---- drawing
 
 void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, float seconds) {
+    const Tempo::In part(tempo_, Tempo::Interface);
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<float> counted = now - pace_from_;
     if (now - frame_at_ > std::chrono::milliseconds(250)) {   // it stood still: a new count
@@ -906,6 +1002,29 @@ void App::draw_frame(ID3D11RenderTargetView* target, int width, int height, floa
     if (ImGui::GetCurrentContext()->InputEventsQueue.Size > 0) wake(1);
 }
 
+// ---- without a window
+
+void settle(App& app) {
+    while (!app.settled()) { Sleep(1); app.poll(); }
+    app.poll();
+}
+
+Picture picture_of(App& app, int width, int height) {
+    auto& r = app.renderer();
+    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
+    Com<ID3D11Texture2D> screen;
+    Com<ID3D11RenderTargetView> target;
+    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
+        throw std::runtime_error("no memory for the picture");
+    for (int i = 0, asked = 0; i < 6 || (i < 300 && (r.unfinished() || i < asked + 3)); ++i) {   // a frame finds out what it needs; the last three found everything there
+        app.draw_frame(target.Get(), width, height, 0);
+        if (!app.settled()) asked = i;
+        settle(app);
+        app.light_set();
+    }
+    return r.read_back(screen.Get());
+}
+
 // ---- the window
 
 namespace {
@@ -940,6 +1059,7 @@ struct Shell {
         const float seconds = std::min(.1f, static_cast<float>(now.QuadPart - last) / frequency);
         last = now.QuadPart;
         app->draw_frame(back.Get(), width, height, seconds);
+        const Tempo::In part(app->tempo(), Tempo::Present);
         const HRESULT hr = chain->Present(screens, 0);
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) throw std::runtime_error("The video driver was restarted. Open the catalogue again.");
         ++frames;
@@ -1021,7 +1141,7 @@ Pace pace_of(int hertz) {
     return {screens, static_cast<double>(screens) / hertz, true};
 }
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab, const std::string& moves) {
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab, const std::string& moves, bool tour) {
     const bool hidden = hidden_seconds > 0;   // the same program with a window that is never shown, to measure it
     ImGui_ImplWin32_EnableDpiAwareness();
     const auto instance = GetModuleHandleW(nullptr);
@@ -1065,6 +1185,10 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     GetClientRect(shell.window, &inside);
     shell.width = std::max(1L, inside.right);
     shell.height = std::max(1L, inside.bottom);
+    DXGI_ADAPTER_DESC card{};
+    adapter->GetDesc(&card);
+    const auto told = std::filesystem::path(card.Description).u8string();
+    const std::string card_name(told.begin(), told.end());
     DXGI_SWAP_CHAIN_DESC1 d{};
     d.Width = shell.width;
     d.Height = shell.height;
@@ -1082,7 +1206,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     shell.last = t.QuadPart;
     SetWindowLongPtrW(shell.window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&shell));
 
-    app.remember(root / "Pipeline/panel/cache/view.json");
+    app.remember(root / "Pipeline/panel/cache/view.json", !hidden);
     if (hidden) app.sounds().without_device();
     app.read_index();   // the list of the last run shows at once; the helpers bring it up to date
     try { app.open(wanted); } catch (const std::exception&) { app.open(""); }
@@ -1103,12 +1227,44 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);   // ordinary waits are 16 ms coarse
     const auto since = [&](LONGLONG from) { QueryPerformanceCounter(&t); return static_cast<double>(t.QuadPart - from) / shell.frequency; };
 
-    nlohmann::json phases = nlohmann::json::array();   // hidden runs: a third with the clip playing, a third idle, a third minimised
+    int phase = 0;
+    bool unseen = false, unseen_run = false;
+    std::vector<const char*> names{"playing", "idle", "minimised"};   // hidden runs: as long with the clip playing, idle and minimised
+    if (tour) names.insert(names.end(), {"sign", "list", "models", "steps"});   // and with a sign that turns; then also the list read again, another model, the pictures of another step, every two seconds
+    nlohmann::json phases = nlohmann::json::array();
+    std::vector<std::pair<std::string, int>> stops;   // of the last two: what is opened, and the step
+    std::size_t stop = 0;
+    double stop_at = 0;
+    const auto begin_phase = [&](const std::string& kind) {
+        app.playing = kind != "idle" && kind != "sign" && kind != "list";
+        unseen_run = kind == "minimised";
+        if (tour && phase < 3) app.pretend({});
+        if (kind == "sign") app.pretend({{app.open_id(), "", "a sign that is measured", {}, 0, static_cast<double>(std::time(nullptr)), false, {}}});
+        stops.clear();
+        stop = 0;
+        stop_at = 0;
+        for (const auto& e : app.library().entries)
+            for (const auto& m : e.models) {
+                const auto id = m.piece.empty() ? e.id : e.id + '/' + m.piece;
+                if (kind == "models" && !m.glb.empty() && m.variant.empty()) stops.emplace_back(id, -1);
+                if (kind != "steps" || !m.variant.empty() || e.scenery) continue;
+                for (std::size_t i = 0; i < m.steps.size(); ++i) if (m.steps[i].pictures.size() > 1) stops.emplace_back(id, static_cast<int>(i));
+            }
+        app.tempo().begin();
+    };
+    const auto go_on = [&](double now) {   // what a phase does every two seconds
+        const std::string kind = names[phase];
+        if (now < stop_at || (kind != "list" && stops.empty())) return;
+        stop_at = now + 2;
+        if (kind == "list") return app.read_index(true);
+        const auto& [id, step] = stops[stop++ * 7 % stops.size()];   // not all of one creature
+        if (app.open_id() != id) app.open(id);
+        app.show_tab(step < 0 ? Tab::Model : Tab::Process);
+        if (step >= 0) app.show_step(step);
+    };
     double cpu = 0, phase_start = 0, model_ready = 0, measured_from = 0;
     LONGLONG born = 0;   // the phases start when the model is on screen and the helper programs are done
     std::uint64_t phase_frames = 0;
-    int phase = 0;
-    bool unseen = false;
     ULONGLONG seen_checked = 0;
     for (;;) {
         if (const auto on = MonitorFromWindow(shell.window, MONITOR_DEFAULTTONEAREST); on != paced) {
@@ -1130,19 +1286,20 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
                 measured_from = age_seconds();
                 cpu = cpu_seconds();
                 phase_frames = shell.frames;
+                begin_phase(names[0]);
             }
         } else if (hidden) {
             const double now = since(born);
-            if (now >= hidden_seconds / 3 * (phase + 1)) {
-                static const char* names[] = {"playing", "idle", "minimised"};
+            if (now >= hidden_seconds / names.size() * (phase + 1)) {
                 phases.push_back({{"phase", names[phase]}, {"seconds", now - phase_start}, {"frames", shell.frames - phase_frames},
                                   {"cpu_percent_of_one_core", (cpu_seconds() - cpu) / (now - phase_start) * 100}, {"video_memory_bytes", app.renderer().video_memory()}, {"card_ms_per_picture", app.renderer().frame_ms()},
-                                  {"cloth_step_ms", app.renderer().cloth() ? app.renderer().cloth()->step_ms() : 0}, {"cloth_dress_ms", app.renderer().cloth() ? app.renderer().cloth()->dress_ms() : 0}});
-                if (++phase == 1) app.playing = false;
-                if (phase == 2) { app.playing = true; unseen = true; }
-                if (phase == 3) break;
+                                  {"cloth_step_ms", app.renderer().cloth() ? app.renderer().cloth()->step_ms() : 0}, {"cloth_dress_ms", app.renderer().cloth() ? app.renderer().cloth()->dress_ms() : 0}, {"thread", app.tempo().report()}});
+                if (++phase == static_cast<int>(names.size())) break;
+                begin_phase(names[phase]);
+                unseen = unseen_run;
                 cpu = cpu_seconds(); phase_start = now; phase_frames = shell.frames;
             }
+            if (phase > 3) go_on(now);
         } else if ((app.animating() || app.turning()) && GetTickCount64() - seen_checked > 250) {
             unseen = out_of_sight(shell.window);
             seen_checked = GetTickCount64();
@@ -1150,10 +1307,10 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             unseen = IsIconic(shell.window);
         }
         if (hidden && born && !phase && app.in_render()) { app.lens().turn(.01f, 0); app.wake(); }   // what moves there is the camera
-        const bool draw = !unseen && (app.wants_frame() || app.animating());
+        const bool draw = !unseen && (app.wants_frame() || app.animating() || app.signs());
         if (unseen) app.sounds().hush();   // nothing is heard of what nobody sees
         DWORD wait = app.next_deadline();
-        if (unseen && app.animating() && !hidden) wait = std::min<DWORD>(wait, 500);
+        if (unseen && (app.animating() || app.signs()) && !hidden) wait = std::min<DWORD>(wait, 500);
         if (hidden) wait = std::min<DWORD>(wait, 1000);
         auto handles = app.handles();
         if (draw) {   // Present waits for the screen; the timer holds the pace when it does not
@@ -1169,14 +1326,16 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             DispatchMessageW(&m);
         }
         app.poll();
-        if (draw && since(due) >= -.0003) {
+        const bool drew = draw && since(due) >= -.0003;
+        if (drew) {
             shell.frame();
             const double step = pace.seconds * shell.frequency;   // a late picture does not make the next ones late too
             due = pace.even ? shell.last + static_cast<LONGLONG>(step * .9) : std::max(due + static_cast<LONGLONG>(step), shell.last + static_cast<LONGLONG>(step * .75));
         }
+        app.tempo().turned(drew, !unseen && (app.animating() || app.signs()));
     }
     CloseHandle(timer);
-    std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"process", GetCurrentProcessId()},
+    std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"card", card_name}, {"process", GetCurrentProcessId()},
                                            {"model_on_screen_s", model_ready}, {"phases_from_s", measured_from}, {"phases", phases}}.dump(1);
     return 0;
 }

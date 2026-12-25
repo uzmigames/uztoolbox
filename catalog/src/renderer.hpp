@@ -73,8 +73,14 @@ public:
     ID3D11Device* device() const { return device_.Get(); }
     ID3D11DeviceContext* context() const { return context_.Get(); }
 
-    void open(Model&& model, bool painted);   // releases the model on the card first
+    struct Brought { std::vector<Texture> maps; Com<ID3D11Buffer> vertices, indices; };
+    // By any thread: what is heavy of a model, put on the card so that the drawing does not wait for it. None: there was no room, open() tries it all again when the open one is gone.
+    std::optional<Brought> bring(Model& model);
+    void open(Model&& model, bool painted, std::optional<Brought> brought = {});   // releases the model on the card first
     void close();
+    static std::uint64_t weight(const Model& model);   // the bytes bring() puts on the card
+    void give_way();                  // the open model leaves the card, for one that is on its way: nothing is drawn of it any more, all else that is known of it stays
+    bool away() const { return away_; }
     const Model* model() const { return loaded_ ? &model_ : nullptr; }
     void show_level(Model&& level);   // a level of detail in place of the open model's mesh: its bones, clips, maps and framing stay
     void show_whole();                // the model's own mesh again
@@ -98,7 +104,7 @@ public:
     std::optional<float> distance_at(float x, float y);   // from the eye of the last picture, along its axis, to what is seen there (0 to 1); none: the sky
     bool leave_day();                 // gives back what Mode::Render holds; true: it held something, and what it drew last is gone
 
-    Texture upload(const Picture& picture, Texel texel, bool mipmaps);
+    Texture upload(const Picture& picture, Texel texel, bool mipmaps, bool beside = false);   // beside: by any thread; its smaller levels are for the drawing thread to make
     void begin_picture_ui(ID3D11ShaderResourceView* source, const DirectX::XMFLOAT4& mask);   // inside an ImGui callback
     std::uint64_t video_memory() const;   // dedicated bytes this process uses, from DXGI
 
@@ -167,7 +173,7 @@ private:
     Target target(int width, int height, DXGI_FORMAT format, int samples = 1);
     void resize(Canvas& canvas, int width, int height);
     void enlarge(const Canvas& from, int width, int height);   // into large_
-    void upload_mesh();
+    void upload_mesh(Brought* brought = nullptr);
     const Box& shown_box(const View& view) const { return view.only >= 0 ? model_.objects[view.only].box : model_.box; }
     void draw_model(unsigned pass, const View& view);
     void draw_shadows(const View& view);
@@ -202,6 +208,7 @@ private:
     Com<ID3D11Query> clock_, clock_start_, clock_end_;
     bool timing_ = false, first_time_ = true;   // the first picture of a mesh also brings it to the card: not counted
     double frame_ms_ = 0;
+    bool away_ = false;
     bool loaded_ = false, painted_ = true;
     unsigned available_ = 0;
     std::vector<Texture> maps_;

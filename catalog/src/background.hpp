@@ -23,7 +23,7 @@ public:
     explicit Worker(HANDLE wake);
     ~Worker();
     void post(std::function<Apply()> job);
-    bool run_finished();   // true when something was applied
+    bool run_finished(double milliseconds = 1e9);   // true when something was applied; what does not fit into that time waits for the next call, which it brings about
     bool busy() const { return pending_ > 0; }
 
 private:
@@ -32,7 +32,7 @@ private:
     std::mutex lock_;
     std::condition_variable ready_;
     std::deque<std::function<Apply()>> jobs_;
-    std::vector<Apply> finished_;
+    std::deque<Apply> finished_;
     std::atomic<int> pending_{0};
     bool stop_ = false;
     std::thread thread_;

@@ -7,6 +7,7 @@
 #include "renderer.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
+#include "tempo.hpp"
 
 #include <imgui.h>
 
@@ -14,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 
 namespace catalog {
@@ -44,7 +46,7 @@ public:
 
     // ---- what is open
     void open(const std::string& wanted);        // an id of the list, or a GLB file; empty: the newest creature
-    void read_index();
+    void read_index(bool beside = false);        // beside: on a thread of its own, and it takes its place when it is read; else it is there at once
     bool settled() const;                        // nothing loading (windowless runs wait for it)
     const std::string& status() const { return status_; }
     Renderer& renderer() { return renderer_; }
@@ -52,6 +54,7 @@ public:
     View& view() { return view_; }
     bool playing = true;
     float speed = 1;
+    inline static std::uint64_t light_model = 300'000'000;   // bytes on the card: a model of so much or more never lies there beside the one before it
     Sounds& sounds() { return sounds_; }
     void set_volume(float volume);               // of the sounds of the clips; kept
     void open_texture(const std::string& kind, int channel);
@@ -115,15 +118,16 @@ public:
     Mode mode() const { return view_.mode == Mode::Render && !can_render() ? Mode::Textured : view_.mode; }   // what is drawn: a piece that is not painted yet waits in the studio
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
-    const Library& library() const { return library_; }
+    const Library& library() const { return *library_; }
     std::string open_id() const { return piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_; }
     bool texture_open() const { return window_open_; }
     const std::vector<Job>& jobs() const { return jobs_; }   // everything at work now, over all creatures and maps
     const std::deque<Change>& changes() const { return changes_; }   // the last ones, the newest first
-    bool turning() const { return bringing() || (!jobs_.empty() && !jobs_.front().waiting); }   // a sign turns: something is drawn a few times a second
+    bool turning() const { return bringing() || (!jobs_.empty() && !jobs_.front().waiting); }   // something is at work: its sign turns
+    bool signs() const { return turning() && !window_open_ && !(full_ && in_render()); }   // and is seen: the interface is drawn again and again, the picture of the model is not
     void go_to_job(Job job);                     // to its piece in a scene, else to its step
     bool idle() const { return !refresh_at_ && !build_after_; }   // no helper program is due
-    bool helping() const { return lister_.running() || builder_.running() || !refreshed_; }   // a helper program works, or the first one is due
+    bool helping() const { return lister_.running() || builder_.running() || reading_ || !refreshed_; }   // a helper program works, or the first one is due
     const std::string& filter() const { return filter_; }
     void list_as(const std::string& filter, Order order) { filter_ = filter; order_ = order; wake(); }
     void show_area(const std::string& area);     // a tab: what was last open in it, else its first entry
@@ -134,7 +138,7 @@ public:
     bool in_area() const { return entry_id_.empty() || open_area_ == area_; }   // false: this tab has nothing to open
     void fold(const std::string& group, bool closed);   // "<tab>/<group>": its title alone, or with its rows
     bool folded(const std::string& group) const { return folded_.contains(group); }
-    void remember(const std::filesystem::path& file);   // the closed groups and the upscale are read from this file, and kept there
+    void remember(const std::filesystem::path& file, bool keep = true);   // the closed groups and the upscale are read from this file, and kept there
     void set_upscale(int choice);                // into kUpscales
     int upscale() const { return upscale_; }
     bool upscaled() const { return drawn_scale_ < 1; }   // the last picture of the model was drawn small
@@ -151,19 +155,28 @@ public:
     void poll();                                 // finished loads, helper programs, changed files
     DWORD next_deadline() const;                 // milliseconds until poll() has something to do
     void start_helpers() { helpers_ = true; refresh_at_ = 1; }
+    Tempo& tempo() { return tempo_; }            // of the drawing thread
+    void pretend(std::vector<Job> jobs) { pretended_ = std::move(jobs); look_at_ = 0; }   // these are at work, whatever the notes say: to measure it
 
 private:
-    struct Tile { Texture texture; std::filesystem::file_time_type time{}; bool loading = false; };
+    struct Tile { Texture texture; std::filesystem::file_time_type time{}; bool loading = false, old = false; };   // old: its file is another one now; it stays until that is read
     void show(const Entry& entry, const Listed& model, bool keep);
     void follow(const Entry& entry, const Listed& model);   // the data shown; the tab and the step go along with the work
     void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
-    void apply(Model&& model, bool painted, bool keep);
+    void apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought = {});
+    // By the thread that reads: puts it on the card, then hands it to the drawing. `then` asks itself whether it is still wanted.
+    Worker::Apply to_card(std::shared_ptr<Model> loaded, std::function<bool()> unwanted, std::function<void(std::optional<Renderer::Brought>)> then);
     void clear_card();
     void look_at(int object);                    // the camera, and what it leaves out
     void bring();                                // the file of what is looked at, in place of the one on the card
     void make_look(const Look& look);
     void run_helpers();
-    void look_for_work();                        // reads the notes of what is being made
+    void look_for_work(bool beside);             // reads the notes of what is being made
+    void take_list(const std::vector<Change>& changes, const std::vector<std::string>& old);   // old: pictures whose file is another one now
+    void take_jobs(std::vector<Job> found);
+    void look_for_pictures();                    // which model, or which view of a scene, has none yet
+    void hand_over(bool beside, std::function<Worker::Apply()> job);   // to the thread that reads; else it is done at once
+    const std::vector<const Entry*>& arranged(const std::string& area);   // as arrange() has the list, until it is another one
     std::vector<const Job*> jobs_of(const Entry& entry) const;
     const Job* job_on(const std::string& piece) const;   // of the open creature or map; null: nobody works on it
     const Change* fresh_change(const std::string& piece) const;   // it passed a step some seconds ago
@@ -236,10 +249,19 @@ private:
     HWND window_;
     float scale_;
     HANDLE wake_event_;
+    Tempo tempo_;
     Renderer renderer_;
-    std::unique_ptr<Worker> loads_, pictures_;   // the open model; the list's pictures
+    std::unique_ptr<Worker> loads_, pictures_, notes_;   // the open model; the list's pictures; the list itself, the notes of what is being made, and what has to be looked for in folders
 
-    Library library_;
+    std::shared_ptr<const Library> library_ = std::make_shared<Library>();   // never changed, only replaced: the thread that reads the next one compares them
+    std::shared_ptr<const Library> last_read_ = library_;   // which may not have taken its place yet
+    std::string last_said_;                      // the file it was read from, as it was
+    std::mutex last_read_lock_;
+    int reading_ = 0;                            // lists that are being read
+    std::map<std::string, std::vector<const Entry*>> arranged_;   // by tab, of this list, filter and order
+    std::shared_ptr<const Library> arranged_of_;
+    std::string arranged_filter_;
+    Order arranged_order_ = Order::Newest;
     std::string entry_id_, piece_;               // the open model
     std::string shown_file_;                     // what is on the card
     double shown_time_ = 0;
@@ -332,7 +354,9 @@ private:
     std::vector<Job> jobs_;                      // what is worked on first, then what waits
     std::deque<Change> changes_;
     Job own_build_, own_photo_;                  // what this window is making
-    ULONGLONG look_at_ = 0, turn_at_ = 0;        // when the notes are read again; when the signs turn on
+    std::optional<std::vector<Job>> pretended_;
+    ULONGLONG look_at_ = 0;                      // when the notes are read again
+    bool looking_ = false;                       // they are being read
 
     std::string filter_;
     Order order_ = Order::Newest;
@@ -341,6 +365,7 @@ private:
     std::map<std::string, Tile> tiles_;
     std::map<std::string, std::string> faces_;   // the last small picture of each model: it stays until the one of a newer preview is drawn
     std::map<std::string, Tile> shots_;          // the pictures of the open step
+    void read_again(const std::string& file);    // a picture that is another one now
     std::atomic<int> shots_load_{0};
     Texture whole_;                              // the picture of an entry without a 3D model
     PanView whole_pan_;
@@ -360,10 +385,14 @@ private:
     std::vector<std::unique_ptr<FolderWatch>> watches_;
     ULONGLONG refresh_at_ = 0, refreshed_ = 0, build_after_ = 0;
     bool listing_ = false;                       // lister_ is refreshing the index (else it draws a tile)
+    bool pictures_due_ = true;                   // something has changed since look_for_pictures() found nothing
     std::string building_key_, tile_glb_, tile_path_;
     std::set<std::string> failed_;               // previews and tiles that could not be made in this run
 };
 
-int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {}, const std::string& moves = {});   // moves: a clip of the players, or "game"
+void settle(App& app);                                  // without a window: until all that was asked for has been read and is on the card
+Picture picture_of(App& app, int width, int height);    // the whole interface without a window, once everything in it is there
+
+int run_window(const std::filesystem::path& root, const std::string& wanted, double hidden_seconds, const std::filesystem::path& report, std::optional<Tab> tab = {}, const std::string& moves = {}, bool tour = false);   // moves: a clip of the players, or "game"; tour: the hidden run goes on to what is hard on the drawing
 
 }  // namespace catalog

@@ -100,12 +100,18 @@ Listed read_model(const json& j) {
 
 }  // namespace
 
-Library read_library(const std::filesystem::path& index) {
+std::string list_text(const std::filesystem::path& index) {
     std::ifstream in(index, std::ios::binary);
     if (!in) throw std::runtime_error("the list has not been written yet");
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+Library read_library(const std::filesystem::path& index) { return library_of(list_text(index)); }
+
+Library library_of(const std::string& list) {
     Library out;
     try {
-        const json j = json::parse(in);
+        const json j = json::parse(list);
         if (j.at("format") != "uz.catalog/1") throw std::runtime_error("the list has an unknown format");
         for (const auto& e : j.at("entries")) {
             Entry entry{text(e, "id"), text(e, "name"), text(e, "family"), text(e, "group"), text(e, "section") == "scenery", e.value("time", 0.0), {}, text(e, "area")};

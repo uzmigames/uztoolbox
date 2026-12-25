@@ -203,7 +203,7 @@ void Renderer::resize(Canvas& canvas, int width, int height) {
     canvas.height = height;
 }
 
-Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
+Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool beside) {
     Texture out;
     out.width = picture.width;
     out.height = picture.height;
@@ -212,14 +212,22 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
     D3D11_TEXTURE2D_DESC d{static_cast<UINT>(picture.width), static_cast<UINT>(picture.height), mipmaps ? 0u : 1u, 1,
                            normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_TYPELESS, {1, 0}, D3D11_USAGE_DEFAULT,
                            D3D11_BIND_SHADER_RESOURCE | (mipmaps ? D3D11_BIND_RENDER_TARGET : 0u), 0, mipmaps ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0u};
-    check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a texture");
+    std::vector<std::uint16_t> xy;
     if (normal) {   // z is rebuilt in the shader: half the memory, the same normal
-        std::vector<std::uint16_t> xy(std::size_t(picture.width) * picture.height);
+        xy.resize(std::size_t(picture.width) * picture.height);
         const auto* from = picture.rgba.data();
         for (std::size_t i = 0; i < xy.size(); ++i) xy[i] = static_cast<std::uint16_t>(from[i * 4] | from[i * 4 + 1] << 8);
-        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, xy.data(), picture.width * 2, 0);
+    }
+    const void* texels = normal ? static_cast<const void*>(xy.data()) : picture.rgba.data();
+    const UINT texel_bytes = normal ? 2 : 4;
+    if (beside) {   // the card wants every level at once: the smaller ones get anything, open() makes them
+        std::vector<D3D11_SUBRESOURCE_DATA> levels;
+        for (UINT side = std::max(d.Width, d.Height), width = d.Width; side; side /= 2, width = std::max(1u, width / 2)) levels.push_back({texels, width * texel_bytes, 0});
+        if (mipmaps) d.MipLevels = static_cast<UINT>(levels.size());
+        check(device_->CreateTexture2D(&d, levels.data(), &out.texture), "no memory for a texture");
     } else {
-        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, picture.rgba.data(), picture.width * 4, 0);
+        check(device_->CreateTexture2D(&d, nullptr, &out.texture), "no memory for a texture");
+        context_->UpdateSubresource(out.texture.Get(), 0, nullptr, texels, d.Width * texel_bytes, 0);
     }
     const auto look = [&](DXGI_FORMAT format) {
         const CD3D11_SHADER_RESOURCE_VIEW_DESC v(D3D11_SRV_DIMENSION_TEXTURE2D, format, 0, static_cast<UINT>(-1));
@@ -229,12 +237,12 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps) {
     };
     out.picture = look(normal ? DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM);
     out.view = texel == Texel::Color ? look(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) : out.picture;
-    if (mipmaps) context_->GenerateMips(out.view.Get());
+    if (mipmaps && !beside) context_->GenerateMips(out.view.Get());
     return out;
 }
 
 void Renderer::close() {
-    loaded_ = timing_ = false;
+    loaded_ = timing_ = away_ = false;
     frame_ms_ = 0;
     wardrobe_.reset();
     dressed_.Reset();
@@ -252,9 +260,36 @@ void Renderer::close() {
     if (SUCCEEDED(device_.As(&driver))) driver->Trim();   // and so does what the driver keeps of them for later
 }
 
-void Renderer::upload_mesh() {
-    vertices_ = buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
-    indices_ = buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
+std::uint64_t Renderer::weight(const Model& model) {
+    std::uint64_t bytes = model.vertices.size() * sizeof(Vertex) + model.indices.size() * 4;
+    for (const auto& image : model.images) bytes += image.picture.rgba.size() / (image.texel == Texel::Normal ? 2 : 1) * 4 / 3;   // with its smaller levels
+    return bytes;
+}
+
+void Renderer::give_way() {
+    away_ = true;
+    vertices_.Reset(); indices_.Reset();
+    for (auto& map : maps_) map = {};
+    context_->ClearState();
+    context_->Flush();
+    Com<IDXGIDevice3> driver;
+    if (SUCCEEDED(device_.As(&driver))) driver->Trim();
+}
+
+std::optional<Renderer::Brought> Renderer::bring(Model& model) {
+    try {
+        Brought out;
+        for (const auto& image : model.images) out.maps.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true, true));
+        out.vertices = buffer(device_.Get(), model.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model.vertices.data());
+        out.indices = buffer(device_.Get(), model.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model.indices.data());
+        for (auto& image : model.images) image.picture = {};
+        return out;
+    } catch (const std::exception&) { return {}; }
+}
+
+void Renderer::upload_mesh(Brought* brought) {
+    vertices_ = brought ? std::move(brought->vertices) : buffer(device_.Get(), model_.vertices.size() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, model_.vertices.data());
+    indices_ = brought ? std::move(brought->indices) : buffer(device_.Get(), model_.indices.size() * 4, D3D11_BIND_INDEX_BUFFER, model_.indices.data());
     wardrobe_ = model_.sheets.empty() ? nullptr : std::make_unique<Wardrobe>(model_);
     dressed_ = wardrobe_ ? buffer(device_.Get(), wardrobe_->vertices() * sizeof(Vertex), D3D11_BIND_VERTEX_BUFFER, nullptr) : nullptr;
     bones_ = buffer(device_.Get(), (model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4), D3D11_BIND_SHADER_RESOURCE, nullptr, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(XMFLOAT3X4));
@@ -294,12 +329,15 @@ double Renderer::frame_ms() {
     return frame_ms_;
 }
 
-void Renderer::open(Model&& model, bool painted) {
+void Renderer::open(Model&& model, bool painted, std::optional<Brought> brought) {
     close();
     model_ = std::move(model);
     painted_ = painted;
-    upload_mesh();
-    for (auto& image : model_.images) {
+    upload_mesh(brought ? &*brought : nullptr);
+    if (brought) {
+        maps_ = std::move(brought->maps);
+        for (const auto& map : maps_) if (map.view) context_->GenerateMips(map.view.Get());
+    } else for (auto& image : model_.images) {
         maps_.push_back(image.picture.rgba.empty() ? Texture{} : upload(image.picture, image.texel, true));
         image.picture = {};
     }

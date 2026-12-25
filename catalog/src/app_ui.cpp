@@ -48,12 +48,17 @@ void state_mark(ImDrawList* draw, ImVec2 middle, float radius, const Counted& pi
     if (!finished) draw->AddCircle(middle, radius, kAccent, 0, std::max(1.f, radius * .22f));
 }
 
-// Something is being made: a ring with a light that goes round in small steps. What waits for its turn stands still, dim.
+float round_now() {   // 0 to 1 again and again: how far a sign has come on its way round, by the clock and not by the picture
+    constexpr double kRound = 1.6;   // seconds
+    return static_cast<float>(std::fmod(ImGui::GetTime(), kRound) / kRound);
+}
+
+// Something is being made: a ring with a light that goes round. What waits for its turn stands still, dim.
 void work_sign(ImDrawList* draw, ImVec2 middle, float radius, bool waiting) {
     const float thick = std::max(1.f, radius * .34f);
     draw->AddCircle(middle, radius, kEmpty, 0, thick);
     if (waiting) { draw->AddCircleFilled(middle, radius * .32f, kDim); return; }
-    const float from = static_cast<float>(GetTickCount64() / 200 % 8) * IM_PI / 4;
+    const float from = round_now() * 2 * IM_PI;
     draw->PathArcTo(middle, radius, from, from + IM_PI * .7f);
     draw->PathStroke(kAccent, thick * 1.3f);
 }
@@ -171,7 +176,7 @@ void App::tab_bar(float width, float height) {
     const float little = ImGui::GetStyle().FontSizeBase * .82f, edge = px(16);
     float x = px(8);
     for (const char* area : kAreas) {
-        const auto count = std::to_string(arrange(library_, filter_, order_, area).size());
+        const auto count = std::to_string(arranged(area).size());
         ImGui::PushFont(bold(), 0);
         const auto name = ImGui::CalcTextSize(area);
         ImGui::PopFont();
@@ -202,8 +207,8 @@ void App::work_line(float from, float width, float height) {
     const double now = seconds_now();
     const float y = std::round((height - ImGui::GetTextLineHeight()) / 2), gap = px(18);
     const auto name_of = [&](const std::string& item) {
-        const auto at = std::find_if(library_.entries.begin(), library_.entries.end(), [&](const Entry& e) { return e.id == item; });
-        return at != library_.entries.end() ? at->name : item.substr(item.find_last_of('/') + 1);
+        const auto at = std::find_if(library_->entries.begin(), library_->entries.end(), [&](const Entry& e) { return e.id == item; });
+        return at != library_->entries.end() ? at->name : item.substr(item.find_last_of('/') + 1);
     };
     const auto told = [&](const Change& c) { return (c.piece.empty() ? name_of(c.item) : c.piece) + ": " + c.text + ", " + clock_of(c.time); };
     float x = from, end = width - px(14);
@@ -281,8 +286,9 @@ const App::Tile* App::tile(const Entry& entry, const Listed& model) {
     const auto file = tile_file(model);
     if (file.empty()) return nullptr;
     auto [at, fresh] = tiles_.try_emplace(file.string());
-    if (fresh) {
+    if (fresh || (at->second.old && !at->second.loading)) {
         at->second.loading = true;
+        at->second.old = false;
         pictures_->post([this, file, key = file.string()]() -> Worker::Apply {
             std::error_code none;
             const auto time = std::filesystem::last_write_time(file, none);
@@ -293,6 +299,7 @@ const App::Tile* App::tile(const Entry& entry, const Listed& model) {
                 t.loading = false;
                 t.time = found ? time : std::filesystem::file_time_type{};
                 if (read) t.texture = renderer_.upload(*read, Texel::Color, true);
+                else t.texture = {};
             };
         });
     }
@@ -419,8 +426,8 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
                 draw->AddRectFilled({left, y}, {left + piece, y + px(4)}, s.share > 0 ? kEmpty : step_color(s), px(1.5f));
                 if (s.share > 0) draw->AddRectFilled({left, y}, {left + std::max(px(2), piece * s.share), y + px(4)}, kAccent, px(1.5f));   // as many of its pieces as have passed it
                 if (std::any_of(at_work.begin(), at_work.end(), [&](const Job* j) { return !j->waiting && step_of(m, j->step) == static_cast<int>(&s - m.steps.data()); })) {   // the step in work: a light runs through it
-                    const float light = piece * .3f, from = left + (piece - light) * static_cast<float>(GetTickCount64() / 200 % 8) / 7;
-                    draw->AddRectFilled({from, y - px(1)}, {from + light, y + px(5)}, kText, px(2));
+                    const float light = piece * .3f, end_ = left + (piece + light) * round_now(), from = std::max(left, end_ - light), to = std::min(left + piece, end_);   // it comes in at the left end and goes out at the right one
+                    if (to > from) draw->AddRectFilled({from, y - px(1)}, {to, y + px(5)}, kText, px(2));
                 }
                 left += piece + gap;
             }
@@ -455,10 +462,10 @@ void App::list_column(ImVec2 at, ImVec2 size) {
     if (ImGui::Combo("##order", &order, orders, 4)) order_ = static_cast<Order>(order);
     ImGui::BeginChild("rows");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(1)});
-    const auto shown = arrange(library_, filter_, order_, area_);
+    const auto& shown = arranged(area_);
     std::string wanted;
     const Entry* before = nullptr;
-    const bool grouped = !library_.groups.empty();
+    const bool grouped = !library_->groups.empty();
     bool closed = false;
     for (const auto* e : shown) {
         if (grouped && (!before || before->group != e->group)) closed = group_title(e->group, shown);
@@ -471,7 +478,7 @@ void App::list_column(ImVec2 at, ImVec2 size) {
             for (const auto& m : e->models) if (row(*e, m, true, m.piece == piece_)) wanted = e->id + '/' + m.piece;
         ImGui::PopID();
     }
-    if (shown.empty()) ImGui::TextDisabled(library_.entries.empty() ? "The list is being made." : filter_.empty() ? "Nothing here yet." : "Nothing matches the filter.");
+    if (shown.empty()) ImGui::TextDisabled(library_->entries.empty() ? "The list is being made." : filter_.empty() ? "Nothing here yet." : "Nothing matches the filter.");
     ImGui::PopStyleVar();
     ImGui::EndChild();
     ImGui::End();
@@ -687,14 +694,19 @@ void App::middle(ImVec2 at, ImVec2 size) {
 
 void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     View now = asked;
-    const bool swings = renderer_.move_cloth(now, passed_, animating() ? speed : 0);
     const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
+    if (renderer_.away()) {   // the next model is on its way to the card
+        if (drawn_ && !model_changed_) GetWindowDrawList()->AddImage(reinterpret_cast<ImTextureID>(drawn_), at, {at.x + w, at.y + h});
+        return;
+    }
+    const bool swings = renderer_.move_cloth(now, passed_, animating() ? speed : 0);
     const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
     const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging
     const bool held = drawn_scale_ < 1 && in_hand;   // a hand that rests for a moment is still turning the model
     const float scale = solid && !model_changed_ && !resized && (moved || held) ? kUpscales[upscale_].scale : 1;
     if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
     if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
+        const Tempo::In part(tempo_, Tempo::Model);
         try {
             drawn_ = renderer_.draw(now, w, h, scale);
         } catch (const std::runtime_error&) {   // the card is full, a generator may be at work on it: the studio needs much less
@@ -874,8 +886,9 @@ void App::counts(ImVec2 at, float width) {
 
 const App::Tile* App::thumbnail(const Shot& shot, int side) {
     auto [at, fresh] = shots_.try_emplace((root_ / wide(shot.path)).string());
-    if (fresh) {
+    if (fresh || (at->second.old && !at->second.loading)) {
         at->second.loading = true;
+        at->second.old = false;
         pictures_->post([this, side, request = shots_load_.load(), key = at->first, file = root_ / wide(shot.path)]() -> Worker::Apply {
             if (shots_load_ != request) return {};
             std::error_code none;
@@ -888,6 +901,7 @@ const App::Tile* App::thumbnail(const Shot& shot, int side) {
                 t.loading = false;
                 t.time = found ? time : std::filesystem::file_time_type{};
                 if (read) t.texture = renderer_.upload(*read, Texel::Data, true);
+                else t.texture = {};
             };
         });
     }

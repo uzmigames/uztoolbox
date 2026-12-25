@@ -15,7 +15,8 @@
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
-//   UzCatalog --hidden-run S --report out.json           the window loop without showing it: frames and CPU, playing/idle/minimised
+//   UzCatalog --hidden-run S --report out.json [--tour]  the window loop without showing it: frames, CPU and what held up the drawing, playing/idle/minimised;
+//                                                        the tour goes on with a sign that turns, a list that is read again, other models and the pictures of their steps
 #include "app.hpp"
 
 #include <nlohmann/json.hpp>
@@ -49,7 +50,7 @@ std::string narrow(const wchar_t* text) {
 
 Arguments parse() {
     static const std::set<std::string> valued{"root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every"},
-        plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion"};
+        plain{"ui", "skeleton", "grid", "backdrop", "check", "root-motion", "tour"};
     int count = 0;
     LPWSTR* list = CommandLineToArgvW(GetCommandLineW(), &count);
     Arguments out;
@@ -89,11 +90,6 @@ template <class T> T choose(const std::string& value, const std::vector<std::pai
 
 Tab tab_of(const Arguments& a) { return choose<Tab>(a.get("tab"), {{"model", Tab::Model}, {"process", Tab::Process}, {"screenshots", Tab::Screenshots}, {"render", Tab::Render}}); }
 
-void settle(App& app) {   // windowless: until every load is on the card
-    while (!app.settled()) { Sleep(1); app.poll(); }
-    app.poll();
-}
-
 double milliseconds(LONGLONG from) {
     LARGE_INTEGER now, frequency;
     QueryPerformanceCounter(&now);
@@ -101,21 +97,6 @@ double milliseconds(LONGLONG from) {
     return static_cast<double>(now.QuadPart - from) * 1000 / frequency.QuadPart;
 }
 LONGLONG ticks() { LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
-
-void ui_picture(App& app, const std::filesystem::path& file, int width, int height) {
-    auto& r = app.renderer();
-    const CD3D11_TEXTURE2D_DESC d(DXGI_FORMAT_R8G8B8A8_UNORM, width, height, 1, 1, D3D11_BIND_RENDER_TARGET);
-    Com<ID3D11Texture2D> screen;
-    Com<ID3D11RenderTargetView> target;
-    if (FAILED(r.device()->CreateTexture2D(&d, nullptr, &screen)) || FAILED(r.device()->CreateRenderTargetView(screen.Get(), nullptr, &target)))
-        throw std::runtime_error("no memory for the picture");
-    for (int i = 0; i < 6 || (i < 300 && r.unfinished()); ++i) {   // the first frames find out what the list needs
-        app.draw_frame(target.Get(), width, height, 0);
-        settle(app);
-        app.light_set();
-    }
-    write_png(file, r.read_back(screen.Get()));
-}
 
 int moves_picture(App& app, const Arguments& a, int width, int height) {
     app.show_area(kAreas[1]);
@@ -142,7 +123,7 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
         if (std::sscanf(a.get("eye").c_str(), "%f,%f,%f", &yaw, &pitch, &away) != 3) throw std::runtime_error("--eye takes yaw,pitch,metres");
         room.turn_eye(yaw / 57.29578f, pitch / 57.29578f, away);
     }
-    ui_picture(app, wide(a.get("screenshot")), width, height);
+    write_png(wide(a.get("screenshot")), picture_of(app, width, height));
     return 0;
 }
 
@@ -306,7 +287,7 @@ int screenshot(App& app, const Arguments& a) {
         const auto colon = t.find(':');
         app.open_texture(t.substr(0, colon), colon == std::string::npos ? 0 : choose<int>(t.substr(colon + 1), {{"r", 1}, {"g", 2}, {"b", 3}}));
     }
-    ui_picture(app, file, width, height);
+    write_png(file, picture_of(app, width, height));
     return 0;
 }
 
@@ -368,7 +349,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const bool windowless = a.has("screenshot") || a.has("check") || a.has("switches");
         quiet = windowless || a.has("hidden-run");
         const auto root = find_root(a);
-        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"));
+        if (!windowless) return run_window(root, a.get("model"), std::stod(a.get("hidden-run", "0")), wide(a.get("report")), a.has("tab") ? std::optional(tab_of(a)) : std::nullopt, a.get("moves"), a.has("tour"));
         App app(root, nullptr, 1);
         if (!wide(a.get("model")).has_extension()) app.read_index();
         if (a.has("check")) return check_all(app);
