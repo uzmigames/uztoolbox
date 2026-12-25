@@ -337,6 +337,7 @@ const std::vector<Family>& families() {
         rig_family(),
         export_family(),
         fbx_family(),
+        blend_family(),
         production_family(),
         delivery_family(),
     };

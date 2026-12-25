@@ -13,6 +13,7 @@ Family hair_family();  // src/ops_hair.cpp: hair.contracts, hair.atlas, hair.car
 Family rig_family();  // src/ops_rig.cpp: rig.validate_skeleton, rig.weights, rig.weights_masked, rig.weights_transfer, rig.rom, rig.rom_evidence
 Family export_family();  // src/ops_export.cpp: export.skinned_glb, export.textured_glb, export.skinned_textured_glb
 Family fbx_family();  // src/fbx_ops.cpp: export.fbx, import.fbx
+Family blend_family();  // src/blend_ops.cpp: export.blend
 Family production_family();  // src/ops_production.cpp: production.inspect
 Family delivery_family();  // src/ops_delivery.cpp: delivery.consolidate
 } // namespace uzasset::ops
