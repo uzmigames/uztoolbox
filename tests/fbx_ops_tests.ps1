@@ -1,5 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe, [Parameter(Mandatory = $true)][string]$Fixture)
-# export.fbx through the program: the 'op' command and the HTTP job service give the same files; the report names every
+# import.fbx gives the scene back that export.fbx wrote. export.fbx through the program: the 'op' command and the HTTP job service give the same files; the report names every
 # file with its hash and what the reading back found; a broken scene and an existing output directory are refused and
 # write nothing. The content of the files is the matter of fbx_tests.
 
@@ -51,6 +51,19 @@ try {
     Check ((Export 'cut.uzscene' 'c') -ne 0 -and $said -match 'runs out of the block') 'a broken scene is refused'
     Check (-not (Test-Path -LiteralPath (Join-Path $work 'c'))) 'a refused scene writes nothing'
 
+    $said = & $Exe op import.fbx (Join-Path $work 'a/SKM_Tube.fbx') --output-dir (Join-Path $work 'back') 2>&1 | Out-String
+    Check ($LASTEXITCODE -eq 0) "the tube is read: $said"
+    $back = Report 'back'
+    Check ($back.diagnostics_pass -and $back.files[0] -eq 'SKM_Tube.uzscene' -and $back.document.sha256 -eq (Hash (Join-Path $work 'back/SKM_Tube.uzscene'))) 'the report names the document'
+    Check ($back.summary.vertices -eq 20 -and $back.summary.bones -eq 3 -and $back.meshes[0].weights -eq 36) 'the summary counts what was read'
+    Copy-Item -LiteralPath (Join-Path $work 'back/SKM_Tube.uzscene') -Destination (Join-Path $root 'back.uzscene')
+    Check ((Export 'back.uzscene' 'again') -eq 0) "what was read is written again: $said"
+    $null = & $Exe op import.fbx (Join-Path $work 'a/A_Tube_turn.fbx') --output-dir (Join-Path $work 'clip')
+    $clip = Report 'clip'
+    Check ($LASTEXITCODE -eq 0 -and $clip.clips[0].frames -eq 12 -and $clip.clips[0].fps -eq 30 -and $clip.summary.name -eq 'A_Tube_turn') 'a clip is read with its frames, under the name of its file'
+    $said = & $Exe op import.fbx (Join-Path $root 'tube.uzscene') --output-dir (Join-Path $work 'no') 2>&1 | Out-String
+    Check ($LASTEXITCODE -ne 0 -and $said -match 'refused by ufbx' -and -not (Test-Path -LiteralPath (Join-Path $work 'no'))) 'what is no FBX is refused and writes nothing'
+
     # The job service: a .uzscene is an input like any other.
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $listener.Start()
     $port = $listener.LocalEndpoint.Port; $listener.Stop()
@@ -65,8 +78,8 @@ try {
         try { $null = Invoke-RestMethod "http://127.0.0.1:$port/health" @call; break }
         catch { if ($timer.Elapsed.TotalSeconds -gt 10) { throw 'The service does not answer' }; Start-Sleep -Milliseconds 50 }
     }
-    function Job([string]$Scene, [string]$Key) {
-        $body = @{ schema_version = 1; operation = 'export.fbx'; operation_version = 1; idempotency_key = $Key; input = $Scene; source_sha256 = (Hash (Join-Path $root $Scene)) }
+    function Job([string]$Scene, [string]$Key, [string]$Operation = 'export.fbx') {
+        $body = @{ schema_version = 1; operation = $Operation; operation_version = 1; idempotency_key = $Key; input = $Scene; source_sha256 = (Hash (Join-Path $root $Scene)) }
         $job = Invoke-RestMethod "http://127.0.0.1:$port/v1/jobs" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json) @call
         $timer = [Diagnostics.Stopwatch]::StartNew()
         while ($job.state -notin @('succeeded', 'failed', 'cancelled')) {
@@ -81,6 +94,9 @@ try {
     $want = @($a.verification.files | ForEach-Object { "$($_.file) $($_.sha256)" } | Sort-Object) -join ';'
     Check ((@($job.outputs | ForEach-Object { "$($_.name) $($_.sha256)" } | Sort-Object) -join ';') -eq $want) 'the job writes the bytes of the command'
     Check ((Job 'cut.uzscene' 'cut-1').state -eq 'failed') 'a broken scene fails its job'
+    Copy-Item -LiteralPath (Join-Path $work 'a/SKM_Tube.fbx') -Destination (Join-Path $root 'tube.fbx')
+    $job = Job 'tube.fbx' 'tube-2' 'import.fbx'
+    Check ($job.state -eq 'succeeded' -and $job.outputs[0].sha256 -eq $back.document.sha256) 'an .fbx is an input of a job, with the same result'
     Write-Output "FBX operation checks passed: $count"
 } finally {
     if ($server) {

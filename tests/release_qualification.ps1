@@ -528,6 +528,15 @@ try {
     Write-Json (Join-Path $entrega 'entrega.json') ([ordered]@{ schema = 'uzasset.delivery-manifest/1'; name = 'Tubo'
         skeleton = 'esqueleto.json'; pieces = @([ordered]@{ name = 'tubo'; mesh = 'tubo.glb'; weights = 'pesos.json'
             materials = @([ordered]@{ domain = 0; name = 'MI_Tubo' }) }) })
+    # The import smoke: one triangle in a text FBX, Y-up, in centimetres.
+    $triangle = Join-Path $fixtures 'triângulo.fbx'
+    $axis = { param([string]$Name, [int]$Value) "  P: `"$Name`", `"int`", `"Integer`", `"`",$Value" }
+    [IO.File]::WriteAllLines($triangle, @('; FBX 7.4.0 project file', 'FBXHeaderExtension:  {', ' FBXHeaderVersion: 1003', ' FBXVersion: 7400', '}',
+        'GlobalSettings:  {', ' Version: 1000', ' Properties70:  {', (& $axis 'UpAxis' 1), (& $axis 'UpAxisSign' 1), (& $axis 'FrontAxis' 2),
+        (& $axis 'FrontAxisSign' 1), (& $axis 'CoordAxis' 0), (& $axis 'CoordAxisSign' 1), '  P: "UnitScaleFactor", "double", "Number", "",1', ' }', '}',
+        'Objects:  {', ' Geometry: 1, "Geometry::Triangulo", "Mesh" {', '  Vertices: *9 {', '   a: 0,0,0,100,0,0,0,100,0', '  }',
+        '  PolygonVertexIndex: *3 {', '   a: 0,1,-3', '  }', ' }', ' Model: 2, "Model::Triangulo", "Mesh" {', '  Version: 232', ' }', '}',
+        'Connections:  {', ' C: "OO",2,0', ' C: "OO",1,2', '}'))
     # One operation per registered namespace; each must complete (exit 0 clean, or 2 diagnostics found) and publish
     # its report. The grid uses the UDIM convention every operation reads (glTF v = 1 - v_udim; asset.inspect too since
     # 2026-10-20). Exit 2 still counts: a smoke run proves execution and publication, not a clean asset.
@@ -543,6 +552,7 @@ try {
         'hair'       = @{ op = 'hair.lod'; args = @('--source', "curves=$(Join-Path $fixtures 'curvas.json')", '--card-ratio', '0.5'); dir = 'cabelo' }
         'export'     = @{ op = 'export.skinned_glb'; args = @('--source', "mesh=$tube", '--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')",
             '--source', "weights=$(Join-Path $pesos 'weights.json')"); dir = 'exportação' }
+        'import'     = @{ op = 'import.fbx'; args = @($triangle); dir = 'importação' }
         'rig'        = @{ op = 'rig.validate_skeleton'; args = @('--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')"); report = 'esqueleto.json' }
         'delivery'   = @{ op = 'delivery.consolidate'; args = @('--source', "manifest=$(Join-Path $entrega 'entrega.json')"); dir = 'entrega' }
         'production' = @{ op = 'production.inspect'; args = @('--source', "log=$(Join-Path $fixtures 'produção/Creatures/Undead/Ghoul/Project/production.json')",

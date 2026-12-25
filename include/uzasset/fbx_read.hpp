@@ -23,18 +23,25 @@ struct FileFacts {
     std::size_t animated_nodes{}, curves{};
     std::vector<double> key_times;             // seconds, when every curve has the same keys; otherwise empty
     bool keys_differ{};
+    std::size_t keys_off_frames{};             // keys that lie between two frames: a clip sampled on its frames misses them
+    std::vector<double> clip_starts;           // seconds, of each clip
     double bind_place_mm{}, bind_turn_deg{};   // the bind matrices against the rest pose of the same file
     double rest_scale{};                       // the largest distance of a bone's scale at rest from 1
     std::vector<std::string> warnings;
+    std::vector<std::string> not_read;          // what the file has and the scene cannot hold, in words
 };
 
 struct File {
-    Scene scene;  // normals always per corner; bones parents first, each branch to its end
+    // Named after its first mesh object; without a mesh the name is empty. Meshes stand in the world, their objects have no
+    // place of their own. Normals always per corner; bones parents first, each branch to its end. The rest pose is where
+    // the nodes stand without a clip: facts.bind_* says how far the weights were bound from there. A clip starts at 0.
+    Scene scene;
     FileFacts facts;
 };
 
 // samples_per_frame > 1 reads the clip between its keys too: the clip then has that many times the frame rate.
-// Throws std::invalid_argument for a file that ufbx refuses, or whose axes are not Y-up with the front toward +Z.
+// Any right-handed axes and unit. Throws std::invalid_argument for a file that ufbx refuses, for left-handed axes and for a
+// mirrored object, whose polygons would turn inside out.
 File read_fbx(std::string_view bytes, int samples_per_frame = 1);
 
 struct Difference {

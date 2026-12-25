@@ -90,7 +90,7 @@ bool single_source(const ops::Descriptor& d) { return d.sources == std::vector<s
 Json submit_schema(const ops::Descriptor& d) {
     const auto input = [&](std::size_t index) {
         const std::string& kind = ops::source_kind(d, index);
-        const std::string what = kind == "json" ? "a UTF-8 .json file" : kind == "uzscene" ? "a .uzscene file" : "a self-contained .glb";
+        const std::string what = kind == "json" ? "a UTF-8 .json file" : kind == "uzscene" ? "a .uzscene file" : kind == "fbx" ? "an .fbx file" : "a self-contained .glb";
         return Json{{"type", "string"}, {"minLength", 5}, {"maxLength", 1024},
             {"description", "Canonical relative path of " + what + " inside the service root, '/' separators"}};
     };

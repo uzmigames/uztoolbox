@@ -333,6 +333,52 @@ void comparison() {
     near(compare_motion(a, a, moved, moved, 0), 7.5 * 1.1, 1e-6, "a vertex held to three quarters moves by three quarters");
 }
 
+// A triangle in a small text FBX, with the axes, the unit, the scale of the object and the slots that are asked for.
+std::string foreign(const std::string& axes, const std::string& scale, const std::string& unit = "1") {
+    return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n FBXHeaderVersion: 1003\n FBXVersion: 7400\n}\n"
+           "GlobalSettings:  {\n Version: 1000\n Properties70:  {\n" + axes + "  P: \"UnitScaleFactor\", \"double\", \"Number\", \"\"," + unit + "\n }\n}\n"
+           "Objects:  {\n"
+           " Geometry: 1, \"Geometry::Tri\", \"Mesh\" {\n  Vertices: *12 {\n   a: 0,0,0,100,0,0,100,0,100,0,0,100\n  }\n  PolygonVertexIndex: *6 {\n   a: 0,1,-3,0,2,-4\n  }\n"
+           "  LayerElementNormal: 0 {\n   Version: 101\n   Name: \"\"\n   MappingInformationType: \"ByPolygonVertex\"\n   ReferenceInformationType: \"Direct\"\n"
+           "   Normals: *18 {\n    a: 0,0.6,0.8,0,0.6,0.8,0,0.6,0.8,0,0.6,0.8,0,0.6,0.8,0,0.6,0.8\n   }\n  }\n"
+           "  LayerElementMaterial: 0 {\n   Version: 101\n   Name: \"\"\n   MappingInformationType: \"ByPolygon\"\n   ReferenceInformationType: \"IndexToDirect\"\n   Materials: *2 {\n    a: 1,2\n   }\n  }\n"
+           "  Layer: 0 {\n   Version: 100\n   LayerElement:  {\n    Type: \"LayerElementNormal\"\n    TypedIndex: 0\n   }\n   LayerElement:  {\n    Type: \"LayerElementMaterial\"\n    TypedIndex: 0\n   }\n  }\n }\n"
+           " Model: 2, \"Model::Tri\", \"Mesh\" {\n  Version: 232\n  Properties70:  {\n   P: \"Lcl Scaling\", \"Lcl Scaling\", \"\", \"A\"," + scale + "\n  }\n }\n"
+           " Material: 3, \"Material::One\", \"\" {\n  Version: 102\n }\n Material: 4, \"Material::Two\", \"\" {\n  Version: 102\n }\n}\n"
+           "Connections:  {\n C: \"OO\",2,0\n C: \"OO\",1,2\n C: \"OO\",3,2\n C: \"OO\",4,2\n C: \"OO\",3,2\n}\n";
+}
+
+std::string axes_of(int up, int up_sign, int front, int front_sign, int right, int right_sign) {
+    std::string out;
+    const auto say = [&](const char* name, int value) { out += std::string("  P: \"") + name + "\", \"int\", \"Integer\", \"\"," + std::to_string(value) + "\n"; };
+    say("UpAxis", up), say("UpAxisSign", up_sign), say("FrontAxis", front), say("FrontAxisSign", front_sign), say("CoordAxis", right), say("CoordAxisSign", right_sign);
+    return out;
+}
+
+// Files that other programs write: every axis and unit ends in the frame of the scene.
+void other_files() {
+    const auto is = [](const Double3& have, const Double3& want, const std::string& what) {
+        for (std::size_t i = 0; i < 3; ++i) near(have[i], want[i], 1e-12, what);
+    };
+    const Scene z = read_fbx(foreign(axes_of(2, 1, 1, -1, 0, 1), "1,1,1", "2.54")).scene;
+    is(z.meshes.at(0).positions.at(2), {2.54, 0, 2.54}, "a Z-up file in inches");
+    is(z.meshes[0].corner_normals.at(0), {0, 0.6, 0.8}, "its normal");
+    const Scene y = read_fbx(foreign(axes_of(1, 1, 2, 1, 0, 1), "1,1,1")).scene;
+    is(y.meshes.at(0).positions.at(2), {1, -1, 0}, "a Y-up file");
+    is(y.meshes[0].corner_normals.at(0), {0, -0.8, 0.6}, "its normal");
+    const Scene x = read_fbx(foreign(axes_of(1, 1, 0, 1, 2, -1), "1,1,1")).scene;
+    is(x.meshes.at(0).positions.at(1), {0, -1, 0}, "a file whose front looks along X");
+    is(x.meshes[0].positions.at(3), {-1, 0, 0}, "its left side");
+    const Scene stretched = read_fbx(foreign(axes_of(2, 1, 1, -1, 0, 1), "1,1,2")).scene;
+    is(stretched.meshes.at(0).positions.at(2), {1, 0, 2}, "an uneven scale");
+    is(stretched.meshes[0].corner_normals.at(0), {0, 0.6 / std::hypot(0.6, 0.4), 0.4 / std::hypot(0.6, 0.4)}, "a normal stays upright on its surface");
+    refused([] { read_fbx(foreign(axes_of(2, 1, 1, -1, 0, 1), "-1,1,1")); }, "a mirrored object", "mirrored");
+    refused([] { read_fbx(foreign(axes_of(2, 1, 1, 1, 0, 1), "1,1,1")); }, "a left-handed file", "left-handed");
+    const Mesh& m = z.meshes[0];
+    check(m.materials.size() == 2 && z.materials[m.materials[m.face_materials.at(0)]].name == "Two" && z.materials[m.materials[m.face_materials.at(1)]].name == "One", "two slots with one material become one");
+    parse_scene(serialize_scene([&] { Scene named = z; named.name = "Tri"; return named; }()));
+}
+
 void save(const std::filesystem::path& path, const std::string& bytes) {
     std::ofstream out(path, std::ios::binary);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -357,6 +403,7 @@ int main(int argc, char** argv) {
         packing();
         root();
         comparison();
+        other_files();
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';
         ++failures;

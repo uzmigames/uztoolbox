@@ -8,6 +8,8 @@
 #include <memory>
 #include <stdexcept>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
 namespace uzasset::fbx {
 namespace {
@@ -20,11 +22,19 @@ Mat4 row_major(const ufbx_matrix& m) {
     return {m.m00, m.m01, m.m02, m.m03, m.m10, m.m11, m.m12, m.m13, m.m20, m.m21, m.m22, m.m23, 0, 0, 0, 1};
 }
 
-// From the world of the file (Y-up, its unit) to the world of the scene (Z-up, metres).
-Mat4 to_scene(const Mat4& m, double unit) {
-    static constexpr Mat4 turn{1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1};
-    Mat4 out = multiply(turn, m);
-    for (const std::size_t i : {3, 7, 11}) out[i] *= unit;
+// The turn from the axes of the file to those of the scene: right becomes +X, up +Z, and the front looks toward -Y.
+Mat4 turn_of(const ufbx_coordinate_axes& axes) {
+    Mat4 out{};
+    out[15] = 1;
+    const auto row = [&](std::size_t r, ufbx_coordinate_axis axis, double sign) {
+        if (axis < UFBX_COORDINATE_AXIS_POSITIVE_X || axis > UFBX_COORDINATE_AXIS_NEGATIVE_Z) throw std::invalid_argument("FBX: the file does not say its axes");
+        out[r * 4 + static_cast<std::size_t>(axis) / 2] = axis % 2 ? -sign : sign;
+    };
+    row(0, axes.right, 1);
+    row(1, axes.front, -1);
+    row(2, axes.up, 1);
+    const double size = out[0] * (out[5] * out[10] - out[6] * out[9]) - out[1] * (out[4] * out[10] - out[6] * out[8]) + out[2] * (out[4] * out[9] - out[5] * out[8]);
+    if (size < 0.5) throw std::invalid_argument("FBX: a left-handed file is not read");
     return out;
 }
 
@@ -72,10 +82,17 @@ const char* kind_of(const ufbx_node* n) {
 struct Loaded {
     std::unique_ptr<ufbx_scene, decltype(&ufbx_free_scene)> scene{nullptr, &ufbx_free_scene};
     double unit{};
+    Mat4 turn{};
     std::vector<const ufbx_node*> bones;
     std::unordered_map<const ufbx_node*, int> index;
 
-    Mat4 world(const ufbx_matrix& m) const { return to_scene(row_major(m), unit); }
+    // From the world of the file (its axes, its unit) to the world of the scene (Z-up, metres).
+    Mat4 to_scene(const Mat4& m) const {
+        Mat4 out = multiply(turn, m);
+        for (const std::size_t i : {3, 7, 11}) out[i] *= unit;
+        return out;
+    }
+    Mat4 world(const ufbx_matrix& m) const { return to_scene(row_major(m)); }
 };
 
 Material read_material(const ufbx_material* m) {
@@ -111,10 +128,17 @@ Mesh read_mesh(const Loaded& in, const ufbx_node* node, Scene& scene, std::unord
         return Double3{world[0] * v.x + world[1] * v.y + world[2] * v.z + world[3], world[4] * v.x + world[5] * v.y + world[6] * v.z + world[7],
                        world[8] * v.x + world[9] * v.y + world[10] * v.z + world[11]};
     };
-    // Directions: the objects of the pipeline carry a turn and one scale, so the matrix without its length is enough.
-    Mat4 turn = world;
-    take_scale(turn);
-    const auto direction = [&](const ufbx_vec3& v) {
+    // Directions along the surface follow the matrix; normals follow its cofactors, which differ under an uneven scale.
+    // Their length is of no matter: direction() makes it 1.
+    const Mat4& along = world;
+    Mat4 across{};
+    for (std::size_t r = 0; r < 3; ++r)
+        for (std::size_t c = 0; c < 3; ++c) {
+            const std::size_t p = (r + 1) % 3, q = (r + 2) % 3, u = (c + 1) % 3, w = (c + 2) % 3;
+            across[r * 4 + c] = world[p * 4 + u] * world[q * 4 + w] - world[p * 4 + w] * world[q * 4 + u];
+        }
+    if (world[0] * across[0] + world[1] * across[1] + world[2] * across[2] < 0) throw std::invalid_argument("FBX: object " + out.node + " is mirrored");
+    const auto direction = [](const Mat4& turn, const ufbx_vec3& v) {
         const Double3 d{turn[0] * v.x + turn[1] * v.y + turn[2] * v.z, turn[4] * v.x + turn[5] * v.y + turn[6] * v.z, turn[8] * v.x + turn[9] * v.y + turn[10] * v.z};
         const double n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         return n > 0 ? Double3{d[0] / n, d[1] / n, d[2] / n} : d;
@@ -129,17 +153,17 @@ Mesh read_mesh(const Loaded& in, const ufbx_node* node, Scene& scene, std::unord
     }
     const std::size_t corners = out.corners.size();
     if (m->vertex_normal.exists)
-        for (std::size_t c = 0; c < corners; ++c) out.corner_normals.push_back(direction(ufbx_get_vertex_vec3(&m->vertex_normal, c)));
+        for (std::size_t c = 0; c < corners; ++c) out.corner_normals.push_back(direction(across, ufbx_get_vertex_vec3(&m->vertex_normal, c)));
     if (m->vertex_tangent.exists && m->vertex_bitangent.exists && m->vertex_normal.exists)
         for (std::size_t c = 0; c < corners; ++c) {
-            const Double3 t = direction(ufbx_get_vertex_vec3(&m->vertex_tangent, c)), b = direction(ufbx_get_vertex_vec3(&m->vertex_bitangent, c));
+            const Double3 t = direction(along, ufbx_get_vertex_vec3(&m->vertex_tangent, c)), b = direction(along, ufbx_get_vertex_vec3(&m->vertex_bitangent, c));
             const Double3& n = out.corner_normals[c];
             const double side = (n[1] * t[2] - n[2] * t[1]) * b[0] + (n[2] * t[0] - n[0] * t[2]) * b[1] + (n[0] * t[1] - n[1] * t[0]) * b[2];
             out.corner_tangents.push_back({t[0], t[1], t[2], side < 0 ? -1.0 : 1.0});
         }
     for (std::size_t i = 0; i < m->uv_sets.count; ++i) {
         const ufbx_uv_set& set = m->uv_sets.data[i];
-        UvLayer layer{text(set.name), {}};
+        UvLayer layer{set.name.length ? text(set.name) : "UVMap", {}};
         for (std::size_t c = 0; c < corners; ++c) {
             const ufbx_vec2 v = ufbx_get_vertex_vec2(&set.vertex_uv, c);
             layer.values.push_back({v.x, v.y});
@@ -148,25 +172,34 @@ Mesh read_mesh(const Loaded& in, const ufbx_node* node, Scene& scene, std::unord
     }
     for (std::size_t i = 0; i < m->color_sets.count; ++i) {
         const ufbx_color_set& set = m->color_sets.data[i];
-        ColorLayer layer{text(set.name), {}};
+        ColorLayer layer{set.name.length ? text(set.name) : "Color", {}};
         for (std::size_t c = 0; c < corners; ++c) {
             const ufbx_vec4 v = ufbx_get_vertex_vec4(&set.vertex_color, c);
             layer.values.push_back({v.x, v.y, v.z, v.w});
         }
         out.color_layers.push_back(std::move(layer));
     }
+    std::vector<std::uint32_t> slots;  // of the file; two that hold one material become one
     for (std::size_t i = 0; i < node->materials.count; ++i) {
         const auto [it, fresh] = materials.try_emplace(node->materials.data[i], static_cast<std::uint32_t>(scene.materials.size()));
         if (fresh) scene.materials.push_back(read_material(node->materials.data[i]));
-        out.materials.push_back(it->second);
+        const auto have = std::find(out.materials.begin(), out.materials.end(), it->second);
+        slots.push_back(static_cast<std::uint32_t>(have - out.materials.begin()));
+        if (have == out.materials.end()) out.materials.push_back(it->second);
     }
-    if (!out.materials.empty() && m->face_material.count) out.face_materials.assign(m->face_material.data, m->face_material.data + m->face_material.count);
+    if (!slots.empty())
+        for (std::size_t f = 0; f < m->face_material.count; ++f) {
+            const std::uint32_t slot = m->face_material.data[f];
+            if (slot >= slots.size()) throw std::invalid_argument("FBX: a polygon of " + out.name + " names a slot that does not exist");
+            out.face_materials.push_back(slots[slot]);
+        }
     for (std::size_t f = 0; f < m->face_smoothing.count; ++f) out.face_smooth.push_back(m->face_smoothing.data[f] ? 1 : 0);
     if (m->skin_deformers.count) {
         std::vector<std::vector<SkinWeight>> held(m->num_vertices);
         const ufbx_skin_deformer* skin = m->skin_deformers.data[0];
         for (std::size_t k = 0; k < skin->clusters.count; ++k) {
             const ufbx_skin_cluster* cluster = skin->clusters.data[k];
+            if (!cluster->bone_node) continue;
             const auto bone = static_cast<std::uint32_t>(in.index.at(cluster->bone_node));
             for (std::size_t w = 0; w < cluster->num_weights; ++w) {
                 if (cluster->vertices.data[w] >= held.size()) throw std::invalid_argument("FBX: a weight of " + out.name + " names a vertex that does not exist");
@@ -198,10 +231,9 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
         throw std::invalid_argument(std::string("FBX refused by ufbx: ") + why);
     }
     const ufbx_scene& s = *in.scene;
-    const ufbx_coordinate_axes axes = s.settings.axes;
-    if (axes.right != UFBX_COORDINATE_AXIS_POSITIVE_X || axes.up != UFBX_COORDINATE_AXIS_POSITIVE_Y || axes.front != UFBX_COORDINATE_AXIS_POSITIVE_Z)
-        throw std::invalid_argument("FBX: only Y-up with the front toward +Z is read");
+    in.turn = turn_of(s.settings.axes);
     in.unit = s.settings.unit_meters;
+    if (!(in.unit > 0)) throw std::invalid_argument("FBX: the file does not say its unit");
 
     File out;
     FileFacts& facts = out.facts;
@@ -212,8 +244,13 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
     for (std::size_t i = 0; i < s.root_node->children.count; ++i) facts.top_nodes.push_back(text(s.root_node->children.data[i]->name) + " (" + kind_of(s.root_node->children.data[i]) + ")");
     for (std::size_t i = 0; i < s.metadata.warnings.count; ++i) facts.warnings.push_back(text(s.metadata.warnings.data[i].description));
 
+    // A bone is what the file calls one, and whatever else holds vertices.
+    std::unordered_set<const ufbx_node*> holds;
+    for (std::size_t i = 0; i < s.skin_clusters.count; ++i)
+        if (s.skin_clusters.data[i]->bone_node) holds.insert(s.skin_clusters.data[i]->bone_node);
+    const auto is_bone = [&](const ufbx_node* n) { return n->bone || holds.count(n); };
     const std::function<void(const ufbx_node*)> walk = [&](const ufbx_node* n) {
-        if (n->bone) {
+        if (is_bone(n)) {
             in.index[n] = static_cast<int>(in.bones.size());
             in.bones.push_back(n);
         }
@@ -223,15 +260,18 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
     for (const ufbx_node* n : in.bones) {
         Mat4 rest = in.world(n->node_to_world);
         const Double3 scale = take_scale(rest);
+        rest = nearest_rotation(rest);  // the axes of a stored bone may lean toward each other by a rounding
         for (const double v : scale) facts.rest_scale = std::max(facts.rest_scale, std::abs(v - 1));
-        const auto parent = n->parent ? in.index.find(n->parent) : in.index.end();
-        out.scene.bones.push_back({text(n->name), parent == in.index.end() ? -1 : parent->second, rest});
+        const ufbx_node* above = n->parent;  // nodes that are no bones may lie in between
+        while (above && !in.index.count(above)) above = above->parent;
+        out.scene.bones.push_back({text(n->name), above ? in.index.at(above) : -1, rest});
     }
     for (std::size_t i = 0; i < s.skin_clusters.count; ++i) {
         const ufbx_skin_cluster* c = s.skin_clusters.data[i];
         if (!c->bone_node) continue;
         Mat4 bind = in.world(c->bind_to_world);
         take_scale(bind);
+        bind = nearest_rotation(bind);
         const Mat4& rest = out.scene.bones[static_cast<std::size_t>(in.index.at(c->bone_node))].rest;
         facts.bind_place_mm = std::max(facts.bind_place_mm, place_mm(bind, rest));
         facts.bind_turn_deg = std::max(facts.bind_turn_deg, turn_deg(bind, rest));
@@ -240,16 +280,31 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
     for (std::size_t i = 0; i < s.nodes.count; ++i) {
         const ufbx_node* n = s.nodes.data[i];
         if (!n->mesh) continue;
+        if (!n->mesh->num_vertices || !n->mesh->num_faces) {
+            facts.not_read.push_back("mesh without polygons: " + text(n->name));
+            continue;
+        }
+        if (n->mesh->skin_deformers.count > 1) facts.not_read.push_back("a second set of weights: " + text(n->name));
+        for (std::size_t k = 0; k < n->mesh->blend_deformers.count; ++k)
+            facts.not_read.push_back(std::to_string(n->mesh->blend_deformers.data[k]->channels.count) + " blend shapes: " + text(n->name));
         out.scene.meshes.push_back(read_mesh(in, n, out.scene, materials));
         facts.edges[text(n->name)] = n->mesh->num_edges;
     }
     for (const Mesh& m : out.scene.meshes)
         if (out.scene.name.empty()) out.scene.name = m.node;
 
+    for (const auto& [count, what] : {std::pair{s.cameras.count, "cameras"}, {s.lights.count, "lights"}, {s.lod_groups.count, "groups of levels of detail (their meshes are read)"},
+                                      {s.nurbs_curves.count + s.nurbs_surfaces.count + s.line_curves.count, "curves and curved surfaces"}, {s.cache_deformers.count, "vertex caches"}})
+        if (count) facts.not_read.push_back(std::to_string(count) + " " + what);
+
     for (std::size_t i = 0; i < s.anim_curves.count; ++i) {
         const ufbx_keyframe_list& keys = s.anim_curves.data[i]->keyframes;
         std::vector<double> times;
-        for (std::size_t k = 0; k < keys.count; ++k) times.push_back(keys.data[k].time);
+        for (std::size_t k = 0; k < keys.count; ++k) {
+            times.push_back(keys.data[k].time);
+            const double frame = keys.data[k].time * facts.fps;
+            facts.keys_off_frames += std::abs(frame - std::round(frame)) > 1e-3;
+        }
         if (i == 0) facts.key_times = times;
         else if (times != facts.key_times) facts.keys_differ = true;
     }
@@ -268,6 +323,7 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
         if (in.bones.empty()) continue;
         Clip clip;
         clip.name = text(stack->name);
+        facts.clip_starts.push_back(stack->time_begin);
         clip.fps = facts.fps * samples_per_frame;
         clip.frames = static_cast<std::uint32_t>(std::llround((stack->time_end - stack->time_begin) * clip.fps));
         for (std::uint32_t k = 0; k <= clip.frames; ++k) {
@@ -280,8 +336,8 @@ File read_fbx(std::string_view bytes, int samples_per_frame) {
                     const ufbx_transform part = ufbx_evaluate_transform(stack->anim, n, t);
                     local = multiply(row_major(ufbx_transform_to_matrix(&part)), local);
                     n = n->parent;
-                } while (n && !n->bone);
-                if (!n) local = to_scene(local, in.unit);
+                } while (n && !in.index.count(n));
+                if (!n) local = in.to_scene(local);
                 else
                     for (const std::size_t i : {3, 7, 11}) local[i] *= in.unit;
                 clip.scale.push_back(take_scale(local));

@@ -54,11 +54,11 @@ struct Descriptor {
     std::vector<std::string> capabilities;  // capability and runtime labels
     bool writes_outputs{};                  // writes files into the output directory besides its report
     std::string description;
-    std::vector<std::string> source_kinds;  // aligned with sources: "glb", "json" or "uzscene"; empty = every source is glb
+    std::vector<std::string> source_kinds;  // aligned with sources: "glb", "json", "uzscene" or "fbx"; empty = every source is glb
     TreeEnumerator tree{};                  // set for capability "requires_tree_snapshot": the files to snapshot
 };
 
-// The kind of the source at `index` of the descriptor: "glb", "json" or "uzscene"; also the extension of its file.
+// The kind of the source at `index` of the descriptor: "glb", "json", "uzscene" or "fbx"; also the extension of its file.
 const std::string& source_kind(const Descriptor& descriptor, std::size_t index);
 
 // Unknown parameter, wrong JSON type or value out of range; the message names the parameter.

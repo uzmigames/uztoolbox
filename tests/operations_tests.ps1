@@ -220,7 +220,7 @@ try {
         Check ($operation.version -eq 1 -and $operation.parameters_schema.type -eq 'object' -and
             -not $operation.parameters_schema.additionalProperties -and @($operation.capabilities).Count -ge 2) "registry entry $($operation.name) complete"
         $kinds = @($operation.source_kinds)
-        Check ($kinds.Count -eq @($operation.sources).Count -and @($kinds | Where-Object { $_ -notin @('glb', 'json', 'uzscene') }).Count -eq 0) "registry entry $($operation.name) declares one kind per source"
+        Check ($kinds.Count -eq @($operation.sources).Count -and @($kinds | Where-Object { $_ -notin @('glb', 'json', 'uzscene', 'fbx') }).Count -eq 0) "registry entry $($operation.name) declares one kind per source"
     }
     foreach ($name in @('asset.inspect', 'uv.islands', 'geometry.validate', 'geometry.lod', 'bake.normal_ao')) {
         $entry = @($registry.Json.operations | Where-Object { $_.name -eq $name })[0]
