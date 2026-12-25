@@ -291,10 +291,12 @@ GlbWriteResult write_collision(const CollisionShape& shape, const std::filesyste
 // does not exist in the engine code and is not written.
 //
 // Version handshake: the writer pins the SHA-256 of the four engine headers it follows; check_engine_headers rehashes
-// them in a given engine tree and reports drift per file. A matching pin proves agreement with those headers, never
-// an engine load, which stays an explicit external gate.
+// them in a given engine tree and reports drift per file; describe_engine_drift says it in one line, with the commit and
+// the hashes of both sides. A matching pin proves agreement with those headers, never an engine load, which stays an
+// explicit external gate. At this commit the engine also reads UZMS v3 (an optional UV1 stream, flag 0x2) and the texture
+// formats 6 (BC6H) and 7 (RGBA16F); neither is written here, and v2 and the formats 0 to 5 are read as before.
 
-inline constexpr const char* kUzEngineContractCommit = "bb5b55656ea16dd25700ca66701245da6673df59";
+inline constexpr const char* kUzEngineContractCommit = "de6d24990894af1baf7f5b254986f94bea634996";
 
 struct EngineHeaderPin {
     const char* relative_path;  // under the engine's runtime/ folder
@@ -310,9 +312,12 @@ struct EngineHeaderCheck {
 struct EngineContractCheck {
     bool checked{};  // an engine tree was given
     bool drift{};    // any pinned header missing or different
+    std::string engine_commit;  // what the engine tree has checked out; empty when it is no git checkout
     std::vector<EngineHeaderCheck> headers;
 };
 EngineContractCheck check_engine_headers(const std::filesystem::path& engine_runtime_dir);
+// Empty without drift, else one line: the pinned commit and the engine's, then for each differing header both SHA-256.
+std::string describe_engine_drift(const EngineContractCheck& check);
 
 inline constexpr std::uint32_t kUzMeshMagic = 0x534D5A55;      // "UZMS"
 inline constexpr std::uint32_t kUzMeshVersion = 2;

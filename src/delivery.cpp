@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <memory>
@@ -1503,19 +1504,71 @@ bool plain_relative_file(const std::string& path) {
 } // namespace
 
 const std::vector<EngineHeaderPin>& uzengine_header_pins() {
-    // SHA-256 of the UzEngine runtime headers at kUzEngineContractCommit (computed 2026-11-02 from the read-only tree).
+    // SHA-256 of the UzEngine runtime headers at kUzEngineContractCommit (computed 2026-12-25 from the read-only tree).
     static const std::vector<EngineHeaderPin> pins{
-        {"engine/asset/formats/uzmesh_format.h", "22d13d8d16cce2ef93b5306b71e336b0e99971cc1e9552c82fb51fba54ee08bd", 16401},
-        {"engine/asset/formats/uztexture_format.h", "521aa526f732488fb019d6f27b7824e892d471142c3e8e42185e106d1f2e31d5", 16440},
+        {"engine/asset/formats/uzmesh_format.h", "d2b54b02878fe5948c9edb760b2976d49ddebaac2c6e814501fe686bfacc1a47", 17230},
+        {"engine/asset/formats/uztexture_format.h", "1b82234a3d9756934f96034ea59c42206b7b06a45a3743c7549de1f1249ad106", 17358},
         {"engine/animation/skeleton_io.h", "56eb9cfd8cb9ac3a92735428a2e8a177c1b3c75d35cb28ffeea7f71c2ad7afcf", 5331},
         {"engine/renderer/mesh/vertex.h", "abec04e077477ad4af1380dda189fc9b62a6ac9bf927501179e7573c2ff84a3d", 6592},
     };
     return pins;
 }
 
+namespace {
+
+std::string first_line(const std::filesystem::path& path) {
+    std::ifstream file(path);
+    std::string line;
+    std::getline(file, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line;
+}
+
+bool is_commit(const std::string& s) { return s.size() == 40 && s.find_first_not_of("0123456789abcdef") == std::string::npos; }
+
+// The commit a source tree has checked out, read from its .git without running git; empty when there is none.
+std::string checked_out_commit(std::filesystem::path dir) {
+    std::error_code ec;
+    dir = std::filesystem::absolute(dir, ec).lexically_normal();
+    while (!std::filesystem::exists(dir / ".git", ec)) {
+        if (dir == dir.parent_path()) return {};
+        dir = dir.parent_path();
+    }
+    auto git = dir / ".git";
+    if (std::filesystem::is_regular_file(git, ec)) {  // a worktree or a submodule: "gitdir: <path>"
+        const auto line = first_line(git);
+        if (!line.starts_with("gitdir: ")) return {};
+        git = dir / std::filesystem::path(std::u8string(line.begin() + 8, line.end()));
+    }
+    const auto head = first_line(git / "HEAD");
+    if (is_commit(head)) return head;
+    if (!head.starts_with("ref: ")) return {};
+    const auto ref = head.substr(5), shared = first_line(git / "commondir");
+    const auto common = shared.empty() ? git : git / std::filesystem::path(std::u8string(shared.begin(), shared.end()));
+    if (const auto loose = first_line(common / ref); is_commit(loose)) return loose;
+    std::ifstream packed(common / "packed-refs");
+    for (std::string line; std::getline(packed, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.size() == 41 + ref.size() && line[40] == ' ' && line.ends_with(ref) && is_commit(line.substr(0, 40))) return line.substr(0, 40);
+    }
+    return {};
+}
+
+} // namespace
+
+std::string describe_engine_drift(const EngineContractCheck& check) {
+    if (!check.drift) return {};
+    std::string line = std::string("UzEngine headers differ from the pins: pinned commit ") + kUzEngineContractCommit + ", engine tree at commit " +
+                       (check.engine_commit.empty() ? "unknown (no git checkout)" : check.engine_commit);
+    for (const auto& h : check.headers)
+        if (!h.matches) line += "; " + h.relative_path + " pinned " + h.pinned_sha256 + ", found " + (h.present ? h.actual_sha256 : "no file");
+    return line;
+}
+
 EngineContractCheck check_engine_headers(const std::filesystem::path& engine_runtime_dir) {
     EngineContractCheck check;
     check.checked = true;
+    check.engine_commit = checked_out_commit(engine_runtime_dir);
     for (const auto& pin : uzengine_header_pins()) {
         EngineHeaderCheck h;
         h.relative_path = pin.relative_path;

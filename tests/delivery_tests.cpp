@@ -874,6 +874,21 @@ void test_uzengine_formats() {
         const auto altered = check_engine_headers(tree);
         check(altered.drift && altered.headers[0].present && !altered.headers[0].matches && altered.headers[0].actual_sha256.size() == 64,
               "a header with other bytes is drift with its hash reported");
+        // The refusal reads in one line: both commits and both hashes, whatever way git keeps the commit.
+        const std::string loose(40, 'a'), packed(40, 'b');
+        std::filesystem::create_directories(tree / ".git/refs/heads");
+        std::ofstream(tree / ".git/HEAD", std::ios::binary) << "ref: refs/heads/main\n";
+        std::ofstream(tree / ".git/packed-refs", std::ios::binary) << "# pack-refs with: peeled\n" << packed << " refs/heads/main\n";
+        check(check_engine_headers(tree / "engine").engine_commit == packed, "the engine commit from the packed refs, found from a folder below");
+        std::ofstream(tree / ".git/refs/heads/main", std::ios::binary) << loose << "\n";
+        auto drifted = check_engine_headers(tree);
+        const std::string line = describe_engine_drift(drifted);
+        check(drifted.engine_commit == loose && line.find(loose) != std::string::npos && line.find(kUzEngineContractCommit) != std::string::npos &&
+                  line.find(pins[0].sha256) != std::string::npos && line.find(altered.headers[0].actual_sha256) != std::string::npos &&
+                  line.find("no file") != std::string::npos && line.find('\n') == std::string::npos,
+              "the refusal names both commits and both hashes in one line");
+        drifted.drift = false;
+        check(describe_engine_drift(drifted).empty(), "no refusal without drift");
     }
 
     // UZMS static document round trip and the rules on its bytes.

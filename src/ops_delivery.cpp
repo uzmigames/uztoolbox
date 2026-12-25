@@ -812,7 +812,9 @@ Result cook_uzengine_op(const std::map<std::string, fs::path>& sources, const fs
             headers.push_back({{"path", h.relative_path}, {"present", h.present}, {"pinned_sha256", h.pinned_sha256}, {"actual_sha256", h.actual_sha256}, {"matches", h.matches}});
         handshake["checked"] = true;
         handshake["engine_dir"] = utf8(*config.engine_dir);
+        handshake["engine_commit"] = check.engine_commit;
         handshake["drift"] = check.drift;
+        if (check.drift) handshake["refusal"] = delivery::describe_engine_drift(check);
         handshake["headers"] = headers;
         contract_ok = !check.drift;
     }
