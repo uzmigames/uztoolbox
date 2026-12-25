@@ -617,6 +617,53 @@ void material(File& f, std::int64_t id, const Material& m) {
 
 } // namespace
 
+void keep_for_fbx(Scene& scene) {
+    for (Material& m : scene.materials)
+        for (std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map}) map->erase(0, map->rfind('/') + 1);
+    std::vector<char> keep(scene.bones.size());
+    for (std::size_t b = 0; b < keep.size(); ++b) keep[b] = scene.bones[b].deform;
+    for (const Mesh& m : scene.meshes)
+        if (m.skin)
+            for (const SkinWeight& w : m.skin->weights)
+                if (w.weight > 0) keep[w.bone] = 1;
+    for (std::size_t b = keep.size(); b-- > 0;)  // parents stand before their children
+        if (keep[b] && scene.bones[b].parent >= 0) keep[static_cast<std::size_t>(scene.bones[b].parent)] = 1;
+    if (std::all_of(keep.begin(), keep.end(), [](char k) { return k; })) return;
+    std::vector<int> place(keep.size(), -1);
+    std::vector<Bone> bones;
+    for (std::size_t b = 0; b < keep.size(); ++b) {
+        if (!keep[b]) continue;
+        place[b] = static_cast<int>(bones.size());
+        bones.push_back(scene.bones[b]);
+        if (bones.back().parent >= 0) bones.back().parent = place[static_cast<std::size_t>(bones.back().parent)];
+    }
+    for (Mesh& m : scene.meshes) {
+        if (!m.skin) continue;
+        Skin kept;
+        kept.offsets.push_back(0);
+        for (std::size_t v = 0; v + 1 < m.skin->offsets.size(); ++v) {
+            for (std::uint32_t k = m.skin->offsets[v]; k < m.skin->offsets[v + 1]; ++k) {
+                const SkinWeight& w = m.skin->weights[k];
+                if (keep[w.bone]) kept.weights.push_back({static_cast<std::uint32_t>(place[w.bone]), w.weight});
+            }
+            kept.offsets.push_back(static_cast<std::uint32_t>(kept.weights.size()));
+        }
+        m.skin = std::move(kept);
+    }
+    for (Clip& c : scene.clips) {
+        const auto thin = [&](auto& values) {
+            std::size_t to = 0;
+            for (std::size_t i = 0; i < values.size(); ++i)
+                if (keep[i % keep.size()]) values[to++] = values[i];
+            values.resize(to);
+        };
+        thin(c.translation);
+        thin(c.rotation);
+        thin(c.scale);
+    }
+    scene.bones = std::move(bones);
+}
+
 void straighten_root(Scene& scene) {
     for (std::size_t b = 0; b < scene.bones.size(); ++b) {
         Bone& root = scene.bones[b];
@@ -702,6 +749,9 @@ void add_tangents(Scene& scene) {
 std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
     validate_scene(scene);
     if (scene.meshes.empty()) throw std::invalid_argument("The scene has no mesh");
+    for (const Material& m : scene.materials)
+        for (const std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map})
+            if (map->find('/') != std::string::npos) throw std::invalid_argument("material " + m.name + ": a map is written without a folder");
     const double unit = options.metres ? 1.0 : 100.0;
     const bool skinned = std::any_of(scene.meshes.begin(), scene.meshes.end(), [](const Mesh& m) { return m.skin.has_value(); });
     Ids ids;

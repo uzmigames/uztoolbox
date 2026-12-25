@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -25,8 +26,10 @@ struct Material {
     double emissive_factor{0};
     double roughness{0.5};
     double metallic{0};
-    // File names of the maps, without a folder; empty: none.
-    std::string base_color_map, emissive_map, normal_map;
+    // The pictures, relative to the folder of the document, with "/"; empty: none. ORM: occlusion, roughness, metallic.
+    std::string base_color_map, emissive_map, normal_map, orm_map;
+    std::optional<double> alpha_cutoff;  // the alpha of the base colour cuts below this; none: opaque
+    bool two_sided{};
 };
 
 struct UvLayer {
@@ -49,6 +52,16 @@ struct Skin {
     std::vector<SkinWeight> weights;
 };
 
+// One number for each vertex or polygon: which material, which part, stiff or not.
+struct Attribute {
+    enum class Domain { vertex, face };
+    enum class Kind { whole, flag, real };  // stored as i32, u8 (0 or 1), f64
+    std::string name;
+    Domain domain{Domain::face};
+    Kind kind{Kind::whole};
+    std::vector<double> values;
+};
+
 struct Mesh {
     std::string name;  // the mesh data
     std::string node;  // the object that carries it
@@ -64,6 +77,8 @@ struct Mesh {
     std::vector<std::uint32_t> face_materials;  // the slot of each polygon; empty: the first
     std::vector<std::uint8_t> face_smooth;      // empty: the file says nothing about smoothing
     std::optional<Skin> skin;
+    std::vector<Attribute> attributes;
+    std::map<std::string, std::string> properties;  // texts by name, such as the names of the parts
 
     std::size_t face_count() const { return face_offsets.empty() ? 0 : face_offsets.size() - 1; }
 };
@@ -72,6 +87,13 @@ struct Bone {
     std::string name;
     int parent{-1};  // an earlier bone, -1 for a root
     Mat4 rest{};     // bone to world at rest, rotation and translation only
+    bool deform{true};  // false: a root, a socket or a helper; an FBX leaves it out unless a deforming bone hangs from it
+    double length{};    // metres, along its Y axis; 0: not said
+};
+
+struct Marker {
+    std::string name;
+    std::uint32_t frame{};
 };
 
 // One value per key and bone: key * bones + bone. A key lies on every frame, 0 to frames.
@@ -82,6 +104,7 @@ struct Clip {
     std::vector<Double3> translation;  // relative to the parent bone, metres
     std::vector<Double4> rotation;     // relative to the parent bone, quaternion x, y, z, w
     std::vector<Double3> scale;        // empty: 1
+    std::vector<Marker> markers;       // steps, hits
 };
 
 struct Scene {
@@ -92,11 +115,11 @@ struct Scene {
     std::vector<Clip> clips;
 };
 
-// The document uzasset.scene/1 in one file (.uzscene): the 8 bytes "UZSCENE1", the length of the JSON as a little-endian
+// The document uzasset.scene/2 in one file (.uzscene): the 8 bytes "UZSCENE1", the length of the JSON as a little-endian
 // 64-bit number, the JSON (UTF-8), then one block of arrays. In the JSON an array is
 // {"type": "f32" | "f64" | "i32" | "u32" | "u8", "offset": bytes into the block, "count": numbers}.
 // Keys: schema, units "metres", frame "z_up", name, materials, bones [{name, parent}], rest (array, 16 per bone),
-// meshes, clips; see docs/export-and-delivery.md.
+// meshes, clips; see docs/scene-document.md. Version 1 is read too; written is always version 2.
 // Throws std::invalid_argument on an unknown key, a missing or misshapen array, an index out of range, a value that is
 // not finite or a bone before its parent; std::runtime_error when the file cannot be read.
 // A rest matrix that is a rotation only up to the rounding of 32-bit numbers is made one.

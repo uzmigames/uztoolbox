@@ -1,5 +1,6 @@
 // The scene document, the FBX writer and the comparison. The files are read back with ufbx, which shares no code with
-// the writer. `fbx_tests --scene DIR` writes the small scenes that tests/fbx_ops_tests.ps1 runs through the program.
+// the writer. `fbx_tests --scene DIR` writes the small scenes that tests/fbx_ops_tests.ps1 runs through the program;
+// `fbx_tests --rewrite IN.uzscene OUT.uzscene` reads a document and writes it again.
 #include "uzasset/fbx_read.hpp"
 #include "uzasset/fbx_write.hpp"
 
@@ -11,6 +12,7 @@
 #include <functional>
 #include <iostream>
 #include <stdexcept>
+#include <type_traits>
 
 using namespace uzasset::fbx;
 
@@ -102,6 +104,18 @@ Scene tube() {
         face(1, false);
     }
     m.skin = skin;
+    // What only version 2 of the document holds.
+    m.attributes = {{"UV_region", Attribute::Domain::face, Attribute::Kind::whole, {}}, {"rib_cage", Attribute::Domain::vertex, Attribute::Kind::flag, {}}, {"stiff", Attribute::Domain::vertex, Attribute::Kind::real, {}}};
+    for (std::size_t f = 0; f < m.face_count(); ++f) m.attributes[0].values.push_back(static_cast<double>(f) - 1);
+    for (std::size_t v = 0; v < m.positions.size(); ++v) {
+        m.attributes[1].values.push_back(static_cast<double>(v % 2));
+        m.attributes[2].values.push_back(static_cast<double>(v) / 3);
+    }
+    m.properties = {{"part_names", "[\"tube\", \"lid\"]"}, {"hand_item", "Final/Tubo de \xc3\xa1gua"}};
+    s.materials[1].orm_map = "../maps/T_Iron_ORM.png";
+    s.materials[1].alpha_cutoff = 0.333;
+    s.materials[1].two_sided = true;
+    s.bones[1].length = 0.9;
     s.meshes.push_back(m);
 
     Clip turn;
@@ -116,6 +130,7 @@ Scene tube() {
             turn.rotation.push_back(b == 0 ? about(0, 90) : b == 1 ? about(2, 40.0 * k) : about(1, 15.0 * k));
             turn.scale.push_back(b == 1 ? Double3{1.1, 1, 0.9} : b == 2 ? Double3{1, 1 + 0.01 * k, 1} : Double3{1, 1, 1});
         }
+    turn.markers = {{"foot_l", 3}, {"foot_r", 12}};
     s.clips.push_back(turn);
     Clip still = turn;
     still.name = "still";
@@ -124,6 +139,7 @@ Scene tube() {
     still.translation.resize(6);
     still.rotation.resize(6);
     still.scale.clear();
+    still.markers.clear();
     s.clips.push_back(still);
     return s;
 }
@@ -159,6 +175,43 @@ void document() {
         near(unit[e], e % 5 == 0, 1e-14, "a rough rest matrix becomes a rotation");
         near(made[e], s.bones[2].rest[e], 3e-6, "the rotation it was");
     }
+    const Mesh& m = back.meshes[0];
+    check(m.attributes.size() == 3 && m.attributes[0].domain == Attribute::Domain::face && m.attributes[0].kind == Attribute::Kind::whole && m.attributes[0].values == s.meshes[0].attributes[0].values &&
+              m.attributes[1].domain == Attribute::Domain::vertex && m.attributes[1].kind == Attribute::Kind::flag && m.attributes[1].values == s.meshes[0].attributes[1].values &&
+              m.attributes[2].kind == Attribute::Kind::real && m.attributes[2].values == s.meshes[0].attributes[2].values,
+          "numbers per polygon and per vertex");
+    check(m.properties == s.meshes[0].properties, "texts of a mesh");
+    check(back.materials[1].orm_map == "../maps/T_Iron_ORM.png" && back.materials[1].alpha_cutoff == 0.333 && back.materials[1].two_sided && !back.materials[0].alpha_cutoff && !back.materials[0].two_sided, "how a material cuts");
+    check(back.bones[1].length == 0.9 && back.bones[2].length == 0 && back.bones[1].deform, "the length of a bone");
+    check(back.clips[0].markers.size() == 2 && back.clips[0].markers[1].name == "foot_r" && back.clips[0].markers[1].frame == 12 && back.clips[1].markers.empty(), "markers");
+    // Version 1: read without the new keys, refused with one of them. The version is one letter, so the file keeps its length.
+    const auto first = [](Scene c) {
+        std::string old = serialize_scene(c);
+        old.replace(old.find("uzasset.scene/2"), 15, "uzasset.scene/1");
+        return old;
+    };
+    Scene plain = tube();
+    plain.meshes[0].attributes.clear();
+    plain.meshes[0].properties.clear();
+    plain.materials[1] = {"Iron", {0.2, 0.2, 0.25}, {1, 1, 1}, 0, 0.3, 1, "", "", ""};
+    plain.bones[1].length = 0;
+    plain.clips[0].markers.clear();
+    check(serialize_scene(parse_scene(first(plain))) == serialize_scene(plain), "a document of version 1");
+    const auto too_new = [&](const char* what, const std::function<void(Scene&)>& change) {
+        Scene c = plain;
+        change(c);
+        refused([&] { parse_scene(first(c)); }, std::string("version 1 with ") + what, "needs the schema uzasset.scene/2");
+    };
+    too_new("an attribute", [](Scene& c) { c.meshes[0].attributes = tube().meshes[0].attributes; });
+    too_new("a property", [](Scene& c) { c.meshes[0].properties["a"] = "b"; });
+    too_new("a helper bone", [](Scene& c) { c.bones[0].deform = false; });
+    too_new("a length", [](Scene& c) { c.bones[0].length = 1; });
+    too_new("a marker", [](Scene& c) { c.clips[0].markers = {{"foot", 0}}; });
+    too_new("a cut-out", [](Scene& c) { c.materials[0].alpha_cutoff = 0.5; });
+    too_new("a map in a folder", [](Scene& c) { c.materials[0].base_color_map = "maps/a.png"; });
+    std::string third = bytes;
+    third.replace(third.find("uzasset.scene/2"), 15, "uzasset.scene/3");
+    refused([&] { parse_scene(third); }, "a version to come", "schema must be");
     refused([&] { parse_scene("nothing"); }, "a file that is no scene", "not a .uzscene");
     refused([&] { parse_scene(bytes.substr(0, bytes.size() - 8)); }, "a scene cut short", "runs out of the block");
     refused([&] { parse_scene(bytes.substr(0, 60)); }, "a scene cut in its head", "runs out of the file");
@@ -179,6 +232,15 @@ void document() {
     broken("a weight for a bone that is not there", "does not exist", [](Scene& c) { c.meshes[0].skin->weights[0].bone = 7; });
     broken("a negative weight", "negative", [](Scene& c) { c.meshes[0].skin->weights[0].weight = -0.1; });
     broken("a map with a folder", "without a folder", [](Scene& c) { c.materials[0].normal_map = "maps/n.png"; });
+    broken("a map with a drive", "relative to the document", [](Scene& c) { c.materials[0].normal_map = "C:/n.png"; });
+    broken("a map from the root", "relative to the document", [](Scene& c) { c.materials[0].orm_map = "/n.png"; });
+    broken("a cut-out past 1", "out of range", [](Scene& c) { c.materials[0].alpha_cutoff = 2; });
+    broken("an attribute that is too short", "instead of", [](Scene& c) { c.meshes[0].attributes[0].values.pop_back(); });
+    broken("two attributes of one name", "two attributes", [](Scene& c) { c.meshes[0].attributes[1].name = "UV_region"; });
+    broken("a flag of 2", "not of its kind", [](Scene& c) { c.meshes[0].attributes[1].values[0] = 2; });
+    broken("half a whole number", "not of its kind", [](Scene& c) { c.meshes[0].attributes[0].values[0] = 0.5; });
+    broken("a marker after the end", "after its end", [](Scene& c) { c.clips[0].markers[0].frame = 13; });
+    broken("a negative length", "length", [](Scene& c) { c.bones[0].length = -1; });
     broken("a clip with a key too few", "needs one value", [](Scene& c) { c.clips[0].rotation.pop_back(); });
     broken("a slot that is not there", "slot", [](Scene& c) { c.meshes[0].face_materials[0] = 5; });
 }
@@ -379,6 +441,38 @@ void other_files() {
     parse_scene(serialize_scene([&] { Scene named = z; named.name = "Tri"; return named; }()));
 }
 
+// Helpers leave the skeleton of an FBX; nothing that stays moves.
+void helpers() {
+    Scene s = tube();
+    const Mat4 at = compose({0.3, 0.1, 0.5}, about(1, 20), {1, 1, 1});
+    s.bones.insert(s.bones.begin() + 2, Bone{"socket", 1, at, false, 0.1});  // between spine_01 and head
+    s.bones.push_back({"tip", 3, at, false, 0});                              // holds a weight below
+    s.bones[0].deform = false;                                               // carries bones that deform
+    for (SkinWeight& w : s.meshes[0].skin->weights)
+        if (w.bone == 2) w.bone = 3;
+    s.meshes[0].skin->weights[0].bone = 4;
+    for (Clip& c : s.clips) {
+        const auto wider = [&](auto& values, const auto& added) {
+            std::remove_reference_t<decltype(values)> out;
+            for (std::size_t i = 0; i < values.size(); i += 3) out.insert(out.end(), {values[i], values[i + 1], added, values[i + 2], added});
+            values = out;
+        };
+        wider(c.translation, Double3{9, 9, 9});
+        wider(c.rotation, Double4{0, 0, 0, 1});
+        if (!c.scale.empty()) wider(c.scale, Double3{1, 1, 1});
+    }
+    s.materials[0].normal_map = "../maps/T_Skin_Normal.png";
+    parse_scene(serialize_scene(s));
+    keep_for_fbx(s);
+    check(s.bones.size() == 4 && s.bones[0].name == "root" && s.bones[2].name == "head" && s.bones[2].parent == 1 && s.bones[3].name == "tip" && s.bones[3].parent == 2, "the socket is gone, the others stay");
+    check(s.meshes[0].skin->weights[0].bone == 3 && s.meshes[0].skin->weights[4].bone == 1 && s.meshes[0].skin->weights[5].bone == 2, "weights follow their bone");
+    const Scene t = tube();
+    for (std::size_t k = 0; k <= t.clips[0].frames; ++k)
+        check(s.clips[0].translation[k * 4 + 2] == t.clips[0].translation[k * 3 + 2] && s.clips[0].rotation[k * 4 + 1] == t.clips[0].rotation[k * 3 + 1] && s.clips[0].scale[k * 4 + 2] == t.clips[0].scale[k * 3 + 2], "keys follow their bone");
+    check(s.materials[0].normal_map == "T_Skin_Normal.png", "a map without its folder");
+    write_mesh_file(s);
+}
+
 void save(const std::filesystem::path& path, const std::string& bytes) {
     std::ofstream out(path, std::ios::binary);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -396,7 +490,12 @@ int main(int argc, char** argv) {
             save(dir / "cut.uzscene", good.substr(0, good.size() - 8));
             return 0;
         }
+        if (argc == 4 && std::string(argv[1]) == "--rewrite") {  // a document read and written again, for the checks from outside
+            save(argv[3], serialize_scene(load_scene(argv[2])));
+            return 0;
+        }
         document();
+        helpers();
         mesh_file();
         tangents();
         clip_file();

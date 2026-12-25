@@ -14,11 +14,16 @@ struct WriteOptions {
     bool metres{};  // the numbers in metres (UnitScaleFactor 100); otherwise centimetres, the unit of Unreal
 };
 
-// Every mesh of the scene; with weights also the skeleton, its bind pose and the clusters. No clips.
+// Every mesh of the scene; with weights also the skeleton, its bind pose and the clusters. No clips. A map with a folder
+// is refused: see keep_for_fbx.
 std::string write_mesh_file(const Scene& scene, const WriteOptions& options = {});
 
 // The skeleton alone with one clip, a key on every frame for the place, turn and scale of every bone.
 std::string write_clip_file(const Scene& scene, std::size_t clip, const WriteOptions& options = {});
+
+// What an FBX takes of a scene: the bones that deform, hold a weight or carry such a bone, and the maps by their file name
+// alone. Attributes, properties, markers, the ORM map and the lengths of the bones have no place in the file.
+void keep_for_fbx(Scene& scene);
 
 // Turns the bone "root" (without a parent) at rest to the axes of the world. No bone or vertex moves, at rest or in a
 // clip. Unreal expects a root like this. A scene without such a bone is left as it is.

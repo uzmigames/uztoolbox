@@ -16,7 +16,8 @@ namespace {
 
 using Json = nlohmann::json;
 constexpr std::string_view kMagic = "UZSCENE1";
-constexpr const char* kSchema = "uzasset.scene/1";
+constexpr const char* kSchema = "uzasset.scene/2";
+constexpr const char* kFirstSchema = "uzasset.scene/1";
 
 [[noreturn]] void refuse(const std::string& what) { throw std::invalid_argument("Scene: " + what); }
 
@@ -25,6 +26,20 @@ void known(const Json& object, const std::string& where, std::initializer_list<c
     for (const auto& item : object.items())
         if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return item.key() == k; }))
             refuse("unknown key " + where + "." + item.key());
+}
+
+// Keys that version 1 does not have.
+void newer(const Json& object, const std::string& where, bool second, std::initializer_list<const char*> keys) {
+    if (second) return;
+    for (const char* key : keys)
+        if (object.contains(key)) refuse(where + "." + key + " needs the schema " + kSchema);
+}
+
+bool yes_or_no(const Json& object, const char* key, const std::string& where, bool fallback) {
+    const auto it = object.find(key);
+    if (it == object.end()) return fallback;
+    if (!it->is_boolean()) refuse(where + "." + key + " must be true or false");
+    return it->get<bool>();
 }
 
 std::string text(const Json& object, const char* key, const std::string& where, bool optional = false) {
@@ -85,6 +100,22 @@ public:
         return out;
     }
 
+    // One number per entry; the type of the array says what kind of number it is.
+    void numbers(const Json& a, const std::string& where, Attribute& out) const {
+        const View v = view(a, where);
+        out.values.resize(v.count);
+        if (v.type == "i32") {
+            out.kind = Attribute::Kind::whole;
+            for (std::size_t i = 0; i < v.count; ++i) out.values[i] = at<std::int32_t>(v, i);
+        } else if (v.type == "u8") {
+            out.kind = Attribute::Kind::flag;
+            for (std::size_t i = 0; i < v.count; ++i) out.values[i] = at<std::uint8_t>(v, i);
+        } else {
+            out.kind = Attribute::Kind::real;
+            out.values = reals(a, where);
+        }
+    }
+
     template <std::size_t N> std::vector<std::array<double, N>> rows(const Json& a, const std::string& where) const {
         const auto flat = reals(a, where);
         if (flat.size() % N) refuse(where + " must hold " + std::to_string(N) + " numbers per entry");
@@ -135,9 +166,10 @@ const Json& list(const Json& object, const char* key, const std::string& where) 
     return *it;
 }
 
-Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays) {
+Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays, bool second) {
     known(m, at, {"name", "node", "positions", "face_sizes", "corners", "corner_normals", "vertex_normals", "corner_tangents", "uv", "colors",
-                  "materials", "face_materials", "face_smooth", "skin"});
+                  "materials", "face_materials", "face_smooth", "skin", "attributes", "properties"});
+    newer(m, at, second, {"attributes", "properties"});
     Mesh out;
     out.name = text(m, "name", at);
     out.node = m.contains("node") ? text(m, "node", at) : out.name;
@@ -182,6 +214,24 @@ Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays) {
         if (bones.size() != weights.size()) refuse(at + ".skin: one weight per bone index");
         for (std::size_t i = 0; i < bones.size(); ++i) skin.weights.push_back({bones[i], weights[i]});
         out.skin = std::move(skin);
+    }
+    for (const Json& a : list(m, "attributes", at)) {
+        known(a, at + ".attributes", {"name", "domain", "values"});
+        Attribute attribute;
+        attribute.name = text(a, "name", at + ".attributes");
+        const std::string domain = text(a, "domain", at + ".attributes");
+        if (domain != "vertex" && domain != "face") refuse(at + ".attributes.domain must be vertex or face");
+        attribute.domain = domain == "face" ? Attribute::Domain::face : Attribute::Domain::vertex;
+        arrays.numbers(required(a, "values", at + ".attributes"), at + ".attributes.values", attribute);
+        out.attributes.push_back(std::move(attribute));
+    }
+    if (m.contains("properties")) {
+        const Json& all = m.at("properties");
+        if (!all.is_object()) refuse(at + ".properties must be an object");
+        for (const auto& item : all.items()) {
+            if (!item.value().is_string()) refuse(at + ".properties." + item.key() + " must be a string");
+            out.properties[item.key()] = item.value().get<std::string>();
+        }
     }
     return out;
 }
@@ -256,8 +306,10 @@ void validate_scene(const Scene& scene) {
         if (!finite(m.base_color) || !finite(m.emissive_color) || !std::isfinite(m.emissive_factor) || !(m.roughness >= 0 && m.roughness <= 1) ||
             !(m.metallic >= 0 && m.metallic <= 1))
             refuse("material " + m.name + " has a value out of range");
-        for (const std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map})
-            if (map->find_first_of(std::string_view("/\\:\0", 4)) != std::string::npos) refuse("material " + m.name + ": a map is a file name without a folder");
+        if (m.alpha_cutoff && !(*m.alpha_cutoff >= 0 && *m.alpha_cutoff <= 1)) refuse("material " + m.name + " has a value out of range");
+        for (const std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map, &m.orm_map})
+            if (map->find_first_of(std::string_view("\\:\0", 3)) != std::string::npos || map->rfind('/', 0) == 0 || (!map->empty() && map->back() == '/'))
+                refuse("material " + m.name + ": a map is a file relative to the document, with / between the folders");
     }
     std::set<std::string> names;
     for (std::size_t b = 0; b < scene.bones.size(); ++b) {
@@ -265,6 +317,7 @@ void validate_scene(const Scene& scene) {
         check_name(bone.name, "bones[" + std::to_string(b) + "]");
         if (!names.insert(bone.name).second) refuse("two bones are called " + bone.name);
         if (bone.parent < -1 || bone.parent >= static_cast<int>(b)) refuse("bone " + bone.name + " must come after its parent");
+        if (!(bone.length >= 0) || !std::isfinite(bone.length)) refuse("bone " + bone.name + " has a length that is not one");
         if (!finite(bone.rest)) refuse("bone " + bone.name + " has a rest matrix that is not finite");
         const Mat4 unit = multiply(inverse_rigid(bone.rest), bone.rest);
         for (std::size_t k = 0; k < 16; ++k)
@@ -314,6 +367,18 @@ void validate_scene(const Scene& scene) {
         }
         for (const auto slot : m.face_materials)
             if (slot >= std::max<std::size_t>(m.materials.size(), 1)) refuse(at + ": a polygon names a slot that does not exist");
+        std::set<std::string> attributes;
+        for (const Attribute& a : m.attributes) {
+            check_name(a.name, at + ": an attribute");
+            if (!attributes.insert(a.name).second) refuse(at + ": two attributes are called " + a.name);
+            const std::size_t want = a.domain == Attribute::Domain::face ? m.face_count() : m.positions.size();
+            if (a.values.size() != want) refuse(at + ": attribute " + a.name + " has " + std::to_string(a.values.size()) + " entries instead of " + std::to_string(want));
+            for (const double v : a.values)
+                if (!std::isfinite(v) || (a.kind == Attribute::Kind::flag && v != 0 && v != 1) ||
+                    (a.kind == Attribute::Kind::whole && (v != std::floor(v) || std::abs(v) > 0x7fffffff)))
+                    refuse(at + ": attribute " + a.name + " holds a value that is not of its kind");
+        }
+        for (const auto& [key, value] : m.properties) check_name(key, at + ": a property");
         if (m.skin) {
             const Skin& s = *m.skin;
             if (scene.bones.empty()) refuse(at + " has weights and the scene has no bones");
@@ -341,6 +406,10 @@ void validate_scene(const Scene& scene) {
         all_finite(c.translation, "clip " + c.name + ".translation");
         all_finite(c.rotation, "clip " + c.name + ".rotation");
         all_finite(c.scale, "clip " + c.name + ".scale");
+        for (const Marker& marker : c.markers) {
+            check_name(marker.name, "a marker of clip " + c.name);
+            if (marker.frame > c.frames) refuse("clip " + c.name + ": marker " + marker.name + " lies after its end");
+        }
         for (const auto& q : c.rotation)
             if (std::abs(std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]) - 1) > 1e-3) refuse("clip " + c.name + " holds a rotation that is not a unit quaternion");
     }
@@ -359,12 +428,15 @@ Scene parse_scene(std::string_view bytes) {
     }
     const Arrays arrays(bytes.substr(16 + static_cast<std::size_t>(length)));
     known(doc, "scene", {"schema", "units", "frame", "name", "materials", "bones", "rest", "meshes", "clips"});
-    if (text(doc, "schema", "scene") != kSchema) refuse(std::string("schema must be ") + kSchema);
+    const std::string schema = text(doc, "schema", "scene");
+    const bool second = schema == kSchema;
+    if (!second && schema != kFirstSchema) refuse(std::string("schema must be ") + kSchema + " or " + kFirstSchema);
     if (text(doc, "units", "scene") != "metres" || text(doc, "frame", "scene") != "z_up") refuse("units must be metres and frame z_up");
     Scene out;
     out.name = text(doc, "name", "scene");
     for (const Json& m : list(doc, "materials", "scene")) {
-        known(m, "materials", {"name", "base_color", "emissive_color", "emissive_factor", "roughness", "metallic", "base_color_map", "emissive_map", "normal_map"});
+        known(m, "materials", {"name", "base_color", "emissive_color", "emissive_factor", "roughness", "metallic", "base_color_map", "emissive_map", "normal_map", "orm_map", "alpha_cutoff", "two_sided"});
+        newer(m, "materials", second, {"orm_map", "alpha_cutoff", "two_sided"});
         Material material;
         material.name = text(m, "name", "materials");
         material.base_color = color(m, "base_color", "materials", material.base_color);
@@ -375,12 +447,19 @@ Scene parse_scene(std::string_view bytes) {
         material.base_color_map = text(m, "base_color_map", "materials", true);
         material.emissive_map = text(m, "emissive_map", "materials", true);
         material.normal_map = text(m, "normal_map", "materials", true);
+        material.orm_map = text(m, "orm_map", "materials", true);
+        if (m.contains("alpha_cutoff")) material.alpha_cutoff = real(m, "alpha_cutoff", "materials", 0);
+        material.two_sided = yes_or_no(m, "two_sided", "materials", false);
+        if (!second)
+            for (const std::string* map : {&material.base_color_map, &material.emissive_map, &material.normal_map})
+                if (map->find('/') != std::string::npos) refuse("a map with a folder needs the schema " + std::string(kSchema));
         out.materials.push_back(std::move(material));
     }
     for (const Json& b : list(doc, "bones", "scene")) {
-        known(b, "bones", {"name", "parent"});
+        known(b, "bones", {"name", "parent", "deform", "length"});
+        newer(b, "bones", second, {"deform", "length"});
         if (!b.contains("parent") || !b.at("parent").is_number_integer()) refuse("bones.parent must be a whole number");
-        out.bones.push_back({text(b, "name", "bones"), b.at("parent").get<int>(), {}});
+        out.bones.push_back({text(b, "name", "bones"), b.at("parent").get<int>(), {}, yes_or_no(b, "deform", "bones", true), real(b, "length", "bones", 0)});
     }
     if (!out.bones.empty()) {
         const auto rest = arrays.rows<16>(required(doc, "rest", "scene"), "rest");
@@ -388,9 +467,10 @@ Scene parse_scene(std::string_view bytes) {
         for (std::size_t b = 0; b < rest.size(); ++b) out.bones[b].rest = rest[b];
     }
     std::size_t index = 0;
-    for (const Json& m : list(doc, "meshes", "scene")) out.meshes.push_back(read_mesh(m, "meshes[" + std::to_string(index++) + "]", arrays));
+    for (const Json& m : list(doc, "meshes", "scene")) out.meshes.push_back(read_mesh(m, "meshes[" + std::to_string(index++) + "]", arrays, second));
     for (const Json& c : list(doc, "clips", "scene")) {
-        known(c, "clips", {"name", "fps", "frames", "translation", "rotation", "scale"});
+        known(c, "clips", {"name", "fps", "frames", "translation", "rotation", "scale", "markers"});
+        newer(c, "clips", second, {"markers"});
         Clip clip;
         clip.name = text(c, "name", "clips");
         clip.fps = real(c, "fps", "clips", 30);
@@ -399,6 +479,12 @@ Scene parse_scene(std::string_view bytes) {
         clip.translation = arrays.rows<3>(required(c, "translation", "clips"), "clips.translation");
         clip.rotation = arrays.rows<4>(required(c, "rotation", "clips"), "clips.rotation");
         if (c.contains("scale")) clip.scale = arrays.rows<3>(c.at("scale"), "clips.scale");
+        for (const Json& marker : list(c, "markers", "clips")) {
+            known(marker, "clips.markers", {"name", "frame"});
+            if (!marker.contains("frame") || !marker.at("frame").is_number_unsigned() || marker.at("frame").get<std::uint64_t>() > clip.frames)
+                refuse("clips.markers.frame must be a frame of the clip");
+            clip.markers.push_back({text(marker, "name", "clips.markers"), marker.at("frame").get<std::uint32_t>()});
+        }
         out.clips.push_back(std::move(clip));
     }
     validate_scene(out);
@@ -442,11 +528,17 @@ std::string serialize_scene(const Scene& scene) {
         if (!m.base_color_map.empty()) out["base_color_map"] = m.base_color_map;
         if (!m.emissive_map.empty()) out["emissive_map"] = m.emissive_map;
         if (!m.normal_map.empty()) out["normal_map"] = m.normal_map;
+        if (!m.orm_map.empty()) out["orm_map"] = m.orm_map;
+        if (m.alpha_cutoff) out["alpha_cutoff"] = *m.alpha_cutoff;
+        if (m.two_sided) out["two_sided"] = true;
         doc["materials"].push_back(std::move(out));
     }
     std::vector<Mat4> rest;
     for (const Bone& b : scene.bones) {
-        doc["bones"].push_back({{"name", b.name}, {"parent", b.parent}});
+        Json bone = {{"name", b.name}, {"parent", b.parent}};
+        if (!b.deform) bone["deform"] = false;
+        if (b.length > 0) bone["length"] = b.length;
+        doc["bones"].push_back(std::move(bone));
         rest.push_back(b.rest);
     }
     if (!rest.empty()) doc["rest"] = rows(rest);
@@ -470,11 +562,26 @@ std::string serialize_scene(const Scene& scene) {
             }
             out["skin"] = {{"offsets", whole(m.skin->offsets)}, {"bones", whole(bones)}, {"weights", put("f64", weights.data(), weights.size() * 8, weights.size())}};
         }
+        for (const Attribute& a : m.attributes) {
+            Json values;
+            if (a.kind == Attribute::Kind::real) {
+                values = put("f64", a.values.data(), a.values.size() * 8, a.values.size());
+            } else if (a.kind == Attribute::Kind::flag) {
+                const std::vector<std::uint8_t> flags(a.values.begin(), a.values.end());
+                values = put("u8", flags.data(), flags.size(), flags.size());
+            } else {
+                const std::vector<std::int32_t> numbers(a.values.begin(), a.values.end());
+                values = put("i32", numbers.data(), numbers.size() * 4, numbers.size());
+            }
+            out["attributes"].push_back({{"name", a.name}, {"domain", a.domain == Attribute::Domain::face ? "face" : "vertex"}, {"values", std::move(values)}});
+        }
+        if (!m.properties.empty()) out["properties"] = m.properties;
         doc["meshes"].push_back(std::move(out));
     }
     for (const Clip& c : scene.clips) {
         Json out = {{"name", c.name}, {"fps", c.fps}, {"frames", c.frames}, {"translation", rows(c.translation)}, {"rotation", rows(c.rotation)}};
         if (!c.scale.empty()) out["scale"] = rows(c.scale);
+        for (const Marker& marker : c.markers) out["markers"].push_back({{"name", marker.name}, {"frame", marker.frame}});
         doc["clips"].push_back(std::move(out));
     }
     std::string head = doc.dump();

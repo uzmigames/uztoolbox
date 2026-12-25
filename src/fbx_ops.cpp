@@ -84,6 +84,8 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
 
     const fbx::WriteOptions options{p.at("metres").get<bool>()};
     const bool tangents = p.at("tangents").get<bool>(), keep_root = p.at("keep_root").get<bool>();
+    const std::size_t bones_in_document = scene.bones.size();
+    fbx::keep_for_fbx(scene);
     if (!keep_root) fbx::straighten_root(scene);
     if (tangents) fbx::add_tangents(scene);
     check_file_name(scene.name);
@@ -136,7 +138,7 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
                                      {"uv", "V from the bottom, as in the scene"}};
     report["options"] = {{"metres", options.metres}, {"tangents", tangents}, {"keep_root", keep_root}};
     report["diagnostics_pass"] = pass;
-    report["summary"] = {{"name", scene.name}, {"vertices", vertices}, {"polygons", polygons}, {"bones", scene.bones.size()}, {"clips", clips.size()}, {"files", names.size()}, {"bytes", total}};
+    report["summary"] = {{"name", scene.name}, {"vertices", vertices}, {"polygons", polygons}, {"bones", scene.bones.size()}, {"bones_left_out", bones_in_document - scene.bones.size()}, {"clips", clips.size()}, {"files", names.size()}, {"bytes", total}};
     report["verification"] = {{"reader", "pinned ufbx 0.14.3"}, {"ok", pass}, {"limits", limits()}, {"files", std::move(checks)}};
     report["files"] = std::move(names);
     report["limitations"] = {
@@ -225,12 +227,12 @@ Family fbx_family() {
                boolean_parameter("tangents", "--tangents", "Write MikkTSpace tangents (needs a UV layer and normals, triangles and quads)"),
                boolean_parameter("keep_root", "--keep-root", "Keep the axes of the bone 'root' instead of turning them to the axes of the world")},
               {"export", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
-              "Binary FBX from a uzasset.scene/1 document: <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
+              "Binary FBX from a uzasset.scene/2 document (version 1 is read too): <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
               "A_<name>_<clip>.fbx per clip; every file read back with ufbx and compared before publishing",
               {"uzscene"}},
              {"import.fbx", 1, {"input"}, {},
               {"import", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
-              "An FBX as a uzasset.scene/1 document: <first mesh object>.uzscene with meshes in world space, UVs, normals, colours, material slots, "
+              "An FBX as a uzasset.scene/2 document: <first mesh object>.uzscene with meshes in world space, UVs, normals, colours, material slots, "
               "skeleton, weights and clips, in metres and Z-up whatever the axes and the unit of the file",
               {"fbx"}}},
             &run_fbx};
