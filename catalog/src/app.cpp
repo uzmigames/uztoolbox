@@ -276,7 +276,7 @@ bool App::live_work() const { return shown_.sketch && renderer_.model() && work:
 
 void App::follow_work(bool on) {
     work_.on = on;
-    work_.resume = 0;
+    work_.resume = work_.turn = 0;
     work_.aimed = false;
     work_.way = 1;
     keep();
@@ -288,20 +288,42 @@ void App::touch_work() {   // the owner's hand wins
     if (!work_.on || !live_work()) return;
     work_.way = 1;
     work_.aimed = false;
+    work_.turn = 0;
     work_.resume = GetTickCount64() + work_rest;
 }
 
-void App::aim_work(bool fresh) {
+void App::aim_work(bool fresh, bool next) {   // next: the time of this part is over
     if (fresh || !live_work()) work_ = {.on = work_.on};
     if (!live_work()) return;
     const auto& m = *renderer_.model();
-    const auto parts = work::chosen(m);
-    std::vector<std::string> names;
-    for (const int i : parts) names.push_back(m.objects[i].name);
-    const bool same = work_.aimed && names == work_.parts;
-    work_.parts = std::move(names);
+    const auto stops = work::stops(m);
+    std::map<std::string, Work::Seen> seen;
+    for (const auto& s : stops) {
+        const auto before = work_.seen.find(s.name);
+        auto now = before == work_.seen.end() ? Work::Seen{.news = !fresh} : before->second;
+        if (before != work_.seen.end() && now.mesh != s.mesh) now.news = true;
+        now.mesh = s.mesh;
+        seen[s.name] = now;
+    }
+    work_.seen = std::move(seen);
+    auto stop = std::find_if(stops.begin(), stops.end(), [&](const work::Stop& s) { return s.name == work_.at; });
+    const bool stays = stop != stops.end() && !next;
+    if (!stays)   // what is new first, then what was visited longest ago, then what was changed last
+        stop = std::min_element(stops.begin(), stops.end(), [&](const work::Stop& a, const work::Stop& b) {
+            const auto &x = work_.seen[a.name], &y = work_.seen[b.name];
+            return x.news != y.news ? x.news : x.visit != y.visit ? x.visit < y.visit : m.objects[a.parts[0]].time > m.objects[b.parts[0]].time;
+        });
+    const auto parts = stop == stops.end() ? std::vector<int>{} : stop->parts;
+    const std::string name = parts.empty() ? "" : stop->name;
+    const bool same = work_.aimed && name == work_.at;
+    work_.at = name;
     work_.note = parts.empty() ? "" : m.objects[parts[0]].note;
+    work_.number = static_cast<int>(stop - stops.begin()) + 1;
+    work_.of = static_cast<int>(stops.size());
+    if (!parts.empty() && !stays) work_.seen[name] = {stop->mesh, ++work_.visits, false};
     if (!follows_work()) return;
+    if (stops.size() < 2) work_.turn = 0;
+    else if (!stays || !work_.turn) work_.turn = GetTickCount64() + work_turn;
     Camera to = view_.camera;
     if (same) to.yaw = work_.to.yaw;
     if (parts.empty()) to.frame(m.box, side_of(m));
@@ -414,6 +436,13 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
         return [this, request, why] {
             if (load_ != request) return;
             fall::note("could not be opened: %s", why.c_str());
+            if (live_work() && why.find("cannot open the file") != std::string::npos) {   // several agents publish at once: a newer one has taken its place already. The old picture stays
+                opening_ = false;
+                const bool again = missing_ == shown_file_;
+                missing_ = std::exchange(shown_file_, {});   // whatever the list names next is read
+                if (helpers_ && !again) refresh_at_ = GetTickCount64() + 300;
+                return;
+            }
             clear_card();
             status_ = "This model could not be opened. " + why;
         };
@@ -881,7 +910,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
-    if (work_.resume) at = at ? std::min(at, work_.resume) : work_.resume;
+    for (const auto due : {work_.resume, work_.turn}) if (due) at = at ? std::min(at, due) : due;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -900,6 +929,10 @@ void App::poll() {
         work_.resume = 0;
         aim_work(false);
     }
+    if (work_.turn && GetTickCount64() >= work_.turn) {
+        if (in_screenshots() || (in_process() && !on_model())) work_.turn = GetTickCount64() + work_turn;   // nobody sees it now
+        else aim_work(false, true), wake();
+    }
     if (!helpers_) return;
     if (watches_.empty())
         for (const auto* folder : {"Creatures", "Environments"}) watches_.push_back(std::make_unique<FolderWatch>(root_ / folder));
@@ -915,7 +948,8 @@ void App::poll() {
 bool App::open_file_changed() const {
     if (shown_.glb.empty() || made_here(shown_)) return false;
     const auto written = stamp(root_ / wide(shown_.glb));
-    return written != std::filesystem::file_time_type{} && std::abs(std::chrono::duration<double>(std::chrono::clock_cast<std::chrono::system_clock>(written).time_since_epoch()).count() - shown_.time) > .01;
+    if (written == std::filesystem::file_time_type{}) return shown_.sketch;   // taken away: the list names a newer one
+    return std::abs(std::chrono::duration<double>(std::chrono::clock_cast<std::chrono::system_clock>(written).time_since_epoch()).count() - shown_.time) > .01;
 }
 
 std::filesystem::path App::tile_file(const Listed& model) const {

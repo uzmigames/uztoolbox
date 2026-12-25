@@ -816,22 +816,27 @@ void test_program(const fs::path& work) {
 
 // A live assembly: the camera goes to the part that is being adjusted, waits for the hand of the owner, and stands still when only the file is new.
 void test_follow(const fs::path& work) {
-    Model m;   // which parts are framed together
+    Model m;   // what is visited, and in what order
     m.box = {{-1, 0, -1}, {1, 2, 1}};
     const auto part = [&](const char* name, float x, const char* state, const char* time) { m.objects.push_back({name, {{x, 0, 0}, {x + .3f, .3f, .3f}}, 0, state, "", time}); };
     part("Boot", 0, "adjusting", "2026-12-25T10:00:00");
-    part("Leg", .4f, "adjusting", "2026-12-25T12:00:00");
+    part("Leg", .3f, "adjusting", "2026-12-25T12:00:00");
     part("Wing", -1, "adjusting", "2026-12-25T11:00:00");
     part("Head", .4f, "fitted", "2026-12-25T13:00:00");
-    CHECK((work::chosen(m) == std::vector<int>{1, 0}));   // the last one and what is close to it; the wing is too far away
-    m.objects[2].time = "2026-12-25T14:00:00";
-    CHECK((work::chosen(m) == std::vector<int>{2}));
+    part("Wing, mirrored", .7f, "adjusting", "2026-12-25T11:00:00");
+    const auto visited = [&] { std::string all; for (const auto& s : work::stops(m)) all += s.name + (s.parts.size() == 2 ? "*;" : ";"); return all; };
+    CHECK(visited() == "Boot + Leg*;Wing;");   // two small ones that touch are one; of a mirrored part one side only
+    CHECK((work::stops(m)[1].parts == std::vector<int>{2}));
+    m.objects[1].box.hi.y = 1;
+    CHECK(visited() == "Boot;Leg;Wing;");   // a large one is seen alone
+    m.objects[1].box = {{.5f, 0, 0}, {.8f, .3f, .3f}};
+    CHECK(visited() == "Boot;Leg;Wing;");   // so is what stands apart
 
     const auto root = work / "following";
     const auto cache = root / "Pipeline/panel/cache";
     fs::create_directories(cache / "glb");
     int turn = 0;
-    const auto publish = [&](const char* altar, const char* bell, float rise = 0) {   // the altar stands behind the bell
+    const auto publish = [&](const char* altar, const char* bell, float rise = 0, int less = 0) {   // the altar stands behind the bell
         const auto name = "v" + std::to_string(++turn);
         write_changed(work / "scene.glb", cache / "glb" / (name + ".glb"), [&](json& doc) {
             for (auto& n : doc["nodes"]) {
@@ -839,7 +844,16 @@ void test_follow(const fs::path& work) {
                 if (!first && n.value("name", "") != "Bell") continue;
                 n.erase("matrix");
                 n["translation"] = first ? json{0, 1 + rise, -2} : json{0, 0, 0};
-                n["extras"] = {{"state", first ? altar : bell}, {"note", "first form of it"}, {"time", "2026-12-25T10:00:00"}};
+                n["extras"] = {{"state", first ? altar : bell}, {"note", "first form of it"}, {"time", first ? "2026-12-25T10:00:00" : "2026-12-25T09:00:00"}};
+                if (first && less) {   // a new mesh
+                    json mesh = doc["meshes"][n["mesh"].get<int>()];   // its own: the bell may have the same one
+                    json corners = doc["accessors"][mesh["primitives"][0]["indices"].get<int>()];
+                    corners["count"] = corners["count"].get<int>() - 3 * less;
+                    mesh["primitives"][0]["indices"] = doc["accessors"].size();
+                    doc["accessors"].push_back(corners);
+                    n["mesh"] = doc["meshes"].size();
+                    doc["meshes"].push_back(mesh);
+                }
             }
         });
         auto listing = listed("00-Body", glb_of(name.c_str()), 24, 0);
@@ -899,6 +913,54 @@ void test_follow(const fs::path& work) {
     glide();
     App::work_rest = 30'000;
     CHECK(app.follows_work() && on("Altar"));
+
+    // both are being adjusted: one after the other, each for its time, and nothing is drawn while it stands at one
+    const auto wait = [&] { App::work_turn = 1; app.follow_work(true); Sleep(40); App::work_turn = 60'000; app.poll(); glide(); };   // the time of this one is over
+    App::work_turn = 60'000;
+    publish("adjusting", "adjusting");
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(on("Altar"));
+    for (int i = 0; i < 5; ++i) { app.poll(); hand.frame(.05f); }
+    CHECK(!app.wants_frame() && app.next_deadline() <= 60'000);
+    wait();
+    CHECK(on("Bell"));
+    for (int i = 0; i < 5; ++i) hand.frame(.05f);
+    CHECK(!app.wants_frame());
+    wait();
+    CHECK(on("Altar"));
+    publish("adjusting", "adjusting", 0, 1);   // this one gets a new mesh: it is seen once more
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(on("Altar"));
+    wait();
+    CHECK(on("Altar"));
+    wait();
+    CHECK(on("Bell"));
+    hand.wheel(1);   // the hand holds: no turn
+    const Camera held = c;
+    app.poll();
+    glide();
+    CHECK(c == held && !app.follows_work());
+    app.follow_work(true);
+    glide();
+    CHECK(on("Bell"));
+
+    // its file is gone before it could be read: the old picture stays, and the next list brings the newer one
+    publish("fitted", "adjusting");
+    fs::remove(cache / "glb" / ("v" + std::to_string(turn) + ".glb"));
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(app.renderer().model() && app.status().empty() && on("Bell"));
+    publish("adjusting", "fitted");
+    app.read_index();
+    hand.settle();
+    glide();
+    CHECK(app.status().empty() && on("Altar"));
+    App::work_turn = 12'000;
 
     // nothing is being adjusted: the whole figure
     publish("fitted", "fitted");

@@ -4,7 +4,9 @@
 #include "renderer.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -16,23 +18,57 @@ inline Box both(const Box& a, const Box& b) {
     return {{std::min(a.lo.x, b.lo.x), std::min(a.lo.y, b.lo.y), std::min(a.lo.z, b.lo.z)}, {std::max(a.hi.x, b.hi.x), std::max(a.hi.y, b.hi.y), std::max(a.hi.z, b.hi.z)}};
 }
 
-// The parts that are being adjusted and fit into one picture: the one changed last, and those close to it.
-inline std::vector<int> chosen(const Model& m) {
-    std::vector<int> blue, out;
-    for (int i = 0; i < static_cast<int>(m.objects.size()); ++i) if (m.objects[i].state == "adjusting") blue.push_back(i);
-    std::stable_sort(blue.begin(), blue.end(), [&](int a, int b) { return m.objects[a].time > m.objects[b].time; });
+inline std::string plain(std::string name) {   // a part and its mirrored one have one name
+    if (const auto end = name.rfind(", mirrored"); end != std::string::npos) name.resize(end);
+    return name;
+}
+
+struct Stop {   // what the camera visits at one time
+    std::vector<int> parts;
+    std::string name;
+    std::uint64_t mesh = 0;   // another one: some part of it has a new mesh
+};
+
+inline std::uint64_t mesh_of(const Model& m, int object) {   // its form in its own place: moving it changes nothing
+    std::uint64_t all = 14695981039346656037ull;
+    const auto take = [&](std::uint32_t v) { all = (all ^ v) * 1099511628211ull; };
+    for (const auto& d : m.draws) {
+        if (d.object != object) continue;
+        take(d.index_count);
+        for (std::uint32_t i = 0; i < d.index_count; i += d.index_count / 4000 + 1) {
+            const auto& p = m.vertices[d.base_vertex + m.indices[d.first_index + i]].position;
+            take(std::bit_cast<std::uint32_t>(p.x)), take(std::bit_cast<std::uint32_t>(p.y)), take(std::bit_cast<std::uint32_t>(p.z));
+        }
+    }
+    return all;
+}
+
+// The parts that are being adjusted, in the order of the file: one at a time, of a mirrored one only the first side. Two together only when both are small and touch.
+inline std::vector<Stop> stops(const Model& m) {
     const float height = m.box.hi.y - m.box.lo.y;
-    Box all{};
-    for (const int i : blue) {
-        const Box& b = m.objects[i].box;
-        if (out.empty()) { all = b; out.push_back(i); continue; }
-        const auto apart = [](float lo, float hi, float from, float to) { return std::max({0.f, lo - to, from - hi}); };
-        const float x = apart(all.lo.x, all.hi.x, b.lo.x, b.hi.x), y = apart(all.lo.y, all.hi.y, b.lo.y, b.hi.y), z = apart(all.lo.z, all.hi.z, b.lo.z, b.hi.z);
-        const Box more = both(all, b);
-        const float extent = std::max({more.hi.x - more.lo.x, more.hi.y - more.lo.y, more.hi.z - more.lo.z});
-        if (std::sqrt(x * x + y * y + z * z) > height * .15f || extent > height * .6f) continue;
-        all = more;
-        out.push_back(i);
+    const auto small_ = [&](const Box& b) { return std::max({b.hi.x - b.lo.x, b.hi.y - b.lo.y, b.hi.z - b.lo.z}) <= height * .2f; };
+    const auto touch = [&](const Box& a, const Box& b) {
+        const float gap = height * .005f;
+        return a.lo.x <= b.hi.x + gap && b.lo.x <= a.hi.x + gap && a.lo.y <= b.hi.y + gap && b.lo.y <= a.hi.y + gap && a.lo.z <= b.hi.z + gap && b.lo.z <= a.hi.z + gap;
+    };
+    std::vector<Stop> out;
+    std::vector<std::string> names;
+    for (int i = 0; i < static_cast<int>(m.objects.size()); ++i) {
+        const auto& o = m.objects[i];
+        const auto name = plain(o.name);
+        if (o.state != "adjusting" || std::find(names.begin(), names.end(), name) != names.end()) continue;
+        names.push_back(name);
+        const auto beside = std::find_if(out.begin(), out.end(), [&](const Stop& s) {
+            const Box& b = m.objects[s.parts[0]].box;
+            return s.parts.size() == 1 && small_(b) && small_(o.box) && touch(b, o.box);
+        });
+        if (beside == out.end()) {
+            out.push_back({{i}, name, mesh_of(m, i)});
+        } else {
+            beside->parts.push_back(i);
+            beside->name += " + " + name;
+            beside->mesh = beside->mesh * 31 + mesh_of(m, i);
+        }
     }
     return out;
 }

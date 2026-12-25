@@ -65,6 +65,7 @@ public:
     void show_side(Side side);
     // A live assembly: the camera goes to the part that is being adjusted, until the owner's hand moves it.
     inline static unsigned work_rest = 30'000;   // milliseconds without a touch before it goes on
+    inline static unsigned work_turn = 12'000;   // milliseconds at one part while others are being adjusted too
     bool live_work() const;
     void follow_work(bool on);                   // kept
     bool follows_work() const { return work_.on && !work_.resume; }
@@ -281,6 +282,7 @@ private:
     Order arranged_order_ = Order::Newest;
     std::string entry_id_, piece_;               // the open model
     std::string shown_file_;                     // what is on the card
+    std::string missing_;                        // a live assembly that was gone before it could be read
     double shown_time_ = 0;
     Listed shown_;                               // its data, for the right column
     std::string shown_name_, shown_family_;
@@ -324,11 +326,15 @@ private:
         ULONGLONG resume = 0;                    // the owner has moved the camera: when it is followed again
         float way = 1;                           // from `from` to `to`
         Camera from, to;
-        std::vector<std::string> parts;          // their names
-        std::string note;
+        struct Seen { std::uint64_t mesh = 0, visit = 0; bool news = false; };   // news: it has a new mesh, and comes next
+        std::map<std::string, Seen> seen;        // of the parts that are being adjusted
+        std::uint64_t visits = 0;
+        ULONGLONG turn = 0;                      // when the next one is visited; 0: there is one only, or the hand of the owner holds
+        std::string at, note;                    // the name of what is visited
+        int number = 0, of = 0;
     } work_;
     static Side side_of(const Model& m);         // from where a model is seen first
-    void aim_work(bool fresh);
+    void aim_work(bool fresh, bool next = false);
     void touch_work();
     void work_switch();
     void work_caption(ImVec2 at, ImVec2 size);
