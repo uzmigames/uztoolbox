@@ -86,7 +86,7 @@ private:
     void open_live();
     void prepare_light();
     void forget_light();
-    void cast(unsigned which, const Shadow& into, bool open = false);
+    void cast(unsigned which, const Shadow& into, bool open = false, const DirectX::XMFLOAT4* sees = nullptr);   // sees: its five planes; what lies outside of them is left out
     void gather(unsigned which, const Shadow& from);
     void bounce(int lamp, int ray, float all, float reach);
     void one_round();
@@ -115,6 +115,7 @@ private:
     gpu::Ref<gpu::View> casts_view_, places_view_, points_view_, gathered_view_, shining_view_, sides_view_;
     gpu::Ref<gpu::View> casts_to_, gathered_to_;
     Shadow shadow_, small_shadow_, beam_shadows_[4];
+    std::vector<DirectX::XMFLOAT4> balls_;   // round everything that stands in the set
     gpu::Ref<gpu::View> beams_view_;
     std::vector<gpu::Ref<gpu::View>> sides_;
     gpu::Ref<gpu::View> sides_depth_;

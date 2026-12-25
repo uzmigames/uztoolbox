@@ -62,6 +62,18 @@ Cast XM_CALLCONV cast_of(const Lamp& l, FXMVECTOR towards, float out, float roun
     return c;
 }
 
+struct Planes { XMFLOAT4 of[5]; };   // what a lamp sees: its four sides and what lies before it, all looking inwards
+Planes planes_of(const Cast& c) {
+    const XMVECTOR at = XMLoadFloat3(&c.at), dir = XMLoadFloat3(&c.dir), right = XMLoadFloat3(&c.right) * c.reach, up = XMLoadFloat3(&c.up) * c.reach;
+    const XMVECTOR way[5] = {dir - right, dir + right, dir - up, dir + up, dir};
+    Planes out;
+    for (int k = 0; k < 5; ++k) {
+        const XMVECTOR n = XMVector3Normalize(way[k]);
+        XMStoreFloat4(&out.of[k], XMVectorSetW(n, -XMVectorGetX(XMVector3Dot(n, at))));
+    }
+    return out;
+}
+
 template <class T> gpu::Ref<gpu::Buffer> list(gpu::Device* device, std::size_t count, const T* data, uz::RHIBufferUsage usage = uz::RHIBufferUsage::StructuredBuffer) {   // one that can change
     return device->buffer(count * sizeof(T), usage, data, sizeof(T), "the light");
 }
@@ -130,6 +142,7 @@ void Stage::open_live() {
     beams_view_ = device_->view(beams_);
     casts_to_ = device_->view(casts_, gpu::Usage::UnorderedAccess);
     gathered_to_ = device_->view(gathered_, gpu::Usage::UnorderedAccess);
+    balls_ = l.balls();
     shadow_ = shadow(kShadow);
     small_shadow_ = shadow(kSmallShadow);
 
@@ -162,10 +175,11 @@ void Stage::changed() {
     for (const auto& s : l.new_points) put(context_, points_, s.first, s.count, l.points.data() + s.first);
     put(context_, parts_, 0, l.parts.size(), l.parts.data());
     l.clean();
+    balls_ = l.balls();
     rounds_ = 0;
 }
 
-void Stage::cast(unsigned which, const Shadow& s, bool open) {   // the shadows as that one sees them; open: the walls of a house let it through
+void Stage::cast(unsigned which, const Shadow& s, bool open, const XMFLOAT4* sees) {   // the shadows as that one sees them; open: the walls of a house let it through
     context_->no_compute_resources(14, 1);
     context_->targets(nullptr, s.dsv);
     context_->clear_depth(s.dsv);
@@ -187,10 +201,19 @@ void Stage::cast(unsigned which, const Shadow& s, bool open) {   // the shadows 
     context_->depth(depth_on_);
     for (const auto& b : set_.live->batches) {
         if (b.kind == 5 || b.kind == 7 || b.kind == 8 || (open && b.shell)) continue;   // melt, embers and ash throw no shadow
-        DrawData d;
-        d.first = b.first;
-        context_->write(draw_, &d, sizeof d);
-        context_->draw_indexed(b.range.count, b.count, b.range.first, static_cast<int>(b.range.base));
+        const auto seen = [&](std::uint32_t k) {
+            const auto& o = balls_[k];
+            for (int n = 0; sees && n < 5; ++n) if (sees[n].x * o.x + sees[n].y * o.y + sees[n].z * o.z + sees[n].w < -o.w * 1.001f - .001f) return false;
+            return true;
+        };
+        for (std::uint32_t k = b.first, end = b.first + b.count; k < end;) {   // those side by side that it sees, in one go
+            if (!seen(k)) { ++k; continue; }
+            DrawData d;
+            d.first = k;
+            while (k < end && seen(k)) ++k;
+            context_->write(draw_, &d, sizeof d);
+            context_->draw_indexed(b.range.count, k - d.first, b.range.first, static_cast<int>(b.range.base));
+        }
     }
     context_->no_targets();
     context_->no_resources(12, 1);
@@ -257,13 +280,16 @@ void Stage::one_round() {
         } else dir = XMLoadFloat3(&l.to) - XMLoadFloat3(&l.at);
         const auto c = cast_of(l, dir, std::sqrt(part(.5 + k * .7548776662 + i * .618034)) * l.size / 2, XM_2PI * part(.5 + k * .5698402910 + i * .414214));
         put(context_, casts_, 0, 1, &c);
-        cast(0, shadow_, l.kind == "lights" || l.kind == "footlights");
+        cast(0, shadow_, l.kind == "lights" || l.kind == "footlights", planes_of(c).of);
+        renderer_.lap("shadows of the lamps");
         gather(0, shadow_);
+        renderer_.lap("light of the lamps");
         for (int m = 0; m < static_cast<int>(goes_on.size()); ++m) {
             if (goes_on[m] != i) continue;
             bounce(i, m, all, c.reach);
             cast(1, small_shadow_);
             gather(1, small_shadow_);
+            renderer_.lap("rays that go on");
         }
     }
 }
@@ -305,7 +331,7 @@ void Stage::light_beams() {   // which lamps are seen in the air: the held ones 
         auto& s = beam_shadows_[beam_count_++];
         if (!s.side) s = shadow(kSmallShadow);
         put(context_, casts_, 0, 1, &all.back());
-        cast(0, s, l.kind == "lights" || l.kind == "footlights");
+        cast(0, s, l.kind == "lights" || l.kind == "footlights", planes_of(all.back()).of);
     }
     for (const auto& l : lamps_) if (l.round() && l.haze > 0) add(l);
     air_count_ = static_cast<int>(all.size());

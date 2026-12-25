@@ -159,10 +159,13 @@ public:
 
 private:
     void Give();
+    void WaitForPresents();
     Device& d;
     RHISwapChainDesc desc_;
     ComPtr<IDXGISwapChain3> chain_;
     HANDLE shown_ = nullptr;                                // set when the picture before is on the screen
+    ComPtr<ID3D12Fence> presented_;
+    uint64_t presents_ = 0;
     std::vector<RHITextureHandle> back_;
 };
 
@@ -352,8 +355,8 @@ Device::Device(const RHIDeviceDesc& desc) {
 
 Device::~Device() {
     if (SUCCEEDED(device->GetDeviceRemovedReason())) {
-        done->SetEventOnCompletion(submits - 1, nullptr);
-        copied->SetEventOnCompletion(copies, nullptr);
+        if (done->GetCompletedValue() < submits - 1) done->SetEventOnCompletion(submits - 1, nullptr);
+        if (copied->GetCompletedValue() < copies) copied->SetEventOnCompletion(copies, nullptr);
     }
     Say();
 }
@@ -824,13 +827,17 @@ SwapChain::SwapChain(Device& device, const RHISwapChainDesc& desc) : d(device), 
     d.Check(made.As(&chain_), "no picture for the window");
     d.Check(chain_->SetMaximumFrameLatency(1), "no picture for the window");
     shown_ = chain_->GetFrameLatencyWaitableObject();
+    d.Check(d.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&presented_)), "no picture for the window");
 }
 void SwapChain::Give() {
     for (const auto h : back_) d.textures.Take(h);   // the card is idle: at once, or the chain could not change them
     back_.clear();
 }
 SwapChain::~SwapChain() {
-    if (SUCCEEDED(d.device->GetDeviceRemovedReason())) d.WaitIdle();
+    if (SUCCEEDED(d.device->GetDeviceRemovedReason())) {
+        d.WaitIdle();
+        WaitForPresents();
+    }
     Give();
     if (shown_) CloseHandle(shown_);
 }
@@ -846,10 +853,16 @@ RHITextureHandle SwapChain::GetCurrentBackBuffer() {
 }
 long SwapChain::Present(uint32_t syncInterval) {
     WaitForSingleObject(shown_, 1000);   // until the picture before this one is on the screen, as Direct3D 11 does it with a latency of one
-    return chain_->Present(syncInterval, 0);
+    const long result = chain_->Present(syncInterval, 0);
+    if (SUCCEEDED(result)) d.queue->Signal(presented_.Get(), ++presents_);
+    return result;
+}
+void SwapChain::WaitForPresents() {   // the queue works for a Present too, after the last list: its picture is in use until then
+    if (presented_->GetCompletedValue() < presents_) presented_->SetEventOnCompletion(presents_, nullptr);
 }
 void SwapChain::Resize(uint32_t width, uint32_t height) {
     d.WaitIdle();
+    WaitForPresents();
     Give();
     desc_.width = width;
     desc_.height = height;

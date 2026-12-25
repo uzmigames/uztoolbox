@@ -103,7 +103,7 @@ struct Renderer::Outdoors {
 
     Depths sun[3], near_sides, far_sides, fresh;
     Fit sun_fit[3]{}, near_fit[kSides]{}, far_fit[kSides]{};
-    XMFLOAT3 near_at{1e9f, 0, 0}, wide_at{1e9f, 0, 0}, side_at[kSides]{}, sides_way[kSides]{};
+    XMFLOAT3 near_at{1e9f, 0, 0}, wide_at{1e9f, 0, 0}, side_at[kSides]{}, far_side_at[kSides]{}, sides_way[kSides]{};
     int side_next = 0;
     XMFLOAT4 sun_key{0, 0, 0, 0};
     bool sun_moved = true;           // it stands elsewhere now
@@ -477,11 +477,13 @@ gpu::View* Renderer::draw_photo(const View& view, int full_width, int full_heigh
         }
         c.sun[i] = told(o.sun_fit[i]);
     }
+    bool far_new[kSides]{};   // the wide map of a side stays as it is while neither its way nor its place has changed
     std::vector<int> sides;   // of the sky: all at first; then those whose place the eye has left; at rest others, from ways between those before
     if (!o.side_next) {
         for (; o.side_next < kSides; ++o.side_next) {
             sides.push_back(o.side_next);
             XMStoreFloat3(&o.sides_way[o.side_next], side_way(o.side_next));
+            far_new[o.side_next] = true;
         }
     } else {
         const std::size_t most = rests ? 5 : 3;
@@ -490,6 +492,7 @@ gpu::View* Renderer::draw_photo(const View& view, int full_width, int full_heigh
         if (rests) {
             const int slot = o.side_next % kSides;
             XMStoreFloat3(&o.sides_way[slot], side_way(o.side_next++));
+            far_new[slot] = true;
             c.fresh_side = {static_cast<float>(slot), 1, 0, 0};
             if (std::find(sides.begin(), sides.end(), slot) == sides.end()) sides.push_back(slot);
         }
@@ -497,7 +500,9 @@ gpu::View* Renderer::draw_photo(const View& view, int full_width, int full_heigh
     const Box near_box = about(o.near_at, 8, 4, 2), far_box = about(o.wide_at, 52, 40, 30);
     for (const int i : sides) {
         o.near_fit[i] = fit(XMLoadFloat3(&o.sides_way[i]), near_box, kSideNear);
-        o.far_fit[i] = fit(XMLoadFloat3(&o.sides_way[i]), far_box, kSideFar);
+        if (std::memcmp(&o.far_side_at[i], &o.wide_at, sizeof(XMFLOAT3))) far_new[i] = true;
+        if (far_new[i]) o.far_fit[i] = fit(XMLoadFloat3(&o.sides_way[i]), far_box, kSideFar);
+        o.far_side_at[i] = o.wide_at;
         o.side_at[i] = o.near_at;
     }
     for (int i = 0; i < kSides; ++i) {
@@ -564,7 +569,7 @@ gpu::View* Renderer::draw_photo(const View& view, int full_width, int full_heigh
         if (sun_new[i]) cast(o.sun_fit[i], o.sun[i].dsv[0], sizes[i], i ? static_cast<unsigned>(Standing) : Standing | Stones);
     for (const int i : sides) {
         cast(o.near_fit[i], o.near_sides.dsv[i], kSideNear, Standing);
-        cast(o.far_fit[i], o.far_sides.dsv[i], kSideFar, Standing);
+        if (far_new[i]) cast(o.far_fit[i], o.far_sides.dsv[i], kSideFar, Standing);
     }
     if (c.fresh_side.y > 0) {
         cast(fresh[0], o.fresh.dsv[0], kFresh, Standing);

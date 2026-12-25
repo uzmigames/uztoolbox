@@ -106,5 +106,5 @@ if(BUILD_TESTING)
     foreach(backend d3d11 d3d12)
         add_test(NAME catalog_tests_${backend} COMMAND catalog_tests "${CMAKE_CURRENT_BINARY_DIR}/test-work-${backend}" --backend ${backend})
     endforeach()
-    set_tests_properties(catalog_tests_d3d11 catalog_tests_d3d12 PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+    set_tests_properties(catalog_tests_d3d11 catalog_tests_d3d12 PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE FAIL_REGULAR_EXPRESSION "Direct3D 1[12] (error|warning) [0-9]+")   # what the debug layer says counts too
 endif()

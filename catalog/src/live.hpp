@@ -79,6 +79,7 @@ public:
     struct Span { std::uint32_t first = 0, count = 0; };
     std::vector<Span> new_vertices, new_points;   // since the last call of clean()
     void clean() { new_vertices.clear(); new_points.clear(); }
+    std::vector<DirectX::XMFLOAT4> balls() const;   // round every placed: where, how large
 
     const Model& model(int which = 0) const { return bodies_[which].model; }
     float ground_at(float x, float y) const;

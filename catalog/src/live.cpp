@@ -257,6 +257,27 @@ std::shared_ptr<Live> Live::read(const json& j, const std::vector<std::uint8_t>&
     return live;
 }
 
+std::vector<XMFLOAT4> Live::balls() const {
+    std::vector<XMFLOAT4> of(batches.size()), out(placed.size());
+    for (std::size_t n = 0; n < batches.size(); ++n) {
+        const auto& r = batches[n].range;
+        XMVECTOR lo = XMVectorReplicate(1e30f), hi = -lo;
+        const auto at = [&](std::uint32_t k) { const auto& v = vertices[r.base + k]; return XMVectorSet(v.at[0], v.at[1], v.at[2], 0); };
+        for (std::uint32_t k = 0; k < r.points; ++k) { lo = XMVectorMin(lo, at(k)); hi = XMVectorMax(hi, at(k)); }
+        const XMVECTOR middle = (lo + hi) / 2;
+        float wide = 0;
+        for (std::uint32_t k = 0; k < r.points; ++k) wide = std::max(wide, XMVectorGetX(XMVector3LengthSq(at(k) - middle)));
+        XMStoreFloat4(&of[n], XMVectorSetW(middle, std::sqrt(wide)));
+    }
+    for (std::size_t k = 0; k < placed.size(); ++k) {
+        const auto& b = of[batch_of_[k]];
+        const XMMATRIX m = matrix_of(parts[placed[k].part]);
+        const float scale = std::sqrt(XMVectorGetX(XMVector3LengthSq(m.r[0])) + XMVectorGetX(XMVector3LengthSq(m.r[1])) + XMVectorGetX(XMVector3LengthSq(m.r[2])));   // never too small
+        XMStoreFloat4(&out[k], XMVectorSetW(XMVector3Transform(XMVectorSet(b.x, b.y, b.z, 1), m), b.w * scale));
+    }
+    return out;
+}
+
 void Live::put_points(std::uint32_t which) {
     const auto& p = placed[which];
     const auto& b = batches[batch_of_[which]];

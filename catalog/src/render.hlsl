@@ -461,7 +461,8 @@ Blade VSGrass(uint id : SV_VertexID, uint which : SV_InstanceID) {
     const uint row = (uint)lineColor.z;
     const float cell = lineColor.w;
     const float2 c = lineColor.xy + float2(which % row, which / row);
-    const float r0 = speck(c + 11.7), r1 = speck(c + 101.3), r2 = speck(c * 1.7 + 53.1), r3 = speck(c * 2.3 + 7.9);
+    EXACT float2 other = mad(c, 1.7, 53.1), last = mad(c, 2.3, 7.9);   // one step each, as FXC makes them: the hash turns the last bit into another blade
+    const float r0 = speck(c + 11.7), r1 = speck(c + 101.3), r2 = speck(other), r3 = speck(last);
     const float2 p = (c + float2(r0, r1)) * cell;
     const float3 root = float3(p.x, ground, p.y), to = eye - root;
     const float4 middle = mul(float4(root, 1), viewProj);

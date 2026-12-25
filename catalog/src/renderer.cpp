@@ -230,12 +230,15 @@ std::optional<Renderer::Brought> Renderer::bring(Model& model) {
     } catch (const std::exception&) { return {}; }
 }
 
+static constexpr std::uint32_t kManyBones = 1024;
+
 void Renderer::upload_mesh(Brought* brought) {
     vertices_ = brought ? std::move(brought->vertices) : device_->buffer(model_.vertices.size() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer, model_.vertices.data());
     indices_ = brought ? std::move(brought->indices) : device_->buffer(model_.indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, model_.indices.data());
     wardrobe_ = model_.sheets.empty() ? nullptr : std::make_unique<Wardrobe>(model_);
     dressed_ = wardrobe_ ? device_->written(wardrobe_->vertices() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer) : nullptr;
-    bones_ = device_->written((model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4), uz::RHIBufferUsage::StructuredBuffer, sizeof(XMFLOAT3X4));
+    const std::size_t bones = (model_.palette_size + (wardrobe_ ? 1 : 0)) * sizeof(XMFLOAT3X4);   // those of a map are many, change seldom and are read by every corner: they lie on the card
+    bones_ = model_.palette_size > kManyBones ? device_->buffer(bones, uz::RHIBufferUsage::StructuredBuffer, nullptr, sizeof(XMFLOAT3X4), "the places") : device_->written(bones, uz::RHIBufferUsage::StructuredBuffer, sizeof(XMFLOAT3X4));
     bones_view_ = device_->view(bones_);
     uv_edges_.reset();
     uv_edge_count_ = 0;
@@ -584,7 +587,9 @@ void Renderer::pose(const View& view) {
         context_->end_write(dressed_);
     }
     posed_cloth_ = cloth;
-    context_->write(bones_, palette_.data(), palette_.size() * sizeof(XMFLOAT3X4));
+    const auto bytes = palette_.size() * sizeof(XMFLOAT3X4);
+    if (model_.palette_size > kManyBones) context_->update(bones_, 0, palette_.data(), bytes);
+    else context_->write(bones_, palette_.data(), bytes);
     posed_clip_ = view.clip;
     posed_time_ = view.time;
     shadow_key_.w = -1;

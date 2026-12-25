@@ -437,6 +437,7 @@ void* Context::begin_write(Buffer* b, std::size_t bytes) { return device_.rhi().
 void Context::end_write(Buffer* b) {   // it lies somewhere else now
     device_.rhi().UnmapBuffer(b->handle_);
     if (vertices_.get() == b) vertices_new_ = true;
+    if (indices_.get() == b) indices_new_ = true;
     for (auto& s : slots_)
         for (unsigned i = 0; i < uz::kResourceSlots; ++i)
             if (s.at[i] && s.at[i]->buffer_.get() == b) s.fresh |= 1u << i;
