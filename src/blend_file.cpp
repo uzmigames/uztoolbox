@@ -222,10 +222,17 @@ Dna::Place Dna::place(int structure, std::string_view path) const {
     for (std::string_view rest = path;;) {
         const Structure& s = structures.at(static_cast<std::size_t>(structure));
         std::size_t dot = rest.find('.');
-        auto found = s.index.find(std::string(rest.substr(0, dot)));
-        if (found == s.index.end()) bad(s.name + " has no '" + std::string(rest.substr(0, dot)) + "'");
+        std::string key(rest.substr(0, dot));
+        std::size_t element = 0, bracket = key.find('[');  // "cm[2]": the third of an array
+        if (bracket != std::string::npos) {
+            element = std::stoul(key.substr(bracket + 1));
+            key.resize(bracket);
+        }
+        auto found = s.index.find(key);
+        if (found == s.index.end()) bad(s.name + " has no '" + key + "'");
         const Member& m = s.members[found->second];
-        offset += m.offset;
+        if (element >= m.count) bad(s.name + "." + key + " has no element " + std::to_string(element));
+        offset += m.offset + element * m.size;
         if (dot == std::string_view::npos) return {&m, offset};
         if (m.structure < 0) bad(s.name + "." + m.key + " holds no members");
         structure = m.structure;

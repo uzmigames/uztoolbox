@@ -88,7 +88,7 @@ target_sources(uzasset_core PRIVATE src/uzpainter_client.cpp) # phase23 1.1-1.2 
 target_sources(uzasset_core PRIVATE src/production_inspect.cpp)  # phase27 read-only production log replay
 target_sources(uzasset_core PRIVATE src/generation_client.cpp)  # phase19 provider-neutral generation job client
 target_sources(uzasset_core PRIVATE src/fbx_scene.cpp src/fbx_write.cpp src/fbx_read.cpp)  # phase31 FBX writer, and ufbx to read it back
-target_sources(uzasset_core PRIVATE src/blend_file.cpp src/blend_write.cpp)  # phase31 .blend writer, and a reader of its own for the check
+target_sources(uzasset_core PRIVATE src/blend_file.cpp src/blend_write.cpp src/blend_normals.cpp)  # phase31 .blend writer, and a reader of its own for the check
 target_compile_features(uzasset_core PUBLIC cxx_std_20)
 target_include_directories(uzasset_core PUBLIC include)
 target_include_directories(uzasset_core SYSTEM PRIVATE third_party third_party/meshoptimizer third_party/xatlas)

@@ -1,6 +1,7 @@
 #include "uzasset/blend_write.hpp"
 
 #include "uzasset/blend_file.hpp"
+#include "uzasset/blend_normals.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,10 +9,12 @@
 #include <cstring>
 #include <deque>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <set>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -26,6 +29,10 @@ using fbx::Mat4;
 
 constexpr const char* schema =
 #include "blend_schema.inc"
+    ;
+
+constexpr const char* defaults =
+#include "blend_defaults.inc"
     ;
 
 [[noreturn]] void refuse(const std::string& what) { throw std::invalid_argument("export.blend: " + what); }
@@ -61,6 +68,7 @@ public:
             else if (t == "char" || t == "int8_t") to = write<std::int8_t>(to, v);
             else if (t == "uchar") to = write<std::uint8_t>(to, v);
             else if (t == "int64_t") to = write<std::int64_t>(to, v);
+            else if (t == "uint64_t") to = write<std::uint64_t>(to, v);
             else throw std::logic_error("blend: no number goes into " + std::string(path));
         }
         return *this;
@@ -78,6 +86,28 @@ public:
         Dna::Place p = our_dna().place(structure_, path);
         if (!p.member->pointer) throw std::logic_error("blend: " + std::string(path) + " is no pointer");
         std::memcpy(out_->data() + base_ + p.offset, &ref.old, 8);
+        return *this;
+    }
+    // The values that Blender gives this structure in an untouched scene (blend_defaults.inc). What the writer sets afterwards wins.
+    Rows& standard() {
+        const std::string& name = our_dna().structures[structure_].name;
+        std::string_view table = defaults;
+        std::size_t at = table.find("\n" + name + "\n");
+        if (at == std::string_view::npos) throw std::logic_error("blend: no standard values of " + name);
+        for (at += name.size() + 2; table.substr(at, 2) == "  ";) {
+            std::size_t end = table.find('\n', at);
+            std::string line(table.substr(at + 2, end - at - 2));
+            std::size_t gap = line.find(' ');
+            std::string path = line.substr(0, gap), value = line.substr(gap + 1);
+            if (value.front() == '"') {
+                set(path, value.substr(1, value.size() - 2));
+            } else {
+                std::istringstream in(value);
+                std::vector<double> numbers{std::istream_iterator<double>(in), {}};
+                set(path, std::span<const double>(numbers));
+            }
+            at = end + 1;
+        }
         return *this;
     }
     template <class List> Rows& ends(const std::string& path, const List& refs) {
@@ -425,7 +455,8 @@ private:
     void settings() {
         Book& b = book_;
         Ref win = b.ref(), hook = b.ref(), ws = b.ref(), lay = b.ref(), rel = b.ref(), screen = b.ref(), area = b.ref(), view = b.ref(), region_view = b.ref();
-        Ref layer = b.ref(), lc = b.ref(), collection = b.ref(), tools = b.ref();
+        Ref layer = b.ref(), lc = b.ref(), collection = b.ref(), tools = b.ref(), shutter = b.ref();
+        std::vector<Ref> eyes = b.refs(2);
         std::vector<Ref> corner = b.refs(4), edge = b.refs(4), region = b.refs(2);
 
         b.add("FileGlobal", b.ref(), 1, "GLOB").set("subvstr", "  31").set("subversion", 31).set("minversion", 405).set("minsubversion", 85)
@@ -451,23 +482,20 @@ private:
         b.add("ARegion", region[1]).link(region, 1).set("regiondata", region_view);
         const double quarter = 0.7071068;
         b.add("RegionView3D", region_view).set("viewquat", {quarter, quarter, 0, 0}).set("dist", 6).set("persp", 1);
-        b.add("View3D", view).set("spacetype", 1).set("viewquat", {quarter, quarter, 0, 0}).set("dist", 6).set("drawtype", 3).set("persp", 1).set("layact", 1).set("scenelock", 1).set("gp_flag", 4)
-            .set("flag", 2056).set("flag2", 786456).set("lens", 50).set("grid", 1).set("near", 0.01).set("far", 1000).set("gridflag", 23).set("gridlines", 16).set("gridsubdiv", 10)
-            .set("shading.type", 3).set("shading.prev_type", 3).set("shading.flag", 12561).set("shading.light", 1).set("shading.studio_light", "Default").set("shading.lookdev_light", "Default");
+        b.add("View3D", view).standard().set("viewquat", {quarter, quarter, 0, 0}).set("dist", 6).set("persp", 1).set("flag2", 786456).set("gridflag", 23);
 
         double fps = scene_.clips.empty() ? 30 : scene_.clips.front().fps, whole = std::max(1.0, std::round(fps));
         double last = scene_.clips.empty() ? 0 : scene_.clips.front().frames;
-        b.add("Scene", scene_ref_, 1, "SC").set("id.name", "SCScene").set("id.us", 1).set("lay", 1).set("layact", 1).set("toolsettings", tools)
-            .set("r.efra", last).set("r.images", 100).set("r.framapto", 100).set("r.framelen", 1).set("r.size", 100).set("r.xsch", 1920).set("r.ysch", 1080)
-            .set("r.frs_sec", whole).set("r.frs_sec_base", whole / fps).set("r.xasp", 1).set("r.yasp", 1).set("r.ppm_factor", 72).set("r.ppm_base", 0.0254).set("r.engine", "BLENDER_EEVEE")
-            .set("unit.scale_length", 1).set("unit.system", 1).set("unit.length_unit", 3).set("unit.mass_unit", 2).set("unit.time_unit", 3)
-            .set("view_settings.look", "None").set("view_settings.view_transform", "AgX").set("view_settings.gamma", 1).set("display_settings.display_device", "sRGB")
+        b.add("Scene", scene_ref_, 1, "SC").standard().set("id.name", "SCScene").set("id.us", 1).set("toolsettings", tools).set("r.efra", last).set("r.frs_sec", whole).set("r.frs_sec_base", whole / fps)
+            .set("r.mblur_shutter_curve.cm[0].totpoint", 3).set("r.mblur_shutter_curve.cm[0].curve", shutter).ends("r.views", eyes)
             .ends("view_layers", std::vector<Ref>{layer}).set("master_collection", collection);
-        b.add("ToolSettings", tools).set("vgroup_weight", 1).set("doublimit", 0.001).set("object_flag", 1).set("selectmode", 1).set("uvcalc_flag", 5).set("uv_flag", 1).set("uv_selectmode", 1)
-            .set("uvcalc_margin", 0.001).set("uvcalc_iterations", 10).set("uvcalc_weight_factor", 1).set("proportional_size", 1).set("select_thresh", 0.01).set("autokey_mode", 2)
-            .set("transform_pivot_point", 3).set("snap_mode", 256).set("snap_uv_mode", 256).set("snap_flag", 768).set("snap_transform_mode_flag", 1).set("snap_face_nearest_steps", 1)
-            .set("auto_normalize", 1).set("multipaint", 1).set("weightuser", 1);
-        b.add("ViewLayer", layer).set("name", "ViewLayer").set("flag", 5).ends("layer_collections", std::vector<Ref>{lc}).set("active_collection", lc).set("layflag", 32767).set("passflag", 1);
+        // A shutter that is open for the whole frame. Cycles reads this curve in every render and crashes when it is not there.
+        Rows points = b.add("CurveMapPoint", shutter, 3);
+        for (std::size_t i = 0; i < 3; ++i) points.row(i).set("x", 0.5 * static_cast<double>(i)).set("y", 1);
+        b.add("SceneRenderView", eyes[0]).link(eyes, 0).set("name", "left").set("suffix", "_L");
+        b.add("SceneRenderView", eyes[1]).link(eyes, 1).set("name", "right").set("suffix", "_R");
+        b.add("ToolSettings", tools).standard();
+        b.add("ViewLayer", layer).standard().set("name", "ViewLayer").ends("layer_collections", std::vector<Ref>{lc}).set("active_collection", lc);
         b.add("LayerCollection", lc).set("collection", collection);
         std::vector<Ref> objects = object_refs_;
         if (rigged()) objects.push_back(rig_ref_);
@@ -478,7 +506,7 @@ private:
 
     Rows object(Ref ref, const std::string& name, int type, Ref data) {
         Rows o = book_.add("Object", ref, 1, "OB");
-        o.set("id.name", "OB" + name).set("id.us", 1).set("type", type).set("data", data).set("size", {1, 1, 1}).set("dscale", {1, 1, 1}).set("quat", {1, 0, 0, 0}).set("dquat", {1, 0, 0, 0});
+        o.standard().set("id.name", "OB" + name).set("id.us", 1).set("type", type).set("data", data).set("size", {1, 1, 1}).set("dscale", {1, 1, 1}).set("quat", {1, 0, 0, 0}).set("dquat", {1, 0, 0, 0});
         o.set("rotAxis", {0, 1, 0}).set("drotAxis", {0, 1, 0}).set("parentinv", {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}).set("constinv", {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
         o.set("actcol", 1).set("flag", 2048).set("protectflag", 1024).set("trackflag", 1).set("upflag", 2).set("rotmode", 1).set("dt", 5).set("empty_drawtype", 2).set("empty_drawsize", 1);
         o.set("dupfacesca", 1).set("col", {1, 1, 1, 1});
@@ -549,7 +577,7 @@ private:
         std::vector<Ref> group_refs = book_.refs(groups.size());
         Ref attributes = book_.ref(), weights = m.skin ? book_.ref() : Ref{};
 
-        Rows me = book_.add("Mesh", mesh_refs_[i], 1, "ME");
+        Rows me = book_.add("Mesh", mesh_refs_[i], 1, "ME").standard();
         me.set("id.name", "ME" + mesh_names_[i]).set("id.us", 1).set("totvert", static_cast<double>(m.positions.size())).set("totedge", static_cast<double>(edges.size()));
         me.set("totpoly", static_cast<double>(faces)).set("totloop", static_cast<double>(m.corners.size())).set("size", {1, 1, 1}).set("texflag", 3).set("editflag", 1);
         me.set("attributes_active_index", -1).set("totcol", static_cast<double>(slots.size())).ends("vertex_group_names", group_refs).set("attribute_storage.dna_attributes", attributes);
@@ -562,17 +590,28 @@ private:
             if (name.empty() || name.size() > 67) refuse(what + "the name of the layer '" + name + "' does not fit into 67 bytes");
             if (name.front() == '.' || !taken.insert(name).second) refuse(what + "the layer '" + name + "' has a name that is taken or belongs to Blender");
         };
-        layer("position", 7, 0, narrowed<float, 3>(m.positions));
+        std::vector<std::array<float, 3>> points = narrowed<float, 3>(m.positions);
+        layer("position", 7, 0, points);
         layer(".edge_verts", 4, 1, edges);
         layer(".corner_vert", 3, 3, corner_vertex);
         layer(".corner_edge", 3, 3, corner_edge);
-        if (!m.face_smooth.empty()) {
-            std::vector<std::uint8_t> sharp(faces);
-            for (std::size_t f = 0; f < faces; ++f) sharp[f] = !m.face_smooth[f];
-            layer("sharp_face", 0, 2, sharp);
-        }
+        std::vector<std::uint8_t> flat;
+        for (auto smooth : m.face_smooth) flat.push_back(!smooth);
+        if (!flat.empty()) layer("sharp_face", 0, 2, flat);
         if (!m.face_materials.empty()) layer("material_index", 3, 2, std::vector<std::int32_t>(m.face_materials.begin(), m.face_materials.end()));
-        if (!m.corner_normals.empty()) layer("custom_normal", 7, 3, narrowed<float, 3>(m.corner_normals));
+        if (m.skin && !(m.corner_normals.empty() && m.vertex_normals.empty())) {
+            // A normal kept as a vector stays in the rest pose while the body moves; the packed form follows it.
+            std::vector<Double3> wanted = m.corner_normals;
+            if (wanted.empty())
+                for (std::uint32_t v : m.corners) wanted.push_back(m.vertex_normals[v]);
+            PackedNormals n = pack_normals({points, offsets, corner_vertex, corner_edge, edges.size(), flat}, wanted);
+            layer("custom_normal", 2, 3, n.pairs);
+            layer("sharp_edge", 0, 1, n.sharp);
+            std::ostringstream said;
+            said << what << "the normals are packed so that they follow the pose, at most " << n.largest << " degrees off";
+            if (n.split) said << "; at " << n.split << " folded points every face stands alone (marked sharp)";
+            note(said.str());
+        } else if (!m.corner_normals.empty()) layer("custom_normal", 7, 3, narrowed<float, 3>(m.corner_normals));
         else if (!m.vertex_normals.empty()) layer("custom_normal", 7, 0, narrowed<float, 3>(m.vertex_normals));
         if (!m.corner_tangents.empty()) note(what + "the tangents are not written; Blender computes them from UV and normals");
         for (const fbx::UvLayer& uv : m.uv_layers) {
@@ -697,7 +736,7 @@ private:
             place[i] = {&list, list.size()};
             list.push_back(refs[i]);
         }
-        book_.add("bArmature", armature_ref_, 1, "AR").set("id.name", "AR" + rig_name_).set("id.us", 1).ends("bonebase", roots).set("deformflag", 3).set("layer", 1);
+        book_.add("bArmature", armature_ref_, 1, "AR").standard().set("id.name", "AR" + rig_name_).set("id.us", 1).ends("bonebase", roots);
 
         auto length_of = [](const fbx::Bone& b) { return b.length > 0 ? b.length : 0.05; };
         auto tail_of = [&](const fbx::Bone& b) {
@@ -755,7 +794,7 @@ private:
         const fbx::Material& m = scene_.materials[i];
         const std::string what = "material '" + m.name + "': ";
         Ref tree = book_.ref();
-        book_.add("Material", material_refs_[i], 1, "MA").set("id.name", "MA" + material_names_[i]).set("id.us", material_users_[i]).set("id.flag", material_users_[i] ? 0 : 512)
+        book_.add("Material", material_refs_[i], 1, "MA").standard().set("id.name", "MA" + material_names_[i]).set("id.us", material_users_[i]).set("id.flag", material_users_[i] ? 0 : 512)
             .set("r", m.base_color[0]).set("g", m.base_color[1]).set("b", m.base_color[2]).set("a", 1).set("specr", 1).set("specg", 1).set("specb", 1).set("spec", 0.5)
             .set("roughness", m.roughness).set("metallic", m.metallic).set("pr_type", 1).set("nodetree", tree).set("alpha_threshold", 0.5).set("blend_flag", m.two_sided ? 64 : 68);
 

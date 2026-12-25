@@ -2,6 +2,7 @@
 // what cannot be written is refused; a damaged file is noticed. Whether Blender reads the same is checked with Blender
 // (docs/blend-export.md). `blend_tests --scene DIR` writes the small documents and pictures for tests/blend_ops_tests.ps1.
 #include "uzasset/blend_file.hpp"
+#include "uzasset/blend_normals.hpp"
 #include "uzasset/blend_write.hpp"
 #include "uzasset/fbx_scene.hpp"
 
@@ -268,6 +269,63 @@ void container() {
     check(thrown, "a file cut short is noticed");
 }
 
+void same_normals(const std::vector<Double3>& have, const std::vector<Double3>& want, const std::string& what) {
+    double worst = have.size() == want.size() ? 0 : 180;
+    for (std::size_t c = 0; c < have.size() && c < want.size(); ++c) {
+        const Double3 &a = have[c], &b = want[c];
+        const Double3 x{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+        worst = std::max(worst, std::atan2(std::sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]), a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) * 180 / kPi);
+    }
+    near(worst, 0, 0.01, what + ", degrees");
+}
+
+// Packed normals without a file. The numbers of the thin triangle were read back from Blender 5.3.1.
+void packed_normals() {
+    const std::vector<std::int32_t> one{0, 3}, corners{0, 1, 2}, edges{0, 1, 2};
+    const std::vector<std::uint8_t> smooth{0};
+    const std::vector<Double3> want{{0.6, 0, 0.8}, {0, -0.6, 0.8}, {-0.36, 0.48, 0.8}};
+    for (const double degrees : {60.0, 5.0, 0.9, 0.7, 0.1}) {
+        const float y = static_cast<float>(std::tan(degrees * kPi / 180));
+        const std::vector<std::array<float, 3>> points{{0, 0, 0}, {1, 0, 0}, {1, y, 0}};
+        const blend::NormalSurface surface{points, one, corners, edges, 3, smooth};
+        const blend::PackedNormals packed = blend::pack_normals(surface, want);
+        same_normals(blend::unpack_normals(surface, packed.sharp, packed.pairs), want, "a lone triangle of " + std::to_string(degrees) + " degrees");
+        check(packed.largest < 0.01, "and the packing says so");
+        // Half of the way round: the whole circle below 0.81 degrees, the angle between the two edges above it.
+        const std::vector<std::array<std::int16_t, 2>> half(3, {16384, 16384});
+        const Double3 n = blend::unpack_normals(surface, packed.sharp, half)[0];
+        const double azimuth = std::fmod(std::atan2(n[1], n[0]) * 180 / kPi + 360, 360);
+        near(azimuth, degrees < 0.81 ? 180 : degrees / 2, 0.02, "half of the way round at " + std::to_string(degrees) + " degrees");
+    }
+    // Two triangles back to back: their normals cancel, every corner has to stand alone.
+    const std::vector<std::array<float, 3>> points{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 1, 1e-7f}};
+    const std::vector<std::int32_t> two{0, 3, 6}, folded{0, 1, 2, 1, 0, 3}, folded_edges{0, 1, 2, 0, 3, 4};
+    const std::vector<std::uint8_t> both{0, 0};
+    const blend::NormalSurface fold{points, two, folded, folded_edges, 5, both};
+    const std::vector<Double3> there{{0, 0, 1}, {0.6, 0, 0.8}, {0, 0, 1}, {0.6, 0, 0.8}, {0, 0, 1}, {0, 0, -1}};
+    const blend::PackedNormals packed = blend::pack_normals(fold, there);
+    check(packed.split > 0 && packed.sharp[0] == 1, "a folded point is split");
+    same_normals(blend::unpack_normals(fold, packed.sharp, packed.pairs), there, "a folded point");
+}
+
+// What Blender needs beside the document: without the shutter curve a render crashes it.
+void standard_settings() {
+    const File f(blend::write_blend(probe()).bytes);
+    const Block& scene = *f.with_code("SC").front();
+    const Block* curve = f.follow(scene, "r.mblur_shutter_curve.cm[0].curve");
+    check(curve && curve->count == 3, "the shutter curve has three points");
+    near(f.number(scene, "r.dither_intensity"), 1, 0, "dither");
+    near(f.number(scene, "physics_settings.gravity[2]"), -9.81, 1e-6, "gravity");
+    near(f.number(scene, "orientation_slots[1].index_custom"), -1, 0, "the slot of an own orientation");
+    bool thrown = false;
+    try {
+        f.dna().place(scene.structure, "orientation_slots[99].index_custom");
+    } catch (const std::exception&) {
+        thrown = true;
+    }
+    check(thrown, "a place outside of an array is refused");
+}
+
 void meshes() {
     const Scene s = probe();
     const File f(blend::write_blend(s).bytes);
@@ -301,13 +359,32 @@ void meshes() {
     }
     for (std::size_t c = 0; c < m.corners.size(); ++c) {
         for (std::size_t i = 0; i < 2; ++i) check(raw<float>(f, *uv, c * 2 + i) == static_cast<float>(m.uv_layers[1].values[c][i]), "the second UV");
-        for (std::size_t i = 0; i < 3; ++i) check(raw<float>(f, *normal, c * 3 + i) == static_cast<float>(m.corner_normals[c][i]), "a normal");
         for (std::size_t i = 0; i < 4; ++i) {
             check(raw<std::uint8_t>(f, *id, c * 4 + i) == std::lround(m.color_layers[0].values[c][i] * 255), "a colour in bytes");
             const double v = m.color_layers[1].values[c][i], linear = v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
             near(raw<float>(f, *heat, c * 4 + i), i < 3 ? linear : v, 1e-6, "a colour in reals, which Blender keeps linear");
         }
     }
+    // The normals of a mesh with a skin are packed, so that they turn with the pose; those of the lid stay exact.
+    std::vector<std::array<float, 3>> points;
+    std::vector<std::int32_t> offsets(m.face_offsets.begin(), m.face_offsets.end()), at(m.corners.begin(), m.corners.end()), along;
+    std::vector<std::uint8_t> flat, parted(static_cast<std::size_t>(f.number(tube, "totedge")));
+    std::vector<std::array<std::int16_t, 2>> pairs;
+    for (std::size_t v = 0; v < m.positions.size(); ++v) points.push_back({raw<float>(f, *place, v * 3), raw<float>(f, *place, v * 3 + 1), raw<float>(f, *place, v * 3 + 2)});
+    for (std::size_t p = 0; p < m.face_count(); ++p) flat.push_back(raw<std::uint8_t>(f, *sharp, p));
+    for (std::size_t c = 0; c < m.corners.size(); ++c) {
+        along.push_back(raw<std::int32_t>(f, *edge, c));
+        pairs.push_back({raw<std::int16_t>(f, *normal, c * 2), raw<std::int16_t>(f, *normal, c * 2 + 1)});
+    }
+    if (const Block* marks = layer(f, tube, "sharp_edge"))
+        for (std::size_t e = 0; e < parted.size(); ++e) parted[e] = raw<std::uint8_t>(f, *marks, e);
+    same_normals(blend::unpack_normals({points, offsets, at, along, parted.size(), flat}, parted, pairs), m.corner_normals, "a normal of the tube");
+    const Mesh& cover = s.meshes[1];
+    const Block* exact = layer(f, named(f, "ME", "Lid_Low"), "custom_normal");
+    check(exact != nullptr, "the lid has normals");
+    for (std::size_t c = 0; exact && c < cover.positions.size(); ++c)
+        for (std::size_t i = 0; i < 3; ++i) check(raw<float>(f, *exact, c * 3 + i) == static_cast<float>(cover.vertex_normals[c][i]), "a normal of the lid");
+
     const Block* region = layer(f, tube, "UV_region");
     const Block* rib = layer(f, tube, "rib_cage");
     const Block* stiff = layer(f, tube, "stiff");
@@ -440,6 +517,8 @@ int main(int argc, char** argv) {
         }
         container();
         meshes();
+        packed_normals();
+        standard_settings();
         skeleton_and_clips();
         names_and_limits();
     } catch (const std::exception& e) {
