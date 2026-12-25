@@ -527,6 +527,11 @@ private:
         if (m.skin)
             book_.add("ArmatureModifierData", modifier).set("modifier.type", 8).set("modifier.mode", 3).set("modifier.ui_expand_flag", 1).set("modifier.persistent_uid", 77).set("modifier.name", "Armature")
                 .set("deformflag", 1).set("object", rig_ref_);
+        custom_values(group, m);
+    }
+
+    // Texts by name. The scripts of a pipeline look for them on the object or on its mesh; both have them.
+    void custom_values(Ref group, const fbx::Mesh& m) {
         if (!group.old) return;
         std::vector<Ref> entries = book_.refs(m.properties.size());
         book_.add("IDProperty", group).set("type", 6).set("name", "user_properties").set("len", static_cast<double>(entries.size())).ends("data.group", entries);
@@ -576,9 +581,10 @@ private:
         std::vector<std::uint32_t> groups = bones_of(m, what);
         std::vector<Ref> group_refs = book_.refs(groups.size());
         Ref attributes = book_.ref(), weights = m.skin ? book_.ref() : Ref{};
+        Ref group = m.properties.empty() ? Ref{} : book_.ref();
 
         Rows me = book_.add("Mesh", mesh_refs_[i], 1, "ME").standard();
-        me.set("id.name", "ME" + mesh_names_[i]).set("id.us", 1).set("totvert", static_cast<double>(m.positions.size())).set("totedge", static_cast<double>(edges.size()));
+        me.set("id.name", "ME" + mesh_names_[i]).set("id.us", 1).set("id.properties", group).set("totvert", static_cast<double>(m.positions.size())).set("totedge", static_cast<double>(edges.size()));
         me.set("totpoly", static_cast<double>(faces)).set("totloop", static_cast<double>(m.corners.size())).set("size", {1, 1, 1}).set("texflag", 3).set("editflag", 1);
         me.set("attributes_active_index", -1).set("totcol", static_cast<double>(slots.size())).ends("vertex_group_names", group_refs).set("attribute_storage.dna_attributes", attributes);
         me.set("mat", book_.raw(slots)).set("poly_offset_indices", book_.raw(offsets));
@@ -662,6 +668,7 @@ private:
 
         for (std::size_t k = 0; k < groups.size(); ++k) book_.add("bDeformGroup", group_refs[k]).link(group_refs, k).set("name", scene_.bones[groups[k]].name);
         if (m.skin) skin(m, groups, weights, me);
+        custom_values(group, m);
     }
 
     template <class Add> void colour_layer(const fbx::ColorLayer& c, const std::string& what, Add& layer) {

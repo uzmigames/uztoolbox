@@ -35,7 +35,7 @@ not found keeps its relative name and stands under `missing_pictures`. **The job
 | UV layers | all |
 | colour layers | bytes when every value is a whole 255th, else linear floats |
 | attributes | whole number, flag or 32-bit real |
-| `properties` of a mesh | custom properties of the object |
+| `properties` of a mesh | custom properties of the object and of its mesh |
 | material | Principled; base colour, normal, roughness and metallic out of the ORM, light, cut-out, one-sided or two-sided |
 | bones | one armature `<scene>_Rig`: rest, lengths, parents; a bone without `deform` does not deform |
 | weights | vertex groups named after the bones |

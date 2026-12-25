@@ -150,7 +150,7 @@ Family blend_family() {
                boolean_parameter("relative_pictures", "--relative-pictures", "Name the pictures as the document does, for a .blend that will lie in the folder of the document, instead of by absolute paths")},
               {"export", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
               "A .blend of Blender 5 from a uzasset.source/2 document, written without Blender: <name>.blend with objects, meshes, UV and colour layers, normals, "
-              "attributes, materials with their pictures, skeleton, weights, custom values and one action per clip",
+              "attributes, materials with their pictures, skeleton, weights, custom values on objects and meshes, and one action per clip",
               {"uzsource"}}},
             &run_blend};
 }

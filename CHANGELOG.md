@@ -31,7 +31,7 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 - **Measures on a mesh:** `geometry.thickness` (way to the next surface behind and in front of every polygon) and
   `geometry.distance` (every vertex to the surface of another mesh), from and to `.uzsource` documents.
 - **Blend:** `export.blend` writes a `.blend` (meshes, UV, colours, normals, materials with linked pictures, skeleton, weights, clips
-  as actions, custom values) from a `.uzsource` document, without Blender.
+  as actions, custom values on objects and meshes) from a `.uzsource` document, without Blender.
 - **Source document:** `.uzsource` (`uzasset.source/2`) holds a scene between two stages: meshes with their layers, weights,
   numbers per vertex and polygon and texts, materials, a skeleton and clips.
 - **UV:** `uv.charts_locked` (caller's seams), `uv.floor_repair`, `uv.charts_floor`, `uv.repair` (re-charts only the

@@ -334,6 +334,13 @@ void meshes() {
     const Block& tube = named(f, "ME", "Tube_Low");
     check(f.number(tube, "totvert") == 42 && f.number(tube, "totpoly") == 40 && f.number(tube, "totloop") == 156, "the counts of the tube");
     check(f.number(tube, "totedge") == 6 * 7 + 6 * 6 + 3, "the edges of the tube, each once");
+    for (const char* code : {"OB", "ME"}) {
+        const Block* group = f.follow(named(f, code, code[0] == 'O' ? m.node : m.name), "id.properties");
+        const Block* entry = group ? f.follow(*group, "data.group.first") : nullptr;
+        const Block* text = entry ? f.follow(*entry, "data.pointer") : nullptr;
+        check(text && f.number(*group, "len") == 2 && f.text(*entry, "name") == m.properties.begin()->first && std::string(f.content(*text).data()) == m.properties.begin()->second,
+              std::string("the custom values on ") + code);
+    }
     const Block* place = layer(f, tube, "position");
     const Block* corner = layer(f, tube, ".corner_vert");
     const Block* edge = layer(f, tube, ".corner_edge");
