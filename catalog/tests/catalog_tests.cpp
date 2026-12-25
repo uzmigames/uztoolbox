@@ -3056,9 +3056,10 @@ void test_fall(const fs::path& work) {
                           {"stack", EXCEPTION_STACK_OVERFLOW, {"What:     the stack is full", "deeper  fall.cpp:"}},
                           {"card", 0, {"went on after a fault", "What:     the video card was lost", "the card says that nothing is wrong with it (887a0005, a test)", "catalog::fall::test  fall.cpp:"}}};
     const auto until = [](auto&& done) { for (int i = 0; i < 3000 && !done(); ++i) Sleep(10); return done(); };
+    std::vector<std::unique_ptr<Child>> children;   // until the end: with one of them the process that reads its fall would be ended too
     for (const auto& k : kinds) {
         const auto before = logs();
-        Child child;
+        auto& child = *children.emplace_back(std::make_unique<Child>());
         CHECK(child.start(L"\"" + self + L"\" --crash-test " + wide(k.name).wstring() + L" \"" + root.wstring() + L"\"", root, work / "fall.txt"));
         std::optional<DWORD> code;
         CHECK(until([&] { return code || (code = child.finished()); }) && *code == k.code);
