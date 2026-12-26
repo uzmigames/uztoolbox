@@ -36,6 +36,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
   numbers per vertex and polygon and texts, materials, a skeleton and clips.
 - **UV:** `uv.charts_locked` (caller's seams), `uv.floor_repair`, `uv.charts_floor`, `uv.repair` (re-charts only the
   changed region) and `uv.checker` (checker images).
+- **UV audit:** `uv.audit`, the gate of a finished UV on a `.uzsource` document, whole or for one material: exact overlap, flips, islands
+  and the gaps between them, border, stretch and density by area. The numbers are those of `Pipeline/uv/validate_uv_mesh.py` of Assets3D.
 - **Geometry:** `geometry.lod_chain` writes every level; `geometry.remesh` rebuilds a closed solid from voxels.
   `geometry.simplify` rejects collapses that break the UV and writes silhouette comparisons.
 - **Bake:** `bake.maps_cage` (explicit cage), a seeded Noise mask and the versioned contract `uzasset.bake/1`.

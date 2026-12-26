@@ -70,6 +70,7 @@ set(MESHOPTIMIZER_SOURCES third_party/meshoptimizer/allocator.cpp third_party/me
 add_library(uzasset_core STATIC src/uv.cpp src/indexed_mesh.cpp ${MESHOPTIMIZER_SOURCES} $<TARGET_OBJECTS:uzasset_xatlas>)
 # One line per native module, so parallel work merges without touching the same line.
 target_sources(uzasset_core PRIVATE src/uv_islands.cpp)      # phase21 1.1 UV islands, Jacobian density, padding
+target_sources(uzasset_core PRIVATE src/uv_audit.cpp)        # phase31 1.12 the gate of a finished UV
 target_sources(uzasset_core PRIVATE src/uv_charts.cpp)       # phase21 1.2-1.3 xatlas charts, UDIM packing
 target_sources(uzasset_core PRIVATE src/uv_checker.cpp)      # phase21 1.4 fixed UV checker evidence PNGs
 target_sources(uzasset_core PRIVATE src/geometry.cpp)        # phase20 validation, simplify, LOD
@@ -110,7 +111,7 @@ target_sources(UzAsset3D PRIVATE src/ops_production.cpp)     # phase27 productio
 target_sources(UzAsset3D PRIVATE src/ops_delivery.cpp)       # phase26 1.1-1.2 delivery.consolidate
 target_sources(UzAsset3D PRIVATE src/fbx_ops.cpp)            # phase31 export.fbx
 target_sources(UzAsset3D PRIVATE src/blend_ops.cpp)          # phase31 export.blend
-target_sources(UzAsset3D PRIVATE src/ops_surface_probe.cpp)  # phase31 geometry.thickness, geometry.distance
+target_sources(UzAsset3D PRIVATE src/ops_surface_probe.cpp)  # phase31 geometry.thickness, geometry.distance, uv.audit
 target_include_directories(UzAsset3D SYSTEM PRIVATE third_party)
 target_include_directories(UzAsset3D PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 # phase28 release: reproducible PE (/Brepro replaces the link timestamp with a content hash) and static imports
@@ -244,6 +245,11 @@ if(BUILD_TESTING)
     target_compile_options(uv_charts_tests PRIVATE /W4 /permissive- /utf-8)
     add_test(NAME uv_charts_tests COMMAND uv_charts_tests)
     set_tests_properties(uv_charts_tests PROPERTIES TIMEOUT 120)
+    add_executable(uv_audit_tests tests/uv_audit_tests.cpp)
+    target_link_libraries(uv_audit_tests PRIVATE uzasset_core)
+    target_compile_options(uv_audit_tests PRIVATE /W4 /permissive- /utf-8)
+    add_test(NAME uv_audit_tests COMMAND uv_audit_tests)
+    set_tests_properties(uv_audit_tests PROPERTIES TIMEOUT 30)
     add_executable(uv_checker_tests tests/uv_checker_tests.cpp)
     target_link_libraries(uv_checker_tests PRIVATE uzasset_core uzasset_third_party)
     target_compile_options(uv_checker_tests PRIVATE /W4 /permissive- /utf-8)

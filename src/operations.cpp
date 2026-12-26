@@ -417,7 +417,8 @@ Json normalize_parameters(const std::string& operation, const Json& parameters) 
             fail(ParameterError::Kind::unknown, "Unknown parameter: " + item.key());
     Json out = Json::object();
     for (const Parameter& p : d->parameters) {
-        if (!parameters.contains(p.name)) {
+        // Null counts as not given where the default is null: run() takes parameters that are normalized already.
+        if (!parameters.contains(p.name) || (p.default_value.is_null() && parameters.at(p.name).is_null())) {
             out[p.name] = p.default_value;
             continue;
         }

@@ -2,6 +2,20 @@
 
 Automatic charts, locked seams, floor repair, changed-region repair and checker evidence.
 
+## The gate of a finished layout: `uv.audit` (`src/uv_audit.cpp`, tested by `uv_audit_tests` and `surface_probe_integration`)
+
+Source `input`, a `.uzsource` whose faces are triangles; the first UV layer, one tile. Writes no file. Options: `--resolution` (4096),
+`--density-floor` (px/cm, only measured), `--material` (place of a material in the document, from 0: only its faces).
+
+It passes with no overlap, no flip, no face without area in the UV, no corner outside, islands at least 15.9 px apart, 7.9 px to the border and
+an anisotropy of at most 1.3 for 90 % of the surface; otherwise the exit code is 2 and the report is there all the same. The numbers, their names and
+thresholds are those of `Pipeline/uv/validate_uv_mesh.py` in Assets3D, compared in its `Docs/analysis/blender-free/09-uv-audit.md`.
+
+- Overlap: every pair of triangles, neighbours included, cut exactly (Sutherland-Hodgman); above 1e-12 of the tile it counts.
+- Islands: triangles that share an edge, the UV of its ends equal to six decimals; materials do not part them, nor does an edge with three faces.
+- Stretch and density: weighted by area; percentiles rounded to 0.0001.
+- `uv.islands` is another measure: local density in the worst direction, UDIM tiles and materials apart, on a GLB.
+
 ## UV operation family (`src/ops_uv.cpp`, tested by `uv_charts_tests` and `ops_uv_integration`)
 
 Library in `uzasset/uv_charts.hpp`. Each operation writes one GLB only when its verification passes, and reports

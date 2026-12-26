@@ -55,7 +55,7 @@ capability is tested but not qualified as complete; no full-feature claim is mad
 | Namespace | Operations (version 1) | Evidence (CTest) | Owning phase |
 |---|---|---|---|
 | asset | `asset.inspect` | `cli_integration`, `service_integration`, `jobs_contract_integration`, `mcp_integration`, release smoke | phase16 (archived), phase17 (archived) |
-| uv | `uv.islands`, `uv.charts`, `uv.charts_locked`, `uv.floor_repair`, `uv.charts_floor`, `uv.repair`, `uv.checker` | `uv_tests`, `uv_islands_tests`, `uv_charts_tests`, `uv_checker_tests`, `ops_uv_integration`, release smoke | phase21 archived |
+| uv | `uv.islands`, `uv.audit`, `uv.charts`, `uv.charts_locked`, `uv.floor_repair`, `uv.charts_floor`, `uv.repair`, `uv.checker` | `uv_tests`, `uv_islands_tests`, `uv_audit_tests`, `uv_charts_tests`, `uv_checker_tests`, `ops_uv_integration`, release smoke | phase21 archived |
 | geometry | `geometry.validate`, `geometry.lod`, `geometry.simplify`, `geometry.lod_chain`, `geometry.remesh`, `geometry.layers`, `geometry.layer_search`, `geometry.thickness`, `geometry.distance` | `geometry_tests`, `layers_tests`, `ops_geometry_integration`, `surface_probe_integration`, release smoke | phase20 open |
 | bake | `bake.normal_ao`, `bake.maps`, `bake.maps_cage` | `bake_tests`, `ops_bake_maps_integration`, release smoke; `bake_parity_tests` skipped unless a real pair is given | phase22 open |
 | references | `references.readiness` | `references_tests`, `ops_assets_integration`, release smoke | phase19 archived |

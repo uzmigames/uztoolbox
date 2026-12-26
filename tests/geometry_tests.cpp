@@ -1396,7 +1396,8 @@ void test_uv_legality_guard() {
               << locked.passes << '\n';
 }
 
-// The scenes of surface_probe_tests.ps1: two boxes of 1 x 1 x 0.2 m, 0.5 m apart, in one mesh; and a square 3 m up.
+// The scenes of surface_probe_tests.ps1: two boxes of 1 x 1 x 0.2 m, 0.5 m apart, in one mesh; a square 3 m up; and two
+// squares of 0.1 m with a UV and a material each, the second one mirrored in the UV.
 void write_probe_scenes(const std::filesystem::path& folder) {
     const auto write = [&](const char* name, const std::vector<std::array<double, 3>>& positions, const std::vector<std::array<int, 4>>& faces) {
         fbx::Scene scene;
@@ -1423,6 +1424,29 @@ void write_probe_scenes(const std::filesystem::path& folder) {
     }
     write("boxes.uzsource", positions, faces);
     write("square.uzsource", {{0.0, 0.0, 3.0}, {1.0, 0.0, 3.0}, {1.0, 2.0, 3.0}, {0.0, 1.0, 3.0}}, {{0, 1, 2, 3}});
+
+    fbx::Scene scene;
+    scene.name = "Sheets";
+    scene.materials.resize(3);
+    scene.materials[0].name = "Skin";
+    scene.materials[1].name = "Horn";
+    scene.materials[2].name = "Unused";
+    fbx::Mesh mesh;
+    mesh.name = mesh.node = "Sheets_Low";
+    mesh.materials = {1, 0};  // the slots are in another order than the document
+    mesh.face_materials = {1, 1, 0, 0};
+    mesh.face_offsets = {0, 3, 6, 9, 12};
+    mesh.uv_layers.push_back({"UVMap", {}});
+    const std::array<fbx::Double2, 4> square{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+    for (const std::uint32_t k : {0u, 1u}) {
+        for (const auto& c : square) mesh.positions.push_back({k + c[0] / 10, c[1] / 10, 0});
+        for (const std::uint32_t c : {0u, 1u, 2u, 0u, 2u, 3u}) {
+            mesh.corners.push_back(k * 4 + c);
+            mesh.uv_layers[0].values.push_back({0.125 + 0.5 * k + 0.25 * (k ? 1 - square[c][0] : square[c][0]), 0.125 + 0.25 * square[c][1]});
+        }
+    }
+    scene.meshes.push_back(std::move(mesh));
+    std::ofstream(folder / "sheets.uzsource", std::ios::binary) << fbx::serialize_scene(scene);
 }
 
 int main(int argc, char** argv) {
