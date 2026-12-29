@@ -1,28 +1,273 @@
-// The hologram in the middle of the window, where a creature has no model yet.
+// What a creature that is being made shows of itself: its hologram in the middle of the window, its newest pictures at the top right, and what is done to it now.
 #include "app.hpp"
+#include "fall.hpp"
 #include "hologram.hpp"
 #include "recorder.hpp"
 #include "ui_draw.hpp"
+#include "ui_parts.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <ctime>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
 namespace catalog {
+namespace {
 
-void App::show_hologram(const std::filesystem::path& file) { hologram_ = std::make_unique<Hologram>(*renderer_.device(), read_hologram(file)); }
+constexpr int kReel = 12;                         // pictures that go by
+constexpr ULONGLONG kStays = 5000, kNewStays = 9000;   // milliseconds until the next one comes
+constexpr double kFresh = 1800;                   // seconds: beside a model that can be seen already, only what is as new as this
+
+ImU32 with(ImU32 colour, float alpha) {
+    const auto a = static_cast<float>(colour >> IM_COL32_A_SHIFT & 0xff) * std::clamp(alpha, 0.f, 1.f);
+    return (colour & ~IM_COL32_A_MASK) | static_cast<ImU32>(a) << IM_COL32_A_SHIFT;
+}
+
+double clock_now() { return static_cast<double>(std::time(nullptr)); }
+
+std::string since(double time) {
+    const auto text = ago(time, clock_now());
+    return text == "now" ? "just now" : text + " ago";
+}
+
+}  // namespace
+
+// ---- the hologram
+
+void App::show_hologram(const std::filesystem::path& file) {
+    hologram_ = std::make_unique<Hologram>(*renderer_.device(), read_hologram(file));
+    atelier_.trial = true;
+}
 void App::seek_hologram(double to) { if (hologram_) hologram_->seek(to); }
 
+bool App::without_model() const { return !effect_ && shown_.effect.empty() && !entry_id_.empty() && !finished_ && (shown_.glb.empty() || shown_.sketch); }
+
+bool App::in_hologram() const {
+    if (!hologram_) return false;
+    if (atelier_.trial) return tab_ == Tab::Model || (in_process() && !on_model());
+    return atelier_.on && atelier_.of == entry_id_;
+}
+
+bool App::has_hologram() const { return !atelier_.trial && atelier_.now && atelier_.id == entry_id_ && (without_model() || !atelier_.now->holo.empty()); }
+
+void App::call_hologram(bool on) {
+    atelier_.asked = true;   // from here on it is the person who says
+    atelier_.on = on;
+    wake();
+}
+
+void App::take_making(const std::string& id, std::filesystem::file_time_type time, std::optional<Making> found) {
+    if (id != entry_id_) return;
+    auto& a = atelier_;
+    const auto before = a.now && !a.now->pictures.empty() ? a.now->pictures.front().path + std::to_string(a.now->pictures.front().time) : "";
+    const bool first = a.id != id;
+    a.id = id;
+    a.time = time;
+    if (!found) return;   // it is written this moment, or there is none
+    a.now = std::move(found);
+    if (!a.asked) a.on = without_model() && shown_.scene.empty();
+    const auto& pictures = a.now->pictures;
+    if (!first && !pictures.empty() && pictures.front().path + std::to_string(pictures.front().time) != before) {   // what is new comes in from the right
+        int fresh = 0;
+        while (fresh < static_cast<int>(pictures.size()) && fresh < kReel - 1 && pictures[fresh].path + std::to_string(pictures[fresh].time) != before) ++fresh;
+        a.at = window_ ? static_cast<float>(std::min(fresh, 3)) : 0;
+        a.to = 0;
+        a.fresh = GetTickCount64() + kNewStays;
+        a.next = a.fresh;
+    }
+    wake();
+}
+
+// Between two frames: what a frame has drawn with is let go of here alone.
+void App::tend_making() {
+    auto& a = atelier_;
+    if (a.trial) return;
+    if (hologram_ && a.of != entry_id_) hologram_.reset(), a.key.clear(), a.loading.clear();
+    if (a.on && !a.asked && !without_model()) a.on = false, wake();   // it has a model now
+    if (!a.now || a.id != entry_id_) return;
+    std::set<std::string> held;
+    for (int i = 0; i < std::min(kReel, static_cast<int>(a.now->pictures.size())); ++i) held.insert(reel_key(a.now->pictures[i]));
+    std::erase_if(reel_, [&](const auto& t) { return !held.contains(t.first) && !t.second.loading; });
+    if (!a.on) return;
+    if (!hologram_) {
+        hologram_ = std::make_unique<Hologram>(*renderer_.device(), HoloShape::loose());
+        a.of = entry_id_;
+        if (!window_) hologram_->seek(Hologram::kArrival);   // a picture has no time to wait
+        wake();
+    }
+    if (a.now->holo_key.empty() || a.now->holo_key == a.key || a.now->holo_key == a.loading) return;
+    a.loading = a.now->holo_key;
+    loads_->post([this, id = entry_id_, key = a.loading, file = root_ / wide(a.now->holo)]() -> Worker::Apply {
+        std::shared_ptr<const HoloShape> read;
+        try { read = read_hologram(file); } catch (const std::exception& e) { fall::note("hologram %s", e.what()); }
+        return [this, id, key, read] {
+            if (!read || !hologram_ || atelier_.of != id || atelier_.loading != key) return;   // unread: the next key is another try
+            atelier_.key = key;
+            hologram_->change(read);
+            if (!window_) hologram_->seek(Hologram::kArrival);
+            wake();
+        };
+    });
+}
+
 void App::hologram_view(ImVec2 at, ImVec2 size) {
+    ImGui::SetNextItemAllowOverlap();   // the pictures lie on it
     ImGui::InvisibleButton("hologram", size, ImGuiButtonFlags_MouseButtonLeft);
     const auto& io = ImGui::GetIO();
     if (ImGui::IsItemActive()) hologram_->turn(io.MouseDelta.x * .008f, io.MouseDelta.y * .005f);
     if (ImGui::IsItemHovered() && io.MouseWheel != 0) hologram_->nearer(io.MouseWheel > 0 ? 1.12f : 1 / 1.12f);
     hologram_->advance(std::min(passed_, .1f));   // what took long to come does not jump
-    const Tempo::In part(tempo_, Tempo::Model);
-    auto* seen = hologram_->draw(static_cast<int>(size.x), static_cast<int>(size.y));
-    ImGui::GetWindowDrawList()->AddImage(texture_of_frame(seen), at, {at.x + size.x, at.y + size.y});
+    auto* draw = ImGui::GetWindowDrawList();
+    {
+        const Tempo::In part(tempo_, Tempo::Model);
+        auto* seen = hologram_->draw(static_cast<int>(size.x), static_cast<int>(size.y));
+        draw->AddImage(texture_of_frame(seen), at, {at.x + size.x, at.y + size.y});
+    }
+    if (atelier_.trial || !atelier_.now) return;
+    const auto& now = *atelier_.now;
+    if (now.holo.empty() && !now.pictures.empty()) {   // no shape yet: its newest picture stands in the light
+        if (const auto* t = reel_tile(now.pictures.front()); t && t->texture.picture) {
+            const auto& p = now.pictures.front();
+            const float high = std::min(size.y * .44f, size.x * .5f * p.height / p.width), across = high * p.width / p.height;
+            const ImVec2 lo{at.x + (size.x - across) / 2, at.y + size.y * .47f - high / 2};
+            draw->AddImageRounded(texture_of_frame(t->texture.picture.get()), lo, {lo.x + across, lo.y + high}, {0, 0}, {1, 1}, IM_COL32(255, 214, 168, 190), px(6));
+        }
+    }
+    making_line(at, size);
 }
+
+// What is made now. Only what is known to run has the sign that moves.
+void App::making_line(ImVec2 at, ImVec2 size) {
+    const auto& now = *atelier_.now;
+    if (now.line.empty()) return;
+    auto* draw = ImGui::GetWindowDrawList();
+    const float line = ImGui::GetTextLineHeight();
+    const auto step = step_title(now.step), when = now.sure ? since(now.line_at) : "last " + since(now.line_at);
+    const auto what = clipped(now.line, size.x * .6f);
+    ImGui::PushFont(bold(), 0);
+    const float head = ImGui::CalcTextSize(step.c_str()).x;
+    ImGui::PopFont();
+    const float gap = px(12), sign = now.sure ? px(22) : 0, said = ImGui::CalcTextSize(what.c_str()).x, tail = ImGui::CalcTextSize(when.c_str()).x;
+    const float all = sign + head + gap + said + gap + tail, y = at.y + size.y - px(40);
+    float x = std::floor(at.x + (size.x - all) / 2);
+    draw->AddRectFilled({x - px(16), y - px(9)}, {x + all + px(16), y + line + px(9)}, IM_COL32(14, 12, 11, 205), px(17));
+    draw->AddRect({x - px(16), y - px(9)}, {x + all + px(16), y + line + px(9)}, with(kAccent, now.sure ? .45f : .15f), px(17));
+    if (now.sure) work_sign(draw, {x + px(6), y + line / 2}, px(6), false);
+    x += sign;
+    ImGui::PushFont(bold(), 0);
+    draw->AddText({x, y}, now.sure ? kAccent : kDim, step.c_str());
+    ImGui::PopFont();
+    draw->AddText({x + head + gap, y}, now.sure ? kText : kDim, what.c_str());
+    draw->AddText({x + head + gap + said + gap, y}, kDim, when.c_str());
+}
+
+// ---- the newest pictures
+
+std::string App::reel_key(const Making::Pic& p) { return p.path + "|" + std::to_string(p.time); }
+
+const App::Tile* App::reel_tile(const Making::Pic& p) {
+    auto [at, fresh] = reel_.try_emplace(reel_key(p));
+    if (fresh) {
+        at->second.loading = true;
+        pictures_->post([this, key = at->first, file = root_ / wide(p.path)]() -> Worker::Apply {
+            std::shared_ptr<Picture> read;
+            try { read = std::make_shared<Picture>(read_picture(file, 768, Cut::Whole)); } catch (const std::exception&) {}
+            return [this, key, read] {
+                const auto t = reel_.find(key);
+                if (t == reel_.end()) return;
+                t->second.loading = false;
+                if (read) t->second.texture = renderer_.upload(*read, Texel::Data, true);
+                wake();
+            };
+        });
+    }
+    return &at->second;
+}
+
+bool App::reel_shown() const {
+    if (atelier_.trial || !atelier_.now || atelier_.id != entry_id_ || atelier_.now->pictures.empty()) return false;
+    if (in_hologram()) return true;
+    if (finished_ || in_render() || in_screenshots() || in_effect() || (in_process() && !on_model())) return false;   // the pictures of a step fill the window by themselves
+    return clock_now() - atelier_.now->pictures.front().time < kFresh;
+}
+
+ULONGLONG App::reel_due() const { return reel_shown() && atelier_.now->pictures.size() > 1 && atelier_.at == atelier_.to ? atelier_.next : 0; }
+
+// The newest stands large at the right, those before it small beside it. They go round: the large one leaves to the right, the next one grows into its place. Under the pointer they stand still.
+void App::reel(ImVec2 at, ImVec2 size) {
+    auto& a = atelier_;
+    const auto& pictures = a.now->pictures;
+    const int n = std::min(kReel, static_cast<int>(pictures.size()));
+    const auto now = GetTickCount64();
+    if (!window_) a.at = a.to = 0;
+    if (!a.next) a.next = now + kStays;
+    if (a.over) a.next = std::max(a.next, now + 1500);
+    else if (n > 1 && a.at == a.to && now >= a.next) a.to = std::floor(a.at + .5f) + 1;
+    if (a.at != a.to) {
+        a.at += (a.to - a.at) * (1 - std::exp(-std::min(passed_, .1f) * 4.2f));
+        if (std::abs(a.to - a.at) < .003f) {
+            a.at = a.to = n > 1 ? std::fmod(a.to, static_cast<float>(n)) : 0.f;
+            a.next = std::max(a.fresh, now + kStays);
+        }
+        wake();
+    }
+    struct Place { int picture; float slot; };
+    std::vector<Place> places;
+    for (int i = 0; i < n; ++i) places.push_back({i, n == 1 ? 0.f : std::fmod(i - a.at + 2.f * n + 1.f, static_cast<float>(n)) - 1.f});
+    std::sort(places.begin(), places.end(), [](const Place& l, const Place& r) { return l.slot < r.slot; });
+
+    auto* draw = ImGui::GetWindowDrawList();
+    const float line = ImGui::GetTextLineHeight(), gap = px(10), right = at.x + size.x - px(18), top = at.y + px(16);
+    const float left = right - std::clamp(size.x * .62f, px(300), px(980));
+    const ImVec2 large{std::min(px(380), size.x * .34f), std::min(px(214), size.y * .28f)}, small_{px(150), px(84)};
+    float x = right;
+    a.over = false;
+    draw->PushClipRect(at, {at.x + size.x, at.y + size.y}, true);
+    for (const auto& [i, slot] : places) {
+        const auto& p = pictures[i];
+        const float grown = 1 - std::clamp(slot, 0.f, 1.f), leaves = std::clamp(-slot, 0.f, 1.f), aspect = static_cast<float>(p.width) / p.height;
+        const auto fitted = [&](ImVec2 box) { const float w = std::min(box.x, box.y * aspect); return ImVec2{w, w / aspect}; };
+        const auto big = fitted(large), little = fitted(small_);
+        const ImVec2 s{little.x + (big.x - little.x) * grown, little.y + (big.y - little.y) * grown};
+        const float from = x - s.x + leaves * (s.x + px(18));
+        x -= (s.x + gap) * (1 - leaves);
+        const float alpha = (1 - leaves) * std::clamp((from - left) / px(110), 0.f, 1.f);
+        if (from < left) break;
+        if (alpha <= .01f) continue;
+        const ImVec2 lo{std::floor(from), top}, hi{std::floor(from + s.x), std::floor(top + s.y)};
+        const auto* t = reel_tile(p);
+        if (alpha > .5f) {
+            ImGui::SetCursorScreenPos(lo);
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("reel", {hi.x - lo.x, hi.y - lo.y})) open_shot(p);
+            ImGui::PopID();
+            a.over |= ImGui::IsItemHovered();
+        }
+        const bool pointed = alpha > .5f && ImGui::IsItemHovered(), fresh = i == 0 && now < a.fresh;
+        draw->AddRectFilled({lo.x - px(3), lo.y - px(3)}, {hi.x + px(3), hi.y + px(3)}, with(IM_COL32(12, 11, 11, 235), alpha), px(5));
+        if (t && t->texture.picture) draw->AddImageRounded(texture_of_frame(t->texture.picture.get()), lo, hi, {0, 0}, {1, 1}, with(IM_COL32_WHITE, alpha * (pointed ? 1.f : .78f + .22f * grown)), px(3));
+        draw->AddRect({lo.x - px(3), lo.y - px(3)}, {hi.x + px(3), hi.y + px(3)}, with(pointed || fresh ? kAccent : IM_COL32(150, 98, 52, 110), alpha), px(5), fresh ? px(1.6f) : 1.f);
+        if (pointed) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        const float said = grown * grown * alpha;
+        if (said > .02f) {   // whose it is, and from when
+            const auto when = clock_of(p.time) + ", " + since(p.time);
+            const float room = std::max(hi.x - lo.x, px(230));
+            const auto put = [&](float y, const std::string& text, ImU32 colour) {
+                const auto cut = clipped(text, room);
+                draw->AddText({hi.x - ImGui::CalcTextSize(cut.c_str()).x, y}, with(colour, said), cut.c_str());
+            };
+            put(hi.y + px(8), p.name, kText);
+            put(hi.y + px(8) + line + px(2), step_title(p.step) + "  \xc2\xb7  " + when, fresh ? kAccent : kDim);
+        }
+    }
+    draw->PopClipRect();
+    if (a.over) a.next = std::max(a.next, now + 1500);
+}
+
+// ---- the film of a trial
 
 void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds) {
     auto& device = *app.renderer().device();

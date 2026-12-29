@@ -4,6 +4,7 @@
 #include "background.hpp"
 #include "fall.hpp"
 #include "hologram.hpp"
+#include "making.hpp"
 #include "library.hpp"
 #include "moves_room.hpp"
 #include "now.hpp"
@@ -320,6 +321,9 @@ private:
     void move_effect(float seconds);
     void effect_view(ImVec2 at, ImVec2 size);
     void hologram_view(ImVec2 at, ImVec2 size);
+    void making_line(ImVec2 at, ImVec2 size);
+    bool reel_shown() const;
+    void reel(ImVec2 at, ImVec2 size);
     void effect_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
     void pick_object(ImVec2 at, ImVec2 size);    // what the mouse points at in a scene, and what a click does
@@ -589,7 +593,26 @@ private:
     std::atomic<int> shots_load_{0};
     std::unique_ptr<LiveEffect> effect_;
     std::unique_ptr<Hologram> hologram_;
-    bool in_hologram() const { return hologram_ && (tab_ == Tab::Model || (in_process() && !on_model())); }   // of a creature that has no model yet
+    struct Atelier {                             // what the open creature shows of its making
+        std::string id;                          // whose file was read
+        std::filesystem::file_time_type time{};
+        std::optional<Making> now;
+        bool on = false, asked = false, trial = false;   // the hologram is seen; the person chose what is seen; it is a file of the command line
+        std::string of, key, loading;            // whose hologram there is, and of which shape
+        float at = 0, to = 0;                    // the picture that stands large, and the one that will
+        ULONGLONG next = 0, fresh = 0;           // when the next one comes; until when the newest is marked
+        bool over = false;                       // the pointer is on them
+    } atelier_;
+    std::map<std::string, Tile> reel_;           // its newest pictures, small
+    static std::string reel_key(const Making::Pic& p);
+    const Tile* reel_tile(const Making::Pic& p);
+    ULONGLONG reel_due() const;
+    bool without_model() const;                  // it has nothing that is finished: a sketch at most
+    bool has_hologram() const;                   // it can be called
+    bool in_hologram() const;
+    void call_hologram(bool on);
+    void take_making(const std::string& id, std::filesystem::file_time_type time, std::optional<Making> found);
+    void tend_making();
     float rest_ = 0;                             // seconds since the end of what happens once
     Texture whole_;                              // the picture of an entry without a 3D model
     PanView whole_pan_;
@@ -606,7 +629,8 @@ private:
     std::atomic<int> source_load_{0};
 
     bool helpers_ = false;
-    Child lister_, builder_, photographer_, maker_;
+    Child lister_, builder_, photographer_, maker_, teller_;   // teller_: looks for what is being made, as long as the window is open
+    ULONGLONG tell_at_ = 0;
     std::string making_, making_file_;           // the look maker_ works on
     std::string photographing_;                  // the file it is working on
     bool open_file_changed() const;

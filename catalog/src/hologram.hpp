@@ -18,6 +18,7 @@ struct HoloShape {
     std::vector<std::uint32_t> indices;
     float high = 1;
     static constexpr int kPerStrand = 5;
+    static std::shared_ptr<const HoloShape> loose();   // no shape is known yet: sparks over the disc
 };
 std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file);   // by any thread; throws when it cannot be read
 
@@ -28,8 +29,9 @@ public:
     Hologram(const Hologram&) = delete;
     Hologram& operator=(const Hologram&) = delete;
 
-    void advance(float seconds) { time_ += seconds; }
-    void seek(double to) { time_ = to; }
+    void change(std::shared_ptr<const HoloShape> shape);   // out of loose sparks it arrives; one form becomes the next under a plane of light that goes up
+    void advance(float seconds);
+    void seek(double to) { time_ = age_ = to; }
     double time() const { return time_; }
     void turn(float yaw, float pitch);   // by hand, radians
     void nearer(float by);               // 1: as it is
@@ -40,7 +42,8 @@ public:
 private:
     struct Inside;
     std::unique_ptr<Inside> in_;
-    double time_ = 0;
+    void begin();
+    double time_ = 0, age_ = 0;   // how long it turns; how far it has arrived
     float yaw_ = 0, pitch_ = 0, zoom_ = 1;
 };
 

@@ -128,6 +128,7 @@ Lit VSHoloStrand(uint id : SV_VertexID) {
 }
 
 float4 PSHoloStrand(Lit i) : SV_Target {
+    if (side != 0) clip((sweep - i.place.y) * side);
     const float3 along = normalize(i.along), key = normalize(right * -.55 + up * .72 + forward * -.62), to_eye = normalize(eye - i.place);
     const float3 n = normalize(normalize(i.normal) + key * .10 - along * (dot(i.normal, along) * .6));
     const float shade = lerp(.07, .60, pow(saturate(i.way.x * 1.1), 1.3));   // dark at the roots, so that the locks part

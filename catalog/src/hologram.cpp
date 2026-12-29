@@ -178,23 +178,30 @@ struct Hologram::Inside {
     struct Creature { Target many, one; gpu::Ref<gpu::View> depth; };   // many: samples
 
     gpu::Device& device;
-    std::shared_ptr<const HoloShape> shape;
-    gpu::Ref<gpu::Buffer> indices, told;
-    gpu::Ref<gpu::View> body, strands, points;
+    struct Form { std::shared_ptr<const HoloShape> shape; gpu::Ref<gpu::Buffer> indices; gpu::Ref<gpu::View> body, strands, points; };
+    Form now, before;                        // before: what it was, while the plane of light goes up
+    std::shared_ptr<const HoloShape> next;   // it waits until what goes on is over
+    gpu::Ref<gpu::Buffer> told;
     gpu::Ref<gpu::Shader> vs_body, ps_body, vs_strand, ps_strand, vs_point, vs_mote, ps_point, vs_screen, ps_scene, ps_down, ps_up, ps_final;
     Creature seen, mirrored;
     Target room, shown;
     std::array<Target, kLevels> glow;
     int width = 0, height = 0;
 
-    Inside(gpu::Device& d, std::shared_ptr<const HoloShape> s) : device(d), shape(std::move(s)) {
+    Form form(std::shared_ptr<const HoloShape> shape) const {
         const auto held = [&](const auto& all) -> gpu::Ref<gpu::View> {
             if (all.empty()) return {};
             const auto b = device.buffer(all.size() * sizeof(all[0]), uz::RHIBufferUsage::StructuredBuffer, all.data(), sizeof(all[0]), "a hologram");
             return device.view(b.get());
         };
-        body = held(shape->body), strands = held(shape->strands), points = held(shape->points);
-        indices = device.buffer(shape->indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, shape->indices.data(), 4, "a hologram");
+        Form f{shape, {}, held(shape->body), held(shape->strands), held(shape->points)};
+        if (!shape->indices.empty()) f.indices = device.buffer(shape->indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, shape->indices.data(), 4, "a hologram");
+        return f;
+    }
+    bool loose() const { return !now.body; }
+
+    Inside(gpu::Device& d, std::shared_ptr<const HoloShape> s) : device(d) {
+        now = form(std::move(s));
         told = device.constants(sizeof(Told));
         using enum uz::RHIShaderStages;
         vs_body = device.shader(shader_VSHoloBody, Vertex, "VSHoloBody"), ps_body = device.shader(shader_PSHoloBody, Pixel, "PSHoloBody");
@@ -245,32 +252,34 @@ struct Hologram::Inside {
         t.size[0] = static_cast<float>(to.one.width), t.size[1] = static_cast<float>(to.one.height);
         t.mirror = mirror ? -1.f : 1.f;
         t.children = static_cast<float>(mirror ? kBesideMirrored : kBeside);
-        const bool sweeps = t.sweeping > 0, solid = time > kSweepAt;
-        if (solid) {
-            t.side = sweeps ? 1.f : 0.f;
+        const bool sweeps = t.sweeping > 0, solid = time > kSweepAt && !loose();
+        const auto whole = [&](const Form& f, float side) {
+            t.side = side;
             tell(c, t);
             c.topology(gpu::Topology::TriangleList);
-            c.indices(indices.get());
-            c.resources(0, {body.get()});
+            c.indices(f.indices.get());
+            c.resources(0, {f.body.get()});
             c.vertex_shader(vs_body.get());
             c.pixel_shader(ps_body.get());
-            c.draw_indexed(static_cast<unsigned>(shape->indices.size()), 1, 0, 0);
-            if (strands && t.grow > 0) {
+            c.draw_indexed(static_cast<unsigned>(f.shape->indices.size()), 1, 0, 0);
+            if (f.strands && t.grow > 0) {
                 c.topology(gpu::Topology::TriangleStrip);
-                c.resources(0, {strands.get()});
+                c.resources(0, {f.strands.get()});
                 c.vertex_shader(vs_strand.get());
                 c.pixel_shader(ps_strand.get());
-                c.draw(static_cast<unsigned>(shape->strands.size() / HoloShape::kPerStrand * 12 * (mirror ? kBesideMirrored : kBeside)), 1);
+                c.draw(static_cast<unsigned>(f.shape->strands.size() / HoloShape::kPerStrand * 12 * (mirror ? kBesideMirrored : kBeside)), 1);
             }
-        }
+        };
+        if (solid && before.body) whole(before, -1);
+        if (solid) whole(now, sweeps || before.body ? 1.f : 0.f);
         c.depth({.depthEnable = true, .depthWrite = false});
         c.blend({.blendEnable = true, .dstColor = gpu::RHIBlendFactor::One, .dstAlpha = gpu::RHIBlendFactor::One});
         c.topology(gpu::Topology::TriangleList);
         c.pixel_shader(ps_point.get());
         t.side = 0;
         tell(c, t);
-        if (!solid || sweeps) {
-            c.resources(0, {points.get()});
+        if (now.points && !before.body && (!solid || sweeps)) {
+            c.resources(0, {now.points.get()});
             c.vertex_shader(vs_point.get());
             c.draw(kPoints * 6, 1);
         }
@@ -304,6 +313,18 @@ struct Hologram::Inside {
     static constexpr double kSweepAt = 3.1, kSweepTakes = 2.1, kGrowAt = 4.9, kGrowTakes = 3.4;
 };
 
+namespace { constexpr double kLoose = .12; }   // of the way to its shape: so far the sparks shine and none has gone home
+
+std::shared_ptr<const HoloShape> HoloShape::loose() {
+    static const auto one = [] {
+        auto s = std::make_shared<HoloShape>();
+        s->high = 1.86f;
+        s->points.assign(kPoints, Vertex{{0, 1.86f, 0}, 0xffb0b0b0u, {0, 1, 0}, 0});
+        return s;
+    }();
+    return one;
+}
+
 Hologram::Hologram(gpu::Device& device, std::shared_ptr<const HoloShape> shape) : in_(std::make_unique<Inside>(device, std::move(shape))) {}
 Hologram::~Hologram() = default;
 
@@ -311,6 +332,33 @@ void Hologram::turn(float yaw, float pitch) {
     yaw_ += yaw;
     pitch_ = std::clamp(pitch_ + pitch, -.10f, .75f);
 }
+void Hologram::change(std::shared_ptr<const HoloShape> shape) {
+    in_->next = std::move(shape);
+    begin();
+}
+
+void Hologram::advance(float seconds) {
+    time_ += seconds, age_ += seconds;
+    begin();
+}
+
+void Hologram::begin() {
+    auto& in = *in_;
+    if (in.before.body && age_ >= Inside::kSweepAt + Inside::kSweepTakes) in.before = {}, age_ = std::max(age_, kArrival);
+    if (!in.next) return;
+    if (in.loose()) {   // the sparks that are there find their places
+        in.now = in.form(std::move(in.next));
+        age_ = kLoose * Inside::kSweepAt;
+    } else if (!in.before.body && age_ < Inside::kSweepAt) {
+        in.now = in.form(std::move(in.next));
+    } else if (!in.before.body && age_ >= kArrival) {
+        in.before = std::move(in.now);
+        in.now = in.form(std::move(in.next));
+        age_ = Inside::kSweepAt + .001;
+    }
+    in.next.reset();
+}
+
 void Hologram::nearer(float by) { zoom_ = std::clamp(zoom_ * by, .8f, 3.5f); }
 
 gpu::View* Hologram::draw(int width, int height) {
@@ -329,18 +377,19 @@ gpu::View* Hologram::draw(int width, int height) {
     // it turns by itself: at the end of the arrival it looks past the camera, three quarters to it
     const float angle = yaw_ + static_cast<float>(std::fmod(.72 + (time_ - kArrival) * .21, 2 * std::numbers::pi));
     t.turn[0] = std::cos(angle), t.turn[1] = std::sin(angle);
-    t.high = in.shape->high;
-    t.gather = static_cast<float>(std::clamp(time_ / Inside::kSweepAt, 0., 1.));
-    const double swept = (time_ - Inside::kSweepAt) / Inside::kSweepTakes;
+    const bool loose = in.loose(), changes = static_cast<bool>(in.before.body);
+    t.high = std::max(in.now.shape->high, changes ? in.before.shape->high : 0);
+    t.gather = static_cast<float>(std::clamp(age_ / Inside::kSweepAt, 0., loose ? kLoose : 1.));
+    const double swept = loose ? 0 : (age_ - Inside::kSweepAt) / Inside::kSweepTakes;
     t.sweep = -.03f + eased(swept) * (t.high + .10f);
     t.sweeping = swept > 0 && swept < 1 ? std::min(1.f, static_cast<float>(std::min(swept, 1 - swept)) * 12) : 0;
-    t.grow = eased((time_ - Inside::kGrowAt) / Inside::kGrowTakes);
-    t.colour = .30f + .50f * eased((time_ - Inside::kGrowAt) / Inside::kGrowTakes);
+    t.grow = changes ? 1.f : loose ? 0.f : eased((age_ - Inside::kGrowAt) / Inside::kGrowTakes);
+    t.colour = .30f + .50f * t.grow;
     t.back = {.0125f, .0118f, .0118f};
     t.power = 1;
 
-    in.people(c, in.mirrored, t, time_, true);
-    in.people(c, in.seen, t, time_, false);
+    in.people(c, in.mirrored, t, age_, true);
+    in.people(c, in.seen, t, age_, false);
 
     t.mirror = 1;
     t.size[0] = static_cast<float>(width), t.size[1] = static_cast<float>(height);

@@ -346,14 +346,17 @@ void App::toolbar(ImVec2 at, float width, float height) {
     column("toolbar", at, {width, height}, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::SetCursorPosY(std::floor((height - ImGui::GetFrameHeight()) / 2));
     GetWindowDrawList()->AddLine({at.x, at.y + height - 1}, {at.x + width, at.y + height - 1}, kLine);
-    if ((!shown_.steps.empty() && (!shown_.glb.empty() || effect_)) || photographed()) {
-        std::vector<Tab> tabs{Tab::Model};
-        std::vector<const char*> names{effect_ ? "effect" : "model"};
+    const bool called = has_hologram(), seen = !shown_.glb.empty() || effect_;
+    if ((!shown_.steps.empty() && (seen || called)) || photographed()) {
+        std::vector<Tab> tabs;
+        std::vector<const char*> names;
+        if (called) { tabs.push_back(Tab::Model); names.push_back("hologram"); }   // the first of them: what it stands for is told by its place
+        if (seen || photographed()) { tabs.push_back(Tab::Model); names.push_back(effect_ ? "effect" : shown_.sketch ? "sketch" : "model"); }
         if (!shown_.steps.empty()) { tabs.push_back(Tab::Process); names.push_back("process"); }
         if (shown_.staged) { tabs.push_back(Tab::Screenshots); names.push_back("screenshots"); }
         if (photographed()) { tabs.push_back(Tab::Render); names.push_back("render"); }
-        const auto on = std::find(tabs.begin(), tabs.end(), in_screenshots() ? Tab::Screenshots : in_render() ? Tab::Render : in_process() ? Tab::Process : Tab::Model) - tabs.begin();
-        if (const int t = segments("tab", names.data(), static_cast<int>(names.size()), static_cast<int>(on)); t >= 0) show_tab(tabs[t]);
+        const auto on = called && in_hologram() ? 0 : std::find(tabs.begin() + called, tabs.end(), in_screenshots() ? Tab::Screenshots : in_render() ? Tab::Render : in_process() ? Tab::Process : Tab::Model) - tabs.begin();
+        if (const int t = segments("tab", names.data(), static_cast<int>(names.size()), static_cast<int>(on)); t >= 0) called && !t ? call_hologram(true) : show_tab(tabs[t]);
         ImGui::SameLine(0, px(18));
     }
     if (in_effect()) {
@@ -532,6 +535,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
     ImGui::PopStyleVar();
     if (in_hologram()) {
         hologram_view(at, size);
+        if (reel_shown()) reel(at, size);
         ImGui::End();
         return;
     }
@@ -1274,7 +1278,7 @@ void App::process_column() {
     ImGui::PopStyleVar();
     if (wanted != step_) {
         show_step(wanted);
-        if (in_effect()) show_tab(Tab::Process);   // its pictures
+        if (in_effect() || in_hologram()) show_tab(Tab::Process);   // its pictures
     }
     const auto of_this = std::count_if(jobs_.begin(), jobs_.end(), [&](const Job& j) { return j.item == entry_id_; });
     if (of_this) title("At work now", "");

@@ -418,6 +418,13 @@ void App::follow(const Entry& entry, const Listed& model) {
     last_[entry.area] = open_id();
     shown_ = model;
     if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
+    if (!brother && !atelier_.trial) {
+        atelier_ = {};
+        look_at_ = 0;   // what is made of it is read at once
+    } else if (!same) {
+        atelier_.asked = false;
+        atelier_.on = atelier_.now && without_model();
+    }
     const bool finished_paint = model.painted && !being_painted(model);
     if (!same) {
         if (!(tab_ == Tab::Render && brother)) tab_ = usual_tab(model);   // from one scene of a map to the next: begin_photo() sees whether it is lit like a photograph too
@@ -433,6 +440,7 @@ void App::follow(const Entry& entry, const Listed& model) {
 void App::show_tab(Tab tab) {
     fall::note("tab %s", kTabs[static_cast<int>(tab)]);
     tab_ = tab;
+    call_hologram(false);
     pictures_due_ = true;   // the views of a scene have small pictures of their own
     if (photographed()) {
         scene_tab_ = tab;
@@ -885,11 +893,16 @@ void App::look_for_work(bool beside) {
     look_at_ = GetTickCount64() + 1000;
     if (beside && looking_) return;
     looking_ = true;
-    hand_over(beside, [this]() -> Worker::Apply {
+    hand_over(beside, [this, id = entry_id_, known = atelier_.id == entry_id_ ? atelier_.time : std::filesystem::file_time_type{}]() -> Worker::Apply {
         const auto now = static_cast<double>(std::time(nullptr));
-        return [this, found = read_jobs(cache_ / "now", now), pointed = read_pointed(cache_ / "show.json", now), hold = read_hold(cache_ / "hold.json", wall()), waits = read_to_see(cache_ / "to_see")]() mutable {
+        std::error_code none;
+        const auto file = making_file(cache_, id);
+        const auto written = std::filesystem::last_write_time(file, none);
+        const bool other = !id.empty() && (none || written != known);
+        return [this, id, other, written = none ? std::filesystem::file_time_type{} : written, made = other && !none ? read_making(file) : std::nullopt, found = read_jobs(cache_ / "now", now), pointed = read_pointed(cache_ / "show.json", now), hold = read_hold(cache_ / "hold.json", wall()), waits = read_to_see(cache_ / "to_see")]() mutable {
             const Tempo::In part(tempo_, Tempo::Work);
             looking_ = false;
+            if (other) take_making(id, written, std::move(made));
             take_jobs(std::move(found));
             take_to_see(std::move(waits));
             if (window_ && !kept_.empty() && !film_) {   // a run that is not seen shows what it was asked for; a film is not cut off
@@ -1012,7 +1025,7 @@ bool App::animating() const { if (in_hologram()) return !window_open_; if (in_mo
 
 std::vector<HANDLE> App::handles() const {
     std::vector<HANDLE> all{wake_event_};
-    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_, &maker_}) if (child->running()) all.push_back(child->handle());
+    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_, &maker_, &teller_}) if (child->running()) all.push_back(child->handle());
     if (packages_->waits()) all.push_back(packages_->handle());
     for (const auto& [folder, w] : watches_) all.push_back(w->handle());
     return all;
@@ -1022,7 +1035,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
-    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0}) if (due) at = at ? std::min(at, due) : due;
+    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due()}) if (due) at = at ? std::min(at, due) : due;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -1040,6 +1053,8 @@ void App::poll() {
         notes_->run_finished();   // what comes of it wakes the drawing where there is something new
     }
     if (GetTickCount64() >= look_at_) look_for_work(true);
+    tend_making();
+    if (const auto due = reel_due(); due && GetTickCount64() >= due) wake();
     if (work_.resume && GetTickCount64() >= work_.resume) {
         work_.resume = 0;
         aim_work(false);
@@ -1155,6 +1170,12 @@ void App::run_helpers() {
         } else if (pictures_due_) look_for_pictures();   // also while files are written for hours and a new list is always due
     }
     if (const auto code = composer_.finished()) scene_kept(*code);
+    if (teller_.finished()) tell_at_ = now + 60000;   // it stopped: not at once again
+    if (std::error_code none; !teller_.running() && now >= tell_at_) {
+        tell_at_ = now + 60000;
+        const auto script = root_ / "Pipeline/panel/making.py";
+        if (std::filesystem::exists(script, none)) teller_.start(kPython + std::wstring(L" \"") + script.wstring() + L"\" --watch", root_, cache_ / "making.log");
+    }
     if (const auto code = maker_.finished()) {
         std::error_code none;
         if (*code) status_ = "This look of the piece could not be made (Pipeline/panel/cache/piece.log).";
