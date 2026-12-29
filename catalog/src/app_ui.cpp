@@ -530,6 +530,11 @@ void App::middle(ImVec2 at, ImVec2 size) {
     column("view", at, size, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+    if (in_hologram()) {
+        hologram_view(at, size);
+        ImGui::End();
+        return;
+    }
     if (opening_ && another_ && !effect_ && !shown_.effect.empty() && tab_ == Tab::Model) {   // an effect: nothing else is on the card, and its steps would only flash by
         wake();
         arrival(at, size);

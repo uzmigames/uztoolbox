@@ -1,0 +1,367 @@
+#include "hologram.hpp"
+
+#include <DirectXMath.h>
+#include <cgltf.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <numbers>
+#include <random>
+#include <span>
+#include <stdexcept>
+#include <string>
+
+#include "shaders/PSHoloBody.hpp"
+#include "shaders/PSHoloDown.hpp"
+#include "shaders/PSHoloFinal.hpp"
+#include "shaders/PSHoloPoint.hpp"
+#include "shaders/PSHoloScene.hpp"
+#include "shaders/PSHoloStrand.hpp"
+#include "shaders/PSHoloUp.hpp"
+#include "shaders/VSHoloBody.hpp"
+#include "shaders/VSHoloMote.hpp"
+#include "shaders/VSHoloPoint.hpp"
+#include "shaders/VSHoloScreen.hpp"
+#include "shaders/VSHoloStrand.hpp"
+
+namespace catalog {
+using namespace DirectX;
+namespace {
+
+constexpr int kPoints = 60000, kMotes = 420, kLevels = 6, kBeside = 5, kBesideMirrored = 2, kSamples = 4;
+constexpr float kHigh = 1.86f, kAcross = .98f;   // metres that it may have over the disc
+
+struct Told {   // as the shaders read it
+    XMFLOAT3 eye; float time;
+    XMFLOAT3 right; float wide;
+    XMFLOAT3 up; float tall;
+    XMFLOAT3 forward; float mirror;
+    float size[2], turn[2];
+    float sweep, side, high, sweeping;
+    float gather, grow, colour, children;
+    XMFLOAT3 back; float count;
+    float texel[2], first, power;
+};
+
+float eased(double v) {
+    const auto t = static_cast<float>(std::clamp(v, 0., 1.));
+    return t * t * (3 - 2 * t);
+}
+
+XMFLOAT3 minus(const float* a, const float* b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+XMFLOAT3 crossed(XMFLOAT3 a, XMFLOAT3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+float length(XMFLOAT3 v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+
+const cgltf_accessor* found(const cgltf_primitive& part, cgltf_attribute_type kind) {
+    for (const auto& a : std::span(part.attributes, part.attributes_count))
+        if (a.type == kind && a.index == 0) return a.data;
+    return nullptr;
+}
+
+int strand_of(const cgltf_data& file, const cgltf_mesh& mesh) {   // points to each, 0: it is no wool
+    const auto& e = mesh.extras;
+    if (!file.json || e.end_offset <= e.start_offset || e.end_offset > file.json_size) return 0;
+    const auto told = nlohmann::json::parse(file.json + e.start_offset, file.json + e.end_offset, nullptr, false);
+    return told.is_object() && told.contains("strand") && told["strand"].is_number() ? told["strand"].get<int>() : 0;
+}
+
+}
+
+std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
+    cgltf_options options{};
+    cgltf_data* opened = nullptr;
+    if (bytes.empty() || cgltf_parse(&options, bytes.data(), bytes.size(), &opened) != cgltf_result_success) throw std::runtime_error("the hologram cannot be read");
+    const std::unique_ptr<cgltf_data, decltype(&cgltf_free)> data(opened, cgltf_free);
+    if (cgltf_load_buffers(&options, data.get(), nullptr) != cgltf_result_success || cgltf_validate(data.get()) != cgltf_result_success) throw std::runtime_error("the hologram is broken");
+
+    auto out = std::make_shared<HoloShape>();
+    for (const auto& node : std::span(data->nodes, data->nodes_count)) {
+        if (!node.mesh) continue;
+        float m[16];
+        cgltf_node_transform_world(&node, m);
+        const int each = strand_of(*opened, *node.mesh);
+        for (const auto& part : std::span(node.mesh->primitives, node.mesh->primitives_count)) {
+            const auto* at = found(part, cgltf_attribute_type_position);
+            const auto* normal = found(part, cgltf_attribute_type_normal);
+            const auto* colour = found(part, cgltf_attribute_type_color);
+            if (!at || (each ? each != HoloShape::kPerStrand : part.type != cgltf_primitive_type_triangles)) continue;
+            auto& to = each ? out->strands : out->body;
+            const auto base = static_cast<std::uint32_t>(to.size());
+            for (cgltf_size i = 0; i < at->count; ++i) {
+                HoloShape::Vertex v{};
+                float p[3]{}, n[3]{}, c[4]{.80f, .74f, .66f, 1};
+                cgltf_accessor_read_float(at, i, p, 3);
+                if (normal) cgltf_accessor_read_float(normal, i, n, 3);
+                if (colour) cgltf_accessor_read_float(colour, i, c, colour->type == cgltf_type_vec4 ? 4 : 3);
+                for (int k = 0; k < 3; ++k) {
+                    v.at[k] = m[k] * p[0] + m[4 + k] * p[1] + m[8 + k] * p[2] + m[12 + k];
+                    v.normal[k] = m[k] * n[0] + m[4 + k] * n[1] + m[8 + k] * n[2];
+                    v.colour |= static_cast<std::uint32_t>(std::clamp(c[k], 0.f, 1.f) * 255 + .5f) << (8 * k);
+                }
+                to.push_back(v);
+            }
+            if (each) {
+                to.resize(to.size() / each * each);
+                continue;
+            }
+            const auto count = part.indices ? part.indices->count : at->count;
+            for (cgltf_size i = 0; i + 2 < count; i += 3) {
+                std::uint32_t t[3];
+                for (int k = 0; k < 3; ++k) t[k] = base + static_cast<std::uint32_t>(part.indices ? cgltf_accessor_read_index(part.indices, i + k) : i + k);
+                out->indices.insert(out->indices.end(), t, t + 3);
+                if (normal) continue;
+                const auto n = crossed(minus(to[t[1]].at, to[t[0]].at), minus(to[t[2]].at, to[t[0]].at));
+                for (const auto k : t) to[k].normal[0] += n.x, to[k].normal[1] += n.y, to[k].normal[2] += n.z;
+            }
+        }
+    }
+    if (out->indices.empty()) throw std::runtime_error("the hologram holds no triangles");
+
+    float least = out->body.front().at[1], high = least, across = 0;
+    for (const auto* all : {&out->body, &out->strands}) for (const auto& v : *all) {
+        least = std::min(least, v.at[1]);
+        high = std::max(high, v.at[1]);
+        across = std::max(across, std::hypot(v.at[0], v.at[2]));
+    }
+    const float scale = std::min(kHigh / std::max(high - least, 1e-4f), kAcross / std::max(across, 1e-4f));
+    for (auto* all : {&out->body, &out->strands}) for (auto& v : *all) {
+        v.at[0] *= scale, v.at[1] = (v.at[1] - least) * scale, v.at[2] *= scale;
+        const float l = std::max(length({v.normal[0], v.normal[1], v.normal[2]}), 1e-9f);
+        for (auto& n : v.normal) n /= l;
+    }
+    for (std::size_t i = 0; i < out->strands.size(); ++i) {   // hair that does not tell where its skin looks: away from the middle
+        auto& v = out->strands[i];
+        if (std::abs(v.normal[0]) + std::abs(v.normal[1]) + std::abs(v.normal[2]) > .5f) continue;
+        const auto& root = out->strands[i / HoloShape::kPerStrand * HoloShape::kPerStrand];
+        const float l = std::max(std::hypot(root.at[0], .1f), 1e-4f);
+        v.normal[0] = root.at[0] / l, v.normal[1] = .1f / l, v.normal[2] = 0;
+    }
+    out->high = (high - least) * scale;
+
+    // points all over it, as many to every patch of skin; a part of them on the wool
+    std::vector<float> until(out->indices.size() / 3);
+    float all = 0;
+    for (std::size_t i = 0; i < until.size(); ++i) {
+        const auto* t = &out->indices[i * 3];
+        until[i] = all += length(crossed(minus(out->body[t[1]].at, out->body[t[0]].at), minus(out->body[t[2]].at, out->body[t[0]].at)));
+    }
+    std::mt19937 any(7);
+    const auto part = [&] { return static_cast<float>(any() % 65536) / 65536; };
+    out->points.reserve(kPoints);
+    for (int i = 0; i < kPoints; ++i) {
+        if (!out->strands.empty() && i % 5 < 2) {
+            out->points.push_back(out->strands[any() % (out->strands.size() / HoloShape::kPerStrand) * HoloShape::kPerStrand + 2 + any() % 3]);
+            continue;
+        }
+        const auto found = std::min<std::size_t>(std::ranges::lower_bound(until, part() * all) - until.begin(), until.size() - 1);
+        const auto* t = &out->indices[found * 3];
+        float u = part(), w = part();
+        if (u + w > 1) u = 1 - u, w = 1 - w;
+        auto v = out->body[t[0]];
+        for (int k = 0; k < 3; ++k) v.at[k] += (out->body[t[1]].at[k] - v.at[k]) * u + (out->body[t[2]].at[k] - v.at[k]) * w;
+        out->points.push_back(v);
+    }
+    return out;
+}
+
+struct Hologram::Inside {
+    struct Target {
+        gpu::Ref<gpu::Texture> texture;
+        gpu::Ref<gpu::View> to, from;
+        int width = 0, height = 0;
+    };
+    struct Creature { Target many, one; gpu::Ref<gpu::View> depth; };   // many: samples
+
+    gpu::Device& device;
+    std::shared_ptr<const HoloShape> shape;
+    gpu::Ref<gpu::Buffer> indices, told;
+    gpu::Ref<gpu::View> body, strands, points;
+    gpu::Ref<gpu::Shader> vs_body, ps_body, vs_strand, ps_strand, vs_point, vs_mote, ps_point, vs_screen, ps_scene, ps_down, ps_up, ps_final;
+    Creature seen, mirrored;
+    Target room, shown;
+    std::array<Target, kLevels> glow;
+    int width = 0, height = 0;
+
+    Inside(gpu::Device& d, std::shared_ptr<const HoloShape> s) : device(d), shape(std::move(s)) {
+        const auto held = [&](const auto& all) -> gpu::Ref<gpu::View> {
+            if (all.empty()) return {};
+            const auto b = device.buffer(all.size() * sizeof(all[0]), uz::RHIBufferUsage::StructuredBuffer, all.data(), sizeof(all[0]), "a hologram");
+            return device.view(b.get());
+        };
+        body = held(shape->body), strands = held(shape->strands), points = held(shape->points);
+        indices = device.buffer(shape->indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, shape->indices.data(), 4, "a hologram");
+        told = device.constants(sizeof(Told));
+        using enum uz::RHIShaderStages;
+        vs_body = device.shader(shader_VSHoloBody, Vertex, "VSHoloBody"), ps_body = device.shader(shader_PSHoloBody, Pixel, "PSHoloBody");
+        vs_strand = device.shader(shader_VSHoloStrand, Vertex, "VSHoloStrand"), ps_strand = device.shader(shader_PSHoloStrand, Pixel, "PSHoloStrand");
+        vs_point = device.shader(shader_VSHoloPoint, Vertex, "VSHoloPoint"), vs_mote = device.shader(shader_VSHoloMote, Vertex, "VSHoloMote");
+        ps_point = device.shader(shader_PSHoloPoint, Pixel, "PSHoloPoint"), vs_screen = device.shader(shader_VSHoloScreen, Vertex, "VSHoloScreen");
+        ps_scene = device.shader(shader_PSHoloScene, Pixel, "PSHoloScene"), ps_down = device.shader(shader_PSHoloDown, Pixel, "PSHoloDown");
+        ps_up = device.shader(shader_PSHoloUp, Pixel, "PSHoloUp"), ps_final = device.shader(shader_PSHoloFinal, Pixel, "PSHoloFinal");
+    }
+
+    Target target(int w, int h, gpu::Format format, int samples = 1) const {
+        Target t;
+        t.width = std::max(w, 1), t.height = std::max(h, 1);
+        t.texture = device.texture({.width = static_cast<std::uint32_t>(t.width), .height = static_cast<std::uint32_t>(t.height), .format = format,
+            .usage = samples > 1 ? gpu::Usage::RenderTarget : gpu::Usage::RenderTarget | gpu::Usage::ShaderResource, .sampleCount = static_cast<std::uint8_t>(samples)});
+        t.to = device.view(t.texture.get(), gpu::Usage::RenderTarget);
+        if (samples == 1) t.from = device.view(t.texture.get(), gpu::Usage::ShaderResource);
+        return t;
+    }
+    Creature creature(int w, int h) const {
+        Creature c{target(w, h, gpu::Format::RGBA16Float, kSamples), target(w, h, gpu::Format::RGBA16Float), {}};
+        const auto depth = device.texture({.width = static_cast<std::uint32_t>(c.one.width), .height = static_cast<std::uint32_t>(c.one.height), .format = gpu::Format::D32Float,
+            .usage = gpu::Usage::DepthStencil, .sampleCount = kSamples});
+        c.depth = device.view(depth.get(), gpu::Usage::DepthStencil);
+        return c;
+    }
+    void fit(int w, int h) {
+        if (w == width && h == height) return;
+        width = w, height = h;
+        seen = creature(w, h), mirrored = creature(w / 2, h / 2);
+        room = target(w, h, gpu::Format::RGBA16Float), shown = target(w, h, gpu::Format::RGBA8Unorm);
+        for (int i = 0; i < kLevels; ++i) glow[i] = target(w >> (i + 1), h >> (i + 1), gpu::Format::RGBA16Float);
+    }
+
+    void tell(gpu::Context& c, const Told& t) { c.write(told.get(), &t, sizeof t); c.constants(0, {told.get()}); }
+
+    // How it stands at a moment of its arrival: the points find its shape; a plane of light goes up, below it the volume, above it still the points; the wool grows.
+    void people(gpu::Context& c, const Creature& to, Told t, double time, bool mirror) {
+        c.no_resources(0, 2);
+        c.targets(to.many.to.get(), to.depth.get());
+        c.clear(to.many.to.get(), {0, 0, 0, 0});
+        c.clear_depth(to.depth.get());
+        c.viewport(to.one.width, to.one.height);
+        c.layout(nullptr);
+        c.raster({.cullMode = gpu::RHICullMode::None});
+        c.depth({});
+        c.blend({});
+        t.size[0] = static_cast<float>(to.one.width), t.size[1] = static_cast<float>(to.one.height);
+        t.mirror = mirror ? -1.f : 1.f;
+        t.children = static_cast<float>(mirror ? kBesideMirrored : kBeside);
+        const bool sweeps = t.sweeping > 0, solid = time > kSweepAt;
+        if (solid) {
+            t.side = sweeps ? 1.f : 0.f;
+            tell(c, t);
+            c.topology(gpu::Topology::TriangleList);
+            c.indices(indices.get());
+            c.resources(0, {body.get()});
+            c.vertex_shader(vs_body.get());
+            c.pixel_shader(ps_body.get());
+            c.draw_indexed(static_cast<unsigned>(shape->indices.size()), 1, 0, 0);
+            if (strands && t.grow > 0) {
+                c.topology(gpu::Topology::TriangleStrip);
+                c.resources(0, {strands.get()});
+                c.vertex_shader(vs_strand.get());
+                c.pixel_shader(ps_strand.get());
+                c.draw(static_cast<unsigned>(shape->strands.size() / HoloShape::kPerStrand * 12 * (mirror ? kBesideMirrored : kBeside)), 1);
+            }
+        }
+        c.depth({.depthEnable = true, .depthWrite = false});
+        c.blend({.blendEnable = true, .dstColor = gpu::RHIBlendFactor::One, .dstAlpha = gpu::RHIBlendFactor::One});
+        c.topology(gpu::Topology::TriangleList);
+        c.pixel_shader(ps_point.get());
+        t.side = 0;
+        tell(c, t);
+        if (!solid || sweeps) {
+            c.resources(0, {points.get()});
+            c.vertex_shader(vs_point.get());
+            c.draw(kPoints * 6, 1);
+        }
+        if (!mirror) {
+            c.vertex_shader(vs_mote.get());
+            c.draw(kMotes * 6, 1);
+        }
+        c.no_targets();
+        c.no_resources(0, 2);
+        c.resolve(to.one.texture.get(), to.many.texture.get());
+    }
+
+    void screen(gpu::Context& c, const Target& to, gpu::Shader* shader, std::initializer_list<gpu::View*> from, bool added = false) {
+        c.no_resources(0, 2);
+        c.viewport(to.width, to.height);
+        c.targets(to.to.get());
+        c.layout(nullptr);
+        c.raster({.cullMode = gpu::RHICullMode::None});
+        c.depth({.depthEnable = false, .depthWrite = false});
+        if (added) c.blend({.blendEnable = true, .dstColor = gpu::RHIBlendFactor::One, .dstAlpha = gpu::RHIBlendFactor::One});
+        else c.blend({});
+        c.topology(gpu::Topology::TriangleList);
+        c.resources(0, from);
+        c.vertex_shader(vs_screen.get());
+        c.pixel_shader(shader);
+        c.draw(3, 1);
+        c.no_targets();
+        c.no_resources(0, 2);
+    }
+
+    static constexpr double kSweepAt = 3.1, kSweepTakes = 2.1, kGrowAt = 4.9, kGrowTakes = 3.4;
+};
+
+Hologram::Hologram(gpu::Device& device, std::shared_ptr<const HoloShape> shape) : in_(std::make_unique<Inside>(device, std::move(shape))) {}
+Hologram::~Hologram() = default;
+
+void Hologram::turn(float yaw, float pitch) {
+    yaw_ += yaw;
+    pitch_ = std::clamp(pitch_ + pitch, -.10f, .75f);
+}
+void Hologram::nearer(float by) { zoom_ = std::clamp(zoom_ * by, .8f, 3.5f); }
+
+gpu::View* Hologram::draw(int width, int height) {
+    auto& in = *in_;
+    auto& c = in.device.context();
+    in.fit(width, height);
+
+    Told t{};
+    const float pitch = .135f + pitch_, away = 5.6f / zoom_, sp = std::sin(pitch), cp = std::cos(pitch);
+    const float middle = .84f + (zoom_ > 1 ? (zoom_ - 1) * .22f : 0);
+    t.eye = {0, middle + away * sp, away * cp};
+    t.right = {1, 0, 0}, t.up = {0, cp, -sp}, t.forward = {0, -sp, -cp};
+    t.tall = .245f * std::max(1.f, .95f * static_cast<float>(height) / static_cast<float>(width));
+    t.wide = t.tall * static_cast<float>(width) / static_cast<float>(height);
+    t.time = static_cast<float>(std::fmod(time_, 3600));
+    // it turns by itself: at the end of the arrival it looks past the camera, three quarters to it
+    const float angle = yaw_ + static_cast<float>(std::fmod(.72 + (time_ - kArrival) * .21, 2 * std::numbers::pi));
+    t.turn[0] = std::cos(angle), t.turn[1] = std::sin(angle);
+    t.high = in.shape->high;
+    t.gather = static_cast<float>(std::clamp(time_ / Inside::kSweepAt, 0., 1.));
+    const double swept = (time_ - Inside::kSweepAt) / Inside::kSweepTakes;
+    t.sweep = -.03f + eased(swept) * (t.high + .10f);
+    t.sweeping = swept > 0 && swept < 1 ? std::min(1.f, static_cast<float>(std::min(swept, 1 - swept)) * 12) : 0;
+    t.grow = eased((time_ - Inside::kGrowAt) / Inside::kGrowTakes);
+    t.colour = .30f + .50f * eased((time_ - Inside::kGrowAt) / Inside::kGrowTakes);
+    t.back = {.0125f, .0118f, .0118f};
+    t.power = 1;
+
+    in.people(c, in.mirrored, t, time_, true);
+    in.people(c, in.seen, t, time_, false);
+
+    t.mirror = 1;
+    t.size[0] = static_cast<float>(width), t.size[1] = static_cast<float>(height);
+    in.tell(c, t);
+    in.screen(c, in.room, in.ps_scene.get(), {in.seen.one.from.get(), in.mirrored.one.from.get()});
+
+    const auto pass = [&](const Inside::Target& to, const Inside::Target& from, gpu::Shader* shader, bool added) {
+        t.size[0] = static_cast<float>(to.width), t.size[1] = static_cast<float>(to.height);
+        t.texel[0] = 1.f / static_cast<float>(from.width), t.texel[1] = 1.f / static_cast<float>(from.height);
+        in.tell(c, t);
+        in.screen(c, to, shader, {from.from.get()}, added);
+    };
+    for (int i = 0; i < kLevels; ++i) {
+        t.first = i ? 0.f : 1.f;
+        pass(in.glow[i], i ? in.glow[i - 1] : in.room, in.ps_down.get(), false);
+    }
+    for (int i = kLevels - 1; i > 0; --i) pass(in.glow[i - 1], in.glow[i], in.ps_up.get(), true);
+    t.size[0] = static_cast<float>(width), t.size[1] = static_cast<float>(height);
+    in.tell(c, t);
+    in.screen(c, in.shown, in.ps_final.get(), {in.room.from.get(), in.glow[0].from.get()});
+    return in.shown.from.get();
+}
+
+}

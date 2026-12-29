@@ -3,6 +3,7 @@
 #include "app_frame.hpp"
 #include "background.hpp"
 #include "fall.hpp"
+#include "hologram.hpp"
 #include "library.hpp"
 #include "moves_room.hpp"
 #include "now.hpp"
@@ -205,6 +206,8 @@ public:
     void draw_frame(gpu::View* target, int width, int height, float seconds);   // interface and model
     bool wants_frame() const { return frames_ > 0; }
     static inline ULONGLONG loading_after = 150;   // milliseconds: a model that is there sooner takes the place of the last one without a sign in between
+    void show_hologram(const std::filesystem::path& file);   // throws when it cannot be read
+    void seek_hologram(double to);
     bool arriving() const { return opening_ && another_ && GetTickCount64() - asked_ >= loading_after; }   // another model is on its way: the last one is not shown under its name
     bool animating() const;
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
@@ -316,6 +319,7 @@ private:
     void no_effect(const std::string& why);
     void move_effect(float seconds);
     void effect_view(ImVec2 at, ImVec2 size);
+    void hologram_view(ImVec2 at, ImVec2 size);
     void effect_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
     void pick_object(ImVec2 at, ImVec2 size);    // what the mouse points at in a scene, and what a click does
@@ -584,6 +588,8 @@ private:
     void read_again(const std::string& file);    // a picture that is another one now
     std::atomic<int> shots_load_{0};
     std::unique_ptr<LiveEffect> effect_;
+    std::unique_ptr<Hologram> hologram_;
+    bool in_hologram() const { return hologram_ && (tab_ == Tab::Model || (in_process() && !on_model())); }   // of a creature that has no model yet
     float rest_ = 0;                             // seconds since the end of what happens once
     Texture whole_;                              // the picture of an entry without a 3D model
     PanView whole_pan_;
@@ -614,6 +620,7 @@ private:
 };
 
 void settle(App& app);                                  // without a window: until all that was asked for has been read and is on the card
+void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds);   // the window with the hologram from its first moment
 Picture picture_of(App& app, int width, int height, int soon = 0);    // the whole interface without a window, once everything in it is there
 
 void stand_at(Camera& camera, const std::vector<float>& eye);   // yaw, pitch in degrees, zoom[, x, y, z from where it looks now]

@@ -1006,7 +1006,7 @@ void App::go_to_job(Job job) {
 }
 
 bool App::settled() const { return !loads_->busy() && !pictures_->busy() && !notes_->busy() && !packages_->busy(); }
-bool App::animating() const { if (in_moves()) return moves_ && moves_->running(); if (in_effect()) return playing && !window_open_; return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
+bool App::animating() const { if (in_hologram()) return !window_open_; if (in_moves()) return moves_ && moves_->running(); if (in_effect()) return playing && !window_open_; return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
 // ---- work beside the drawing
 
@@ -1264,7 +1264,9 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
         view_.camera = work::between(work_.from, work_.to, work_.way);
         wake();
     }
-    if (in_moves()) {
+    if (in_hologram()) {
+        sounds_.hush();
+    } else if (in_moves()) {
         sounds_.hush();
         moves().advance(seconds);
     } else if (in_effect()) {

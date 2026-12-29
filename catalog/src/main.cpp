@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list"},
+    static const std::set<std::string> valued{"hologram", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -298,7 +298,7 @@ int screenshot(App& app, const Arguments& a) {
     }
     auto& view = app.view();
     const auto* model = app.renderer().model();
-    if (!model && !a.has("ui") && !a.has("effect")) throw std::runtime_error(app.status().empty() ? "this entry has no 3D model" : app.status());
+    if (!model && !a.has("ui") && !a.has("effect") && !a.has("hologram")) throw std::runtime_error(app.status().empty() ? "this entry has no 3D model" : app.status());
     app.show_mode(mode_of(a, a.get("look") == "Render" ? "render" : a.get("look") == "Cinematic" ? "cinematic" : "textured"));
     settle(app);   // of a piece alone it shows another look
     if (view.mode == Mode::Render && !app.can_render()) throw std::runtime_error("this model is not painted yet");
@@ -462,6 +462,12 @@ int screenshot(App& app, const Arguments& a) {
             return 0;
         }
         picture_of(app, width, height);
+    }
+    if (a.has("hologram")) {
+        app.show_hologram(wide(a.get("hologram")));
+        app.seek_hologram(std::stod(a.get("hologram-time", "9")));
+        if (a.has("hologram-film")) film_of_hologram(app, wide(a.get("hologram-film")), width, height, 10);
+        app.seek_hologram(std::stod(a.get("hologram-time", "9")));
     }
     if (a.has("effect-time")) app.seek_effect(std::stod(a.get("effect-time")));   // of the effect that is open in the interface
     write_png(file, picture_of(app, width, height));
