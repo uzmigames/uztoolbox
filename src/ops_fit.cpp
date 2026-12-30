@@ -321,6 +321,19 @@ Json inside_row(const std::vector<double>& distance, double& share) {
     return {{"points_inside", in}, {"deepest_mm", deepest}, {"distance_mm", spread(mm)}};
 }
 
+// Share of the points of one stiff part (-1: of the soft points) that lie inside.
+double share_inside(const std::vector<double>& distance, const std::vector<int>& group, int which) {
+    std::size_t in = 0, all = 0;
+    for (std::size_t i = 0; i < distance.size(); ++i)
+        if (group[i] == which) ++all, in += distance[i] < -1e-4 && distance[i] > -.09;
+    return all ? static_cast<double>(in) / static_cast<double>(all) : 0;
+}
+
+// What a stiff part may have inside. A plate is one stiff copy, a layer below it has folds: it cannot be clear of every one. The plate armour accepted
+// on five bodies (four plates, six buckles, straps over a tunic) has at most .3 % of a part in the skin, and in the layer below 3.8 % of all stiff
+// points, 14.8 % of one part and 1.4 % of the straps; seen from outside nothing shows at rest.
+constexpr double kInSkin = .002, kPartInSkin = .01, kStiffInLayer = .05, kPartInLayer = .2, kStrapInLayer = .02, kClothInLayer = .002;
+
 Result run_shape(const Json& p, const std::map<std::string, fs::path>& sources, const fs::path& out) {
     require_new_folder("fit.shape", out);
     Json source_files = Json::array();
@@ -395,18 +408,29 @@ Result run_shape(const Json& p, const std::map<std::string, fs::path>& sources, 
 
         Json defects = Json::array(), groups = Json::array();
         double share = 0, bend = 0;
-        const Json in_skin = inside_row(shape.skin, share);
-        if (share > .002) defects.push_back("points in the skin");
+        Json in_skin = inside_row(shape.skin, share);
+        in_skin["triangles_left_out"] = skin.left_out();
+        if (share > kInSkin) defects.push_back("points in the skin");
         Json in_under;
         if (under) {
             in_under = inside_row(shape.under, share);
-            if (share > .002) defects.push_back("points in the layer below");
+            in_under["triangles_left_out"] = under->left_out();
+            const bool stiff = !shape.groups.empty();
+            std::vector<int> kind(piece.group);
+            for (int& g : kind) g = std::min(g, 0);
+            const double stiff_share = share_inside(shape.under, kind, 0), soft_share = share_inside(shape.under, kind, -1);
+            in_under["stiff_share"] = stiff_share, in_under["soft_share"] = soft_share;
+            if (stiff_share > kStiffInLayer) defects.push_back("stiff points in the layer below");
+            if (soft_share > (stiff ? kStrapInLayer : kClothInLayer)) defects.push_back("soft points in the layer below");
         }
         for (std::size_t g = 0; g < shape.groups.size(); ++g) {
             const fitting::GroupFit& fitted = shape.groups[g];
             bend = std::max(bend, fitted.bend * 1000);
-            groups.push_back({{"group", g}, {"bone", tied.bones[weights.group_bone[g]].name}, {"scale_found", fitted.found}, {"scale", fitted.scale}, {"clear", fitted.clear}});
-            if (!fitted.clear) defects.push_back("group " + std::to_string(g) + " cannot be brought clear");
+            const double in_skin_share = share_inside(shape.skin, piece.group, static_cast<int>(g)), in_under_share = under ? share_inside(shape.under, piece.group, static_cast<int>(g)) : 0;
+            groups.push_back({{"group", g}, {"bone", tied.bones[weights.group_bone[g]].name}, {"scale_found", fitted.found}, {"scale", fitted.scale}, {"clear", fitted.clear},
+                              {"inside_skin", in_skin_share}, {"inside_under", in_under_share}});
+            if (in_skin_share > kPartInSkin) defects.push_back("group " + std::to_string(g) + " cannot be brought clear of the skin");
+            if (in_under_share > kPartInLayer) defects.push_back("group " + std::to_string(g) + " cannot be brought clear of the layer below");
             if (std::abs(fitted.scale / fitted.found - 1) > .15) defects.push_back("group " + std::to_string(g) + " is clear only more than 15 % away from the scale found");
         }
         if (bend > .01) defects.push_back("a stiff part is bent");

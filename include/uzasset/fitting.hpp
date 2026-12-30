@@ -40,12 +40,16 @@ struct Place {
 };
 
 // Nearest place on a mesh, among the 24 triangles whose middles are nearest; the normal runs smoothly over the triangle.
+// Triangles on the same three corners that face opposite ways (a flap without thickness) are left out: they have no outside, and which
+// side a point is on would hang on the last digit of its place.
 class Surface {
 public:
     Surface(std::vector<Vec> points, std::vector<Triangle> triangles);
     Place nearest(const Vec& at) const;
+    std::size_t left_out() const { return left_out_; }
 
 private:
+    std::size_t left_out_{};
     std::vector<Vec> points_, normals_;
     std::vector<Triangle> triangles_;
     Points middles_;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <future>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -248,10 +249,34 @@ std::vector<Vec> middles_of(const std::vector<Vec>& points, const std::vector<Tr
     }
     return out;
 }
+
+// Without the triangles that share their three corners with one that faces the other way.
+std::vector<Triangle> without_flaps(const std::vector<Triangle>& triangles) {
+    std::map<Triangle, std::pair<bool, bool>> facing;  // sorted corners: seen the one way, the other way
+    const auto sorted = [](const Triangle& t, bool& odd) {
+        Triangle s = t;
+        odd = false;
+        for (const auto& [a, b] : {std::pair{0, 1}, std::pair{1, 2}, std::pair{0, 1}})
+            if (s[a] > s[b]) std::swap(s[a], s[b]), odd = !odd;
+        return s;
+    };
+    bool odd = false;
+    for (const Triangle& t : triangles) {
+        auto& seen = facing[sorted(t, odd)];
+        (odd ? seen.second : seen.first) = true;
+    }
+    std::vector<Triangle> out;
+    out.reserve(triangles.size());
+    for (const Triangle& t : triangles)
+        if (const auto& seen = facing[sorted(t, odd)]; !(seen.first && seen.second)) out.push_back(t);
+    if (out.empty() && !triangles.empty()) throw std::invalid_argument("fitting: every triangle of a surface has its twin facing the other way, so it has no outside");
+    return out;
+}
 } // namespace
 
 Surface::Surface(std::vector<Vec> points, std::vector<Triangle> triangles)
-    : points_(std::move(points)), triangles_(std::move(triangles)), middles_(middles_of(points_, triangles_)) {
+    : points_(std::move(points)), triangles_(without_flaps(triangles)), middles_(middles_of(points_, triangles_)) {
+    left_out_ = triangles.size() - triangles_.size();
     normals_ = normals(points_, triangles_);
 }
 

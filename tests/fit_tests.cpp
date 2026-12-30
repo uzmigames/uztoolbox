@@ -134,6 +134,23 @@ void core() {
     const Shape over = shape(piece, ties, on.points, to, on.triangles, large, &under, options);
     check(over.under.size() == piece.points.size() && *std::min_element(over.under.begin(), over.under.end()) > 0, "nothing in the layer below");
 
+    // A flap in that layer: the same three corners facing both ways have no outside. The answer is that of the layer without it.
+    Sheet torn = shirt;
+    for (std::size_t t = 700; t < 1100; t += 3) torn.triangles.push_back({shirt.triangles[t][1], shirt.triangles[t][0], shirt.triangles[t][2]});
+    Sheet open = shirt;
+    open.triangles.clear();
+    for (std::size_t t = 0; t < shirt.triangles.size(); ++t)
+        if (t < 700 || t >= 1100 || (t - 700) % 3) open.triangles.push_back(shirt.triangles[t]);
+    const Surface with_flaps(wide(torn.points), torn.triangles), without(wide(open.points), open.triangles);
+    check(with_flaps.left_out() == 268 && without.left_out() == 0, "the flaps are left out: " + std::to_string(with_flaps.left_out()));
+    const Shape on_flaps = shape(piece, ties, on.points, to, on.triangles, large, &with_flaps, options);
+    check(on_flaps.points == shape(piece, ties, on.points, to, on.triangles, large, &without, options).points, "a flap changes nothing");
+    std::vector<Vec> trembling = wide(torn.points);
+    for (std::size_t v = 0; v < trembling.size(); ++v) trembling[v][v % 3] += v % 2 ? 1e-15 : -1e-15;
+    const Surface shaken(trembling, torn.triangles);
+    check(apart(shape(piece, ties, on.points, to, on.triangles, large, &shaken, options).points, on_flaps.points) < 1e-6, "the last digit of the layer below moves nothing");
+    refused([&] { Surface({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {{0, 1, 2}, {1, 0, 2}}); }, "a surface of nothing but flaps", "no outside");
+
     const std::vector<Mat> turn = turns({{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, {{0, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {{0, 1, 2}});  // its normal goes from z to x
     check(std::abs(turn[0][2] - 1) < 1e-12 && std::abs(turn[0][5]) < 1e-12 && std::abs(turn[0][8]) < 1e-12, "a normal turns with its triangle");
 
@@ -182,7 +199,7 @@ void scenes(const std::filesystem::path& folder) {
         fbx::Skin weights;
         weights.offsets.push_back(0);
         for (const Vec& p : on.points) {
-            const double up = std::clamp((p[2] - .3) / .4, 0., 1.);
+            const double up = std::clamp((p[2] - .2) / .3, 0., 1.);  // the plate lies at half height: on the spine
             if (p[2] > .8) weights.weights.push_back({head, 1});
             else weights.weights.push_back({0, 1 - up}), weights.weights.push_back({spine, up});
             weights.offsets.push_back(static_cast<std::uint32_t>(weights.weights.size()));
@@ -203,6 +220,9 @@ void scenes(const std::filesystem::path& folder) {
     std::vector<double> outer(shirt.triangles.size(), 1);
     layer.meshes[0].attributes.push_back({"outer", fbx::Attribute::Domain::face, fbx::Attribute::Kind::flag, outer});
     save("shirt.uzsource", layer);
+    for (std::size_t c = 0; c + 2 < layer.meshes[0].corners.size(); c += 3) std::swap(layer.meshes[0].corners[c], layer.meshes[0].corners[c + 1]);
+    for (auto& p : layer.meshes[0].positions) p[0] = (p[0] - .1 * p[2] / 1.1) * .9 + .1 * p[2] / 1.1, p[1] *= .9;  // within the skin: what is clear of the skin is in this
+    save("pinch.uzsource", layer);
 }
 
 } // namespace

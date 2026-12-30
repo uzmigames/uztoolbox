@@ -49,6 +49,11 @@ try {
     Check ((Op @('export.fbx', '--source', "input=$work/worn/shapes.uzsource", '--output-dir', (Join-Path $work 'fbx'))) -eq 0) "the morphs go into an FBX: $said"
     Check ((Shape 'asked' '{"clear": 0.004, "bones": {"0": "pelvis"}, "influences": 4, "bodies": [{"name": "wide", "file": "wide.uzsource"}]}') -eq 0 -and (Report 'asked').bodies[0].groups[0].bone -eq 'pelvis') "a bone that was named: $said"
 
+    # A layer that faces inward, just within the skin: no place is clear of both. It is written, and said.
+    Check ((Shape 'caught' '{"bodies": [{"name": "wide", "file": "wide.uzsource", "under": {"file": "pinch.uzsource", "faces": "outer"}}]}') -eq 2) "a plate that cannot be clear: $said"
+    $caught = (Report 'caught').bodies[0]
+    Check (($caught.defects -join '; ') -match 'group 0 cannot be brought clear' -and (Test-Path -LiteralPath (Join-Path $work 'caught/wide.uzsource'))) "what is wrong is named: $($caught.defects -join '; ')"
+
     # What it was not tied to, and what it does not know.
     foreach ($bad in @(@('order', '{"bodies": [{"name": "other", "file": "other.uzsource"}]}', 'not the one'), @('none', '{"bodies": []}', 'list of bodies'), @('twice', '{"bodies": [{"name": "a", "file": "wide.uzsource"}, {"name": "a", "file": "wide.uzsource"}]}', 'twice'),
             @('away', '{"bodies": [{"name": "a", "file": "../wide.uzsource"}]}', "'\.\.'"), @('word', '{"cloth": 1, "bodies": []}', 'cloth'), @('bone', '{"bones": {"0": "tail"}, "bodies": [{"name": "a", "file": "wide.uzsource"}]}', 'no such bone'),

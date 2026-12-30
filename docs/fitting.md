@@ -38,6 +38,8 @@ good as the fitting body lies there. `--near` (40): the places that carry each p
 
 - `bodies`: the files lie beside the JSON or in folders below it. Each holds the bones of that body and the meshes `fit` (the fitting body on it) and `skin`
   (the real skin); other names with the keys `fit` and `skin`. `under`: the layer worn below, and the attribute of its faces that marks its outer sheet.
+  Flaps in the skin or that layer (two triangles on the same three corners facing opposite ways) are left out and counted (`triangles_left_out`): they have
+  no outside, and with them the last digit of a point decides on which side a plate is.
 - `clear`: metres that stiff parts keep from the skin. `over`, `over_soft`: metres over the layer below, stiff and soft.
 - `bones`: the bone of a stiff part, instead of the one found. `influences`: most bones for one point.
 
@@ -45,8 +47,16 @@ Written: `<name>.uzsource` for each body, the piece with that body's bones and w
 [morph](source-document.md); `export.fbx` writes both. A stiff part has one bone, a strap the bones of its parts.
 
 The report has, for each body, the scale of each part, how much it bends (`bend_mm`, zero but for rounding), the points in the skin and in the layer below, and
-how far the edges are stretched. Exit code 2, with everything written: more than 0.2 % of the points in the skin or in the layer below, a part that could not be brought
-clear, or only with a scale more than 15 % away from the one its places ask for (`scale_found`).
+how far the edges are stretched; for each part its share of points inside (`inside_skin`, `inside_under`), and `clear`, true when the push ended with under
+0.2 % of it inside. Exit code 2, with everything written:
+
+- in the skin: more than 0.2 % of the points, or 1 % of one stiff part;
+- in the layer below: more than 5 % of the stiff points, 20 % of one stiff part, 2 % of the straps (soft points of a piece with stiff parts), or 0.2 % of a
+  piece that is all soft;
+- a stiff part that is bent, or clear only with a scale more than 15 % away from the one its places ask for (`scale_found`).
+
+The limits for stiff parts come from the plate armour accepted on five bodies, over a tunic with folds: at most 0.3 % of a part in the skin, and in the tunic
+3.8 % of all stiff points, 14.8 % of one part (a buckle that lies on the cloth) and 1.4 % of the straps. Cloth inside a plate is hidden by cutting it there.
 
 ## Limits
 
