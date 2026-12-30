@@ -18,6 +18,7 @@ using Json = nlohmann::json;
 constexpr std::string_view kMagic = "UZSOURCE";
 constexpr const char* kSchema = "uzasset.source/2";
 constexpr const char* kFirstSchema = "uzasset.source/1";
+constexpr const char* kMorphSchema = "uzasset.source/3";  // written only when a mesh has morphs, so that every other file stays as it was
 
 [[noreturn]] void refuse(const std::string& what) { throw std::invalid_argument("Scene: " + what); }
 
@@ -166,10 +167,11 @@ const Json& list(const Json& object, const char* key, const std::string& where) 
     return *it;
 }
 
-Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays, bool second) {
+Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays, bool second, bool third) {
     known(m, at, {"name", "node", "positions", "face_sizes", "corners", "corner_normals", "vertex_normals", "corner_tangents", "uv", "colors",
-                  "materials", "face_materials", "face_smooth", "skin", "attributes", "properties"});
+                  "materials", "face_materials", "face_smooth", "skin", "attributes", "properties", "morphs"});
     newer(m, at, second, {"attributes", "properties"});
+    if (!third && m.contains("morphs")) refuse(at + ".morphs needs the schema " + kMorphSchema);
     Mesh out;
     out.name = text(m, "name", at);
     out.node = m.contains("node") ? text(m, "node", at) : out.name;
@@ -224,6 +226,10 @@ Mesh read_mesh(const Json& m, const std::string& at, const Arrays& arrays, bool 
         attribute.domain = domain == "face" ? Attribute::Domain::face : Attribute::Domain::vertex;
         arrays.numbers(required(a, "values", at + ".attributes"), at + ".attributes.values", attribute);
         out.attributes.push_back(std::move(attribute));
+    }
+    for (const Json& a : list(m, "morphs", at)) {
+        known(a, at + ".morphs", {"name", "offsets"});
+        out.morphs.push_back({text(a, "name", at + ".morphs"), arrays.rows<3>(required(a, "offsets", at + ".morphs"), at + ".morphs.offsets")});
     }
     if (m.contains("properties")) {
         const Json& all = m.at("properties");
@@ -379,6 +385,13 @@ void validate_scene(const Scene& scene) {
                     refuse(at + ": attribute " + a.name + " holds a value that is not of its kind");
         }
         for (const auto& [key, value] : m.properties) check_name(key, at + ": a property");
+        std::set<std::string> morphs;
+        for (const Morph& a : m.morphs) {
+            check_name(a.name, at + ": a morph");
+            if (!morphs.insert(a.name).second) refuse(at + ": two morphs are called " + a.name);
+            if (a.offsets.size() != m.positions.size()) refuse(at + ": morph " + a.name + " has " + std::to_string(a.offsets.size()) + " entries instead of " + std::to_string(m.positions.size()));
+            all_finite(a.offsets, at + ": morph " + a.name);
+        }
         if (m.skin) {
             const Skin& s = *m.skin;
             if (scene.bones.empty()) refuse(at + " has weights and the scene has no bones");
@@ -429,8 +442,8 @@ Scene parse_scene(std::string_view bytes) {
     const Arrays arrays(bytes.substr(16 + static_cast<std::size_t>(length)));
     known(doc, "scene", {"schema", "units", "frame", "name", "materials", "bones", "rest", "meshes", "clips"});
     const std::string schema = text(doc, "schema", "scene");
-    const bool second = schema == kSchema;
-    if (!second && schema != kFirstSchema) refuse(std::string("schema must be ") + kSchema + " or " + kFirstSchema);
+    const bool third = schema == kMorphSchema, second = third || schema == kSchema;
+    if (!second && schema != kFirstSchema) refuse(std::string("schema must be ") + kSchema + ", " + kMorphSchema + " or " + kFirstSchema);
     if (text(doc, "units", "scene") != "metres" || text(doc, "frame", "scene") != "z_up") refuse("units must be metres and frame z_up");
     Scene out;
     out.name = text(doc, "name", "scene");
@@ -467,7 +480,7 @@ Scene parse_scene(std::string_view bytes) {
         for (std::size_t b = 0; b < rest.size(); ++b) out.bones[b].rest = rest[b];
     }
     std::size_t index = 0;
-    for (const Json& m : list(doc, "meshes", "scene")) out.meshes.push_back(read_mesh(m, "meshes[" + std::to_string(index++) + "]", arrays, second));
+    for (const Json& m : list(doc, "meshes", "scene")) out.meshes.push_back(read_mesh(m, "meshes[" + std::to_string(index++) + "]", arrays, second, third));
     for (const Json& c : list(doc, "clips", "scene")) {
         known(c, "clips", {"name", "fps", "frames", "translation", "rotation", "scale", "markers"});
         newer(c, "clips", second, {"markers"});
@@ -576,6 +589,10 @@ std::string serialize_scene(const Scene& scene) {
             out["attributes"].push_back({{"name", a.name}, {"domain", a.domain == Attribute::Domain::face ? "face" : "vertex"}, {"values", std::move(values)}});
         }
         if (!m.properties.empty()) out["properties"] = m.properties;
+        for (const Morph& a : m.morphs) {
+            doc["schema"] = kMorphSchema;
+            out["morphs"].push_back({{"name", a.name}, {"offsets", rows(a.offsets)}});
+        }
         doc["meshes"].push_back(std::move(out));
     }
     for (const Clip& c : scene.clips) {

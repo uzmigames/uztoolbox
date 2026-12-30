@@ -62,6 +62,12 @@ struct Attribute {
     std::vector<double> values;
 };
 
+// Another shape of the same mesh: how far each vertex goes.
+struct Morph {
+    std::string name;
+    std::vector<Double3> offsets;
+};
+
 struct Mesh {
     std::string name;  // the mesh data
     std::string node;  // the object that carries it
@@ -79,6 +85,7 @@ struct Mesh {
     std::optional<Skin> skin;
     std::vector<Attribute> attributes;
     std::map<std::string, std::string> properties;  // texts by name, such as the names of the parts
+    std::vector<Morph> morphs;
 
     std::size_t face_count() const { return face_offsets.empty() ? 0 : face_offsets.size() - 1; }
 };
@@ -115,7 +122,7 @@ struct Scene {
     std::vector<Clip> clips;
 };
 
-// The document uzasset.source/2 in one file (.uzsource): the 8 bytes "UZSOURCE", the length of the JSON as a little-endian
+// The document uzasset.source/2 (3 when a mesh has morphs) in one file (.uzsource): the 8 bytes "UZSOURCE", the length of the JSON as a little-endian
 // 64-bit number, the JSON (UTF-8), then one block of arrays. In the JSON an array is
 // {"type": "f32" | "f64" | "i32" | "u32" | "u8", "offset": bytes into the block, "count": numbers}.
 // Keys: schema, units "metres", frame "z_up", name, materials, bones [{name, parent}], rest (array, 16 per bone),

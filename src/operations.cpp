@@ -335,6 +335,7 @@ const std::vector<Family>& families() {
         surface_probe_family(),
         surface_edit_family(),
         surface_work_family(),
+        fit_family(),
         contacts_family(),
         assets_family(),
         hair_family(),

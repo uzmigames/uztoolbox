@@ -483,6 +483,50 @@ template <std::size_t N> std::vector<double> flat(const std::vector<std::array<d
     return out;
 }
 
+std::vector<Double3> smooth_normals(const Mesh& m, const std::vector<Double3>* offsets) {
+    const auto at = [&](std::uint32_t v) {
+        Double3 p = m.positions[v];
+        if (offsets)
+            for (int c = 0; c < 3; ++c) p[c] += (*offsets)[v][c];
+        return p;
+    };
+    std::vector<Double3> out(m.positions.size(), Double3{});
+    for (std::size_t p = 0; p < m.face_count(); ++p)
+        for (std::uint32_t k = m.face_offsets[p] + 2; k < m.face_offsets[p + 1]; ++k) {
+            const std::uint32_t corners[3]{m.corners[m.face_offsets[p]], m.corners[k - 1], m.corners[k]};
+            const Double3 a = at(corners[0]), b = at(corners[1]), c = at(corners[2]);
+            const Double3 u{b[0] - a[0], b[1] - a[1], b[2] - a[2]}, v{c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+            const Double3 n{u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+            for (const std::uint32_t corner : corners)
+                for (int i = 0; i < 3; ++i) out[corner][i] += n[i];
+        }
+    for (Double3& n : out) {
+        const double length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (length > 0)
+            for (double& x : n) x /= length;
+    }
+    return out;
+}
+
+// One morph: only the vertices that move, and how far their normal goes with them.
+void shape_geometry(File& f, std::int64_t id, const Mesh& m, const Morph& morph, const std::vector<Double3>& made, double unit) {
+    const std::vector<Double3> normals = smooth_normals(m, &morph.offsets);
+    std::vector<std::int32_t> held;
+    std::vector<Double3> moves, turns;
+    for (std::size_t v = 0; v < m.positions.size(); ++v) {
+        const Double3 turn{normals[v][0] - made[v][0], normals[v][1] - made[v][1], normals[v][2] - made[v][2]};
+        if (morph.offsets[v] == Double3{} && turn == Double3{}) continue;
+        held.push_back(static_cast<std::int32_t>(v)), moves.push_back(morph.offsets[v]), turns.push_back(turn);
+    }
+    f.open("Geometry");
+    f.value(id).value(class_name(morph.name, "Geometry")).value("Shape");
+    f.leaf("Version", 100);
+    f.array_leaf("Indexes", held);
+    f.array_leaf("Vertices", flat(moves, unit));
+    f.array_leaf("Normals", flat(turns));
+    f.close();
+}
+
 void geometry(File& f, std::int64_t id, const Mesh& m, double unit) {
     f.open("Geometry");
     f.value(id).value(class_name(m.name, "Geometry")).value("Mesh");
@@ -764,6 +808,8 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
     struct MeshIds {
         std::int64_t model{}, geometry{}, skin{}, pose{};
         std::vector<std::int64_t> clusters;
+        std::int64_t blend{};
+        std::vector<std::array<std::int64_t, 2>> morphs{};  // the channel and its shape
     };
     std::vector<MeshIds> meshes;
     if (skinned) skeleton_links(scene, skeleton, links);
@@ -780,6 +826,16 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
             for (std::size_t b = 0; b < scene.bones.size(); ++b) i.clusters.push_back(ids.take());
         }
         meshes.push_back(std::move(i));
+    }
+    std::size_t blends = 0, morphs = 0;
+    for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
+        if (scene.meshes[i].morphs.empty()) continue;
+        ++blends, morphs += scene.meshes[i].morphs.size();
+        meshes[i].blend = ids.take();
+        for (std::size_t k = 0; k < scene.meshes[i].morphs.size(); ++k) {
+            const std::int64_t channel = ids.take(), shape = ids.take();
+            meshes[i].morphs.push_back({channel, shape});
+        }
     }
     for (auto& [slot, id] : material_ids) id = ids.take();
     const std::int64_t group = options.levels ? ids.take() : 0, group_attribute = options.levels ? ids.take() : 0;
@@ -808,10 +864,32 @@ std::string write_mesh_file(const Scene& scene, const WriteOptions& options) {
     File f;
     head(f, options.metres ? 100.0 : 1.0, 24, false);
     const std::size_t bones = skinned ? scene.bones.size() : 0;
-    definitions(f, {{"NodeAttribute", bones + (group ? 1 : 0)}, {"Geometry", scene.meshes.size()}, {"Model", scene.meshes.size() + bones + (skinned || group ? 1 : 0)}, {"Pose", skins}, {"Deformer", skins * (bones + 1)},
+    definitions(f, {{"NodeAttribute", bones + (group ? 1 : 0)}, {"Geometry", scene.meshes.size() + morphs}, {"Model", scene.meshes.size() + bones + (skinned || group ? 1 : 0)}, {"Pose", skins}, {"Deformer", skins * (bones + 1) + blends + morphs},
                     {"Material", material_ids.size()}, {"Texture", maps.size()}, {"Video", videos.size()}});
     f.open("Objects");
     for (std::size_t i = 0; i < scene.meshes.size(); ++i) geometry(f, meshes[i].geometry, scene.meshes[i], unit);
+    for (std::size_t i = 0; i < scene.meshes.size(); ++i) {
+        const Mesh& m = scene.meshes[i];
+        if (m.morphs.empty()) continue;
+        const std::vector<Double3> made = smooth_normals(m, nullptr);
+        f.open("Deformer");
+        f.value(meshes[i].blend).value(class_name(m.name, "Deformer")).value("BlendShape");
+        f.leaf("Version", 100);
+        f.close();
+        links.push_back({meshes[i].blend, meshes[i].geometry, {}});
+        for (std::size_t k = 0; k < m.morphs.size(); ++k) {
+            const auto [channel, shape] = meshes[i].morphs[k];
+            shape_geometry(f, shape, m, m.morphs[k], made, unit);
+            f.open("Deformer");
+            f.value(channel).value(class_name(m.morphs[k].name, "SubDeformer")).value("BlendShapeChannel");
+            f.leaf("Version", 100);
+            f.leaf("DeformPercent", 0.0);
+            f.array_leaf("FullWeights", std::vector<double>{100.0});
+            f.close();
+            links.push_back({channel, meshes[i].blend, {}});
+            links.push_back({shape, channel, {}});
+        }
+    }
     if (skinned) {
         std::vector<Place> places;
         for (std::size_t b = 0; b < bones; ++b) {

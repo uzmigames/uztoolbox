@@ -89,7 +89,7 @@ every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton al
 - Every file is read back with the pinned ufbx and compared with the scene; one file over a limit (report,
   `verification`) and nothing is published. The same scene gives the same bytes.
 - An array whose packed form ufbx 0.14.3 cannot unpack is packed again with the fixed tables: Blender's importer uses ufbx.
-- Not written: blend shapes, cameras, lights, sockets, levels of detail in one file of a mesh with weights, embedded images, the ORM map, how the alpha of an image is meant.
+- The morphs of a mesh are written as blend shapes, at rest. Not written: cameras, lights, sockets, levels of detail in one file of a mesh with weights, embedded images, the ORM map, how the alpha of an image is meant.
 - `fbx_compare` (built with the tests, not installed) lays two FBX files, or two folders of clips, side by side.
 - The bones that neither deform nor hold a weight nor carry such a bone stay out of the file (`bones_left_out` in the report). A
   map is named by its file name alone.

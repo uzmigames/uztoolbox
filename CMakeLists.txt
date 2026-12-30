@@ -101,6 +101,7 @@ target_sources(uzasset_core PRIVATE src/clay.cpp)            # clay pictures on 
 target_sources(uzasset_core PRIVATE src/surface_edit.cpp)    # regions with a soft edge, smoothing inside them
 target_sources(uzasset_core PRIVATE src/figure_picture.cpp)  # a posed figure from a camera with a lens, on the processor
 target_sources(uzasset_core PRIVATE src/surface_lay.cpp)  # one surface laid on another
+target_sources(uzasset_core PRIVATE src/fitting.cpp)  # one mesh of a piece of equipment on every body
 target_sources(uzasset_core PRIVATE src/surface_footing.cpp)  # where a figure can stand on a piece
 target_sources(uzasset_core PRIVATE src/surface_cut.cpp)  # a closed mesh in two closed halves
 target_sources(uzasset_core PRIVATE src/surface_grow.cpp)  # a finer surface, a shell with a thickness
@@ -159,6 +160,7 @@ target_sources(UzAsset3D PRIVATE src/blend_import_ops.cpp)   # import.blend
 target_sources(UzAsset3D PRIVATE src/ops_surface_probe.cpp)  # phase31 geometry.thickness, geometry.distance, uv.audit
 target_sources(UzAsset3D PRIVATE src/ops_surface_edit.cpp)   # edits of a finished mesh: geometry.clay, geometry.compare, geometry.smooth, geometry.carry
 target_sources(UzAsset3D PRIVATE src/ops_surface_work.cpp)   # work on surfaces: geometry.picture, geometry.lay_on, geometry.footing, geometry.cut, geometry.cut_with, geometry.tangents, geometry.subdivide, geometry.shell
+target_sources(UzAsset3D PRIVATE src/ops_fit.cpp)            # equipment on every body: fit.ties, fit.shape
 target_sources(UzAsset3D PRIVATE src/ops_contacts.cpp)       # posed parts: geometry.crossings, geometry.visible
 target_include_directories(UzAsset3D SYSTEM PRIVATE third_party)
 target_include_directories(UzAsset3D PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -385,11 +387,17 @@ if(BUILD_TESTING)
     add_test(NAME public_headers_tests COMMAND public_headers_tests)
     set_tests_properties(public_headers_tests PROPERTIES TIMEOUT 30)
     add_executable(fbx_tests tests/fbx_tests.cpp)
-    target_link_libraries(fbx_tests PRIVATE uzasset_core)
+    target_link_libraries(fbx_tests PRIVATE uzasset_core uzasset_third_party)
     target_compile_options(fbx_tests PRIVATE ${UZASSET_WARNINGS})
     target_compile_definitions(fbx_tests PRIVATE NOMINMAX)
     add_test(NAME fbx_tests COMMAND fbx_tests)
     set_tests_properties(fbx_tests PROPERTIES TIMEOUT 60)
+    add_executable(fit_tests tests/fit_tests.cpp)
+    target_link_libraries(fit_tests PRIVATE uzasset_core)
+    target_compile_options(fit_tests PRIVATE ${UZASSET_WARNINGS})
+    target_compile_definitions(fit_tests PRIVATE NOMINMAX)
+    add_test(NAME fit_tests COMMAND fit_tests)
+    set_tests_properties(fit_tests PROPERTIES TIMEOUT 60)
     add_executable(blend_tests tests/blend_tests.cpp)
     target_link_libraries(blend_tests PRIVATE uzasset_core)
     target_compile_options(blend_tests PRIVATE ${UZASSET_WARNINGS})
@@ -541,6 +549,9 @@ if(BUILD_TESTING AND POWERSHELL_EXECUTABLE)
     add_test(NAME surface_work_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/surface_work_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:geometry_tests>)
     set_tests_properties(surface_work_integration PROPERTIES TIMEOUT 120)
+    add_test(NAME fit_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/fit_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:fit_tests>)
+    set_tests_properties(fit_integration PROPERTIES TIMEOUT 120)
     add_test(NAME ops_delivery_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_delivery_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D>)
     set_tests_properties(ops_delivery_integration PROPERTIES TIMEOUT 300)

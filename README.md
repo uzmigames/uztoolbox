@@ -208,11 +208,12 @@ A report is a measurement. It does not say that a model looks good; a person sti
 | **Inspection** | `asset.inspect` | Static triangle meshes; no animation or morphs ([details](docs/inspection.md)) |
 | **UV** | `uv.islands`, `uv.audit`, `uv.charts`, `uv.charts_locked`, `uv.charts_floor`, `uv.floor_repair`, `uv.repair`, `uv.checker` | Automatic charts do not replace a hand-planned layout ([details](docs/uv.md)) |
 | **Geometry** | `geometry.validate`, `geometry.simplify`, `geometry.lod`, `geometry.lod_chain`, `geometry.remesh`, `geometry.layers`, `geometry.layer_search`, `geometry.crossings`, `geometry.visible`, `geometry.thickness`, `geometry.distance`, `geometry.clay`, `geometry.compare`, `geometry.smooth`, `geometry.carry`, `geometry.picture`, `geometry.lay_on`, `geometry.footing`, `geometry.cut`, `geometry.cut_with`, `geometry.tangents`, `geometry.subdivide`, `geometry.shell` | No authored quad flow ([details](docs/geometry.md), [surface work](docs/surface-work.md)) |
+| **Equipment** | `fit.ties`, `fit.shape` | One mesh on every body, as files and as morphs; needs a fitting body with the same points on each ([details](docs/fitting.md)) |
 | **Bake** | `bake.normal_ao`, `bake.maps`, `bake.maps_cage` | CPU only; 16-bit PNG, no EXR ([details](docs/bake.md)) |
 | **References and assembly** | `references.readiness`, `assembly.measure`, `assembly.apply`, `assembly.evidence` | Rigid placement only ([details](docs/assembly.md)) |
 | **Hair** | `hair.atlas`, `hair.cards`, `hair.lod`, `hair.cards_glb`, `hair.cards_skinned_glb`, `hair.motion`, `hair.contracts` | Cards only; groom export is refused as not implemented ([details](docs/hair.md)) |
 | **Rig** | `rig.validate_skeleton`, `rig.weights`, `rig.weights_masked`, `rig.weights_transfer`, `rig.rom`, `rig.rom_evidence` | Linear blend skinning; no physics ([details](docs/rig.md)) |
-| **Export and delivery** | `export.skinned_glb`, `export.textured_glb`, `export.skinned_textured_glb`, `export.fbx`, `import.fbx`, `export.blend`, `import.blend`, `delivery.consolidate`, `delivery.cook_uzengine` | GLB, UzEngine files and FBX of meshes, skeletons and clips, written and read; `.blend` written without Blender; no blend shapes ([details](docs/export-and-delivery.md), [`.blend` written](docs/blend-export.md) and [read](docs/blend-import.md), [source document](docs/source-document.md)) |
+| **Export and delivery** | `export.skinned_glb`, `export.textured_glb`, `export.skinned_textured_glb`, `export.fbx`, `import.fbx`, `export.blend`, `import.blend`, `delivery.consolidate`, `delivery.cook_uzengine` | GLB, UzEngine files and FBX of meshes, skeletons and clips, written and read; `.blend` written without Blender; blend shapes only into the FBX of a mesh ([details](docs/export-and-delivery.md), [`.blend` written](docs/blend-export.md) and [read](docs/blend-import.md), [source document](docs/source-document.md)) |
 | **Production log** | `production.inspect` | Read-only replay of an Assets3D log ([details](docs/production.md)) |
 
 </details>
@@ -418,7 +419,7 @@ The same source gives the same executable, byte for byte.
 | Where | What |
 |-------|------|
 | [Operations](docs/operations.md) | The registry, shared parameters, `bake.maps` |
-| [Inspection](docs/inspection.md), [UV](docs/uv.md), [Geometry](docs/geometry.md), [Surface work](docs/surface-work.md), [Bake](docs/bake.md) | Mesh operations and pictures |
+| [Inspection](docs/inspection.md), [UV](docs/uv.md), [Geometry](docs/geometry.md), [Surface work](docs/surface-work.md), [Equipment](docs/fitting.md), [Bake](docs/bake.md) | Mesh operations and pictures |
 | [Assembly](docs/assembly.md), [Hair](docs/hair.md), [Rig](docs/rig.md) | Character operations |
 | [Export and delivery](docs/export-and-delivery.md), [Source document](docs/source-document.md), [writing](docs/blend-export.md) and [reading `.blend`](docs/blend-import.md) | Files |
 | [Jobs and MCP](docs/jobs-and-mcp.md), [UzPainter client](docs/uzpainter-client.md), [Production log](docs/production.md) | Integration |

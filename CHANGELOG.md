@@ -10,6 +10,9 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Added
 
+- **One mesh on every body:** `fit.ties` and `fit.shape` bring a piece of equipment that was made on one body to the others with the same points,
+  triangles and UV, soft parts and stiff ones, clear of the skin and of the layer below ([docs/fitting.md](docs/fitting.md)).
+- **Morphs:** the source document holds them (`uzasset.source/3`, written only for a mesh that has some) and `export.fbx` writes them as blend shapes.
 - **Linux:** the toolbox builds with GCC on Linux x64 from the same `CMakeLists.txt`, with every operation of the
   registry, the job service, MCP and the clients. The preview stays on Windows.
 - **Tests on Linux:** the integration and release scripts run there with PowerShell 7, but for the ones that drive the Win32

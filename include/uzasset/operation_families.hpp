@@ -11,6 +11,7 @@ Family geometry_mesh_family();  // src/ops_geometry_mesh.cpp: geometry.simplify,
 Family surface_probe_family();  // src/ops_surface_probe.cpp: geometry.thickness, geometry.distance, uv.audit
 Family surface_edit_family();  // src/ops_surface_edit.cpp: geometry.clay, geometry.compare, geometry.smooth, geometry.carry
 Family surface_work_family();  // src/ops_surface_work.cpp: geometry.picture, geometry.lay_on
+Family fit_family();  // src/ops_fit.cpp: fit.ties, fit.shape
 Family contacts_family();  // src/ops_contacts.cpp: geometry.crossings, geometry.visible
 Family assets_family();  // src/ops_assets.cpp: references.readiness, assembly.measure, assembly.apply, assembly.evidence
 Family hair_family();  // src/ops_hair.cpp: hair.contracts, hair.atlas, hair.cards, hair.lod, hair.cards_glb, hair.cards_skinned_glb, hair.motion

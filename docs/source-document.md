@@ -1,7 +1,7 @@
-# The source document (`.uzsource`, `uzasset.source/2`)
+# The source document (`.uzsource`, `uzasset.source/2`, with morphs `/3`)
 
 One scene as it goes from stage to stage: meshes with their layers and weights, materials, one skeleton at rest, clips.
-Code: `include/uzasset/fbx_scene.hpp`, `src/fbx_scene.cpp`; tests: `fbx_tests`. Taken by `export.fbx`, `export.blend`, `geometry.thickness`, `geometry.distance`, `geometry.clay`, `geometry.compare`, `geometry.smooth`, `geometry.carry`, `geometry.picture`, `geometry.lay_on`, `geometry.footing`, `geometry.cut`, `geometry.cut_with`, `geometry.tangents`, `geometry.subdivide`, `geometry.shell` and `uv.audit`, written by `import.fbx`.
+Code: `include/uzasset/fbx_scene.hpp`, `src/fbx_scene.cpp`; tests: `fbx_tests`. Taken by `export.fbx`, `export.blend`, `geometry.thickness`, `geometry.distance`, `geometry.clay`, `geometry.compare`, `geometry.smooth`, `geometry.carry`, `geometry.picture`, `geometry.lay_on`, `geometry.footing`, `geometry.cut`, `geometry.cut_with`, `geometry.tangents`, `geometry.subdivide`, `geometry.shell`, `uv.audit`, `fit.ties` and `fit.shape`, written by `import.fbx`.
 
 ## The file
 
@@ -18,7 +18,7 @@ columns: the place of a bone is the 4th, 8th and 12th number.
 ## The JSON
 
 Top: `schema` (`"uzasset.source/2"`), `units` (`"metres"`), `frame` (`"z_up"`), `name`, `materials`, `bones`, `rest`, `meshes`, `clips`.
-What is marked with 2 came with version 2.
+What is marked with 2 came with version 2, with 3 with version 3.
 
 **`materials`**
 
@@ -54,6 +54,7 @@ What is marked with 2 came with version 2.
 | `skin` | `offsets` (one per vertex and one more), `bones`, `weights` |
 | `attributes` (2) | list of `name`, `domain` (`"vertex"` or `"face"`) and `values`, one number each: `i32` whole numbers, `u8` 0 or 1, `f32` or `f64` real numbers |
 | `properties` (2) | texts by name |
+| `morphs` (3) | list of `name` and `offsets`, 3 per vertex: how far each point moves in that shape |
 
 **`clips`**: `name`, `fps`, `frames`, and for every frame from 0 to `frames` and every bone, relative to its parent: `translation`,
 `rotation` (x, y, z, w) and `scale` (left out: 1). `markers` (2): list of `name` and `frame`.
@@ -62,11 +63,13 @@ What is marked with 2 came with version 2.
 
 - An unknown key, an index out of range, a number that is not finite, a layer of the wrong length, two objects, bones, clips or
   attributes of one name: refused, with the place named.
-- Version 1 is still read. A key of version 2 in a file of version 1 is refused. What is written is always version 2.
+- Version 1 is still read. A key of version 2 in a file of version 1 is refused. What is written is version 2, or 3 when a mesh has morphs.
 - A program gets the same scene back that it wrote: whole numbers and flags as they are, real numbers as `f64`.
 - `export.fbx` has no place for attributes, properties, markers, lengths, the ORM map and the cut-out. It leaves out the bones that neither
   deform nor hold a weight nor carry such a bone (`bones_left_out` in its report) and names a map by its file name alone.
 
-Not in it: blend shapes, cameras, lights, hair curves, modifiers, a second skeleton, sockets as anything but bones.
+Morphs come from `fit.shape` and go into the mesh file of `export.fbx`. `import.fbx` does not read them back, `export.blend` leaves them out.
+
+Not in it: cameras, lights, hair curves, modifiers, a second skeleton, sockets as anything but bones.
 
 A new key comes with a new version, a test and a line here, and only when a stage needs it.

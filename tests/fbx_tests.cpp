@@ -3,6 +3,7 @@
 // `fbx_tests --rewrite IN.uzsource OUT.uzsource` reads a document and writes it again.
 #include "uzasset/fbx_read.hpp"
 #include "uzasset/fbx_write.hpp"
+#include "ufbx.h"
 
 #include <algorithm>
 #include <cmath>
@@ -162,6 +163,27 @@ Scene one_clip(const Scene& s, std::size_t i) {
     return out;
 }
 
+// ufbx reads each morph back: its points, moved from metres to the units of the file.
+void morphs_in_fbx(const Scene& scene, const std::string& bytes) {
+    ufbx_scene* file = ufbx_load_memory(bytes.data(), bytes.size(), nullptr, nullptr);
+    if (!file) return check(false, "ufbx reads a file with morphs");
+    const auto& want = scene.meshes[0].morphs;
+    check(file->blend_channels.count == want.size(), "one channel for each morph");
+    for (std::size_t k = 0; k < std::min(want.size(), file->blend_channels.count); ++k) {
+        const ufbx_blend_channel* channel = file->blend_channels.data[k];
+        check(std::string(channel->name.data) == want[k].name && channel->keyframes.count == 1 && channel->weight == 0, "a morph with its name, at rest");
+        double most = 0, longest = 0;
+        for (std::size_t v = 0; v < want[k].offsets.size() && channel->keyframes.count; ++v) {
+            const ufbx_vec3 have = ufbx_get_blend_shape_vertex_offset(channel->keyframes.data[0].shape, v);
+            const Double3& o = want[k].offsets[v];
+            const double length = std::sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]), found = std::sqrt(have.x * have.x + have.y * have.y + have.z * have.z);
+            most = std::max(most, std::abs(found - length * 100)), longest = std::max(longest, length);
+        }
+        check(most < 1e-4 && longest > 0, "a morph moves its points as far as asked: " + std::to_string(most) + " cm off");
+    }
+    ufbx_free_scene(file);
+}
+
 void document() {
     const Scene s = tube();
     const std::string bytes = serialize_scene(s);
@@ -209,9 +231,26 @@ void document() {
     too_new("a marker", [](Scene& c) { c.clips[0].markers = {{"foot", 0}}; });
     too_new("a cut-out", [](Scene& c) { c.materials[0].alpha_cutoff = 0.5; });
     too_new("a map in a folder", [](Scene& c) { c.materials[0].base_color_map = "maps/a.png"; });
-    std::string third = bytes;
-    third.replace(third.find("uzasset.source/2"), 16, "uzasset.source/3");
-    refused([&] { parse_scene(third); }, "a version to come", "schema must be");
+    std::string later = bytes;
+    later.replace(later.find("uzasset.source/2"), 16, "uzasset.source/4");
+    refused([&] { parse_scene(later); }, "a version to come", "schema must be");
+
+    // Morphs: version 3, written only for them.
+    Scene shaped = s;
+    shaped.meshes[0].morphs = {{"wide", std::vector<Double3>(s.meshes[0].positions.size(), {0.01, 0.02, 0.03})}, {"low", std::vector<Double3>(s.meshes[0].positions.size(), Double3{})}};
+    shaped.meshes[0].morphs[1].offsets[3] = {0, 0, -0.125};
+    const std::string with_morphs = serialize_scene(shaped);
+    const Scene again = parse_scene(with_morphs);
+    check(with_morphs.find("uzasset.source/3") != std::string::npos && again.meshes[0].morphs.size() == 2 && again.meshes[0].morphs[0].name == "wide" && again.meshes[0].morphs[1].offsets == shaped.meshes[0].morphs[1].offsets, "morphs come back");
+    std::string early = with_morphs;
+    early.replace(early.find("uzasset.source/3"), 16, "uzasset.source/2");
+    refused([&] { parse_scene(early); }, "morphs in version 2", "needs the schema uzasset.source/3");
+    check(read_fbx(write_mesh_file(shaped)).facts.not_read == std::vector<std::string>{"2 blend shapes: " + s.meshes[0].node}, "an FBX holds the morphs");
+    morphs_in_fbx(shaped, write_mesh_file(shaped));
+    shaped.meshes[0].morphs[1].offsets.pop_back();
+    refused([&] { validate_scene(shaped); }, "a morph of another size", "morph low");
+    shaped.meshes[0].morphs[1] = shaped.meshes[0].morphs[0];
+    refused([&] { validate_scene(shaped); }, "two morphs of one name", "two morphs");
     refused([&] { parse_scene("nothing"); }, "a file that is no scene", "not a .uzsource");
     refused([&] { parse_scene(bytes.substr(0, bytes.size() - 8)); }, "a scene cut short", "runs out of the block");
     refused([&] { parse_scene(bytes.substr(0, 60)); }, "a scene cut in its head", "runs out of the file");
