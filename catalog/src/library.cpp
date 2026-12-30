@@ -216,11 +216,12 @@ Progress progress(const Entry& entry) {
 
 bool finished(const Entry& entry) {
     if (!progress(entry).total) return false;
-    for (const auto& m : entry.models) {
-        const bool delivered = std::any_of(m.steps.begin(), m.steps.end(), [](const Step& s) { return s.id == "final" && s.done(); });
-        if (m.variant.empty() && !std::all_of(m.steps.begin(), m.steps.end(), [&](const Step& s) { return s.done() || (delivered && s.id == "cloth"); })) return false;
-    }
-    return true;
+    return std::all_of(entry.models.begin(), entry.models.end(), [](const Listed& m) { return !m.variant.empty() || finished(m.steps); });
+}
+
+bool finished(const std::vector<Step>& steps) {
+    const bool delivered = std::any_of(steps.begin(), steps.end(), [](const Step& s) { return s.id == "final" && s.done(); });
+    return std::all_of(steps.begin(), steps.end(), [&](const Step& s) { return s.done() || (delivered && s.id == "cloth"); });
 }
 
 const char* state_title(const std::string& state) {

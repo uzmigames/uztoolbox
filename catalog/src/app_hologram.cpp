@@ -48,19 +48,19 @@ void App::keep_film_time() {
     atelier_.next = 1800;
 }
 
-bool App::without_model() const { return !effect_ && shown_.effect.empty() && !entry_id_.empty() && !finished_ && (shown_.glb.empty() || shown_.sketch); }
+bool App::without_model() const { return !effect_ && shown_.effect.empty() && !entry_id_.empty() && !ready_ && (shown_.glb.empty() || shown_.sketch); }
 
 bool App::in_hologram() const {
     if (!hologram_) return false;
     if (atelier_.trial) return tab_ == Tab::Model || (in_process() && !on_model());
-    return atelier_.on && atelier_.of == entry_id_;
+    return !ready_ && atelier_.on && atelier_.of == entry_id_;
 }
 
-bool App::has_hologram() const { return !atelier_.trial && atelier_.now && atelier_.id == entry_id_ && (without_model() || !atelier_.now->holo.empty()); }
+bool App::has_hologram() const { return !atelier_.trial && !ready_ && atelier_.now && atelier_.id == entry_id_ && (without_model() || !atelier_.now->holo.empty()); }
 
 void App::call_hologram(bool on) {
     atelier_.asked = true;   // from here on it is the person who says
-    atelier_.on = on;
+    atelier_.on = on && !ready_;
     wake();
 }
 
@@ -90,9 +90,16 @@ void App::take_making(const std::string& id, std::filesystem::file_time_type tim
 void App::tend_making() {
     auto& a = atelier_;
     if (a.trial) return;
-    if (hologram_ && a.of != entry_id_) hologram_.reset(), a.key.clear(), a.loading.clear();
-    if (a.on && !a.asked && !without_model()) a.on = false, wake();   // it has a model now
-    else if (!a.on && !a.asked && shown_.loading && a.now && a.id == entry_id_) a.on = true, wake();   // a piece that is only ordered
+    if (hologram_ && (a.of != entry_id_ || ready_)) hologram_.reset(), a.key.clear(), a.loading.clear();
+    if (ready_) {
+        if (a.on && !shown_.glb.empty()) show_tab(Tab::Model);   // it became ready while the hologram was open
+        if (a.on) wake();
+        a.on = a.asked = false;
+    } else if (!a.asked) {   // on and off ask the same question: with two of them it changed at every frame
+        const bool lacks = without_model();
+        if (a.on && !lacks) a.on = false, wake();   // it has a model now
+        else if (!a.on && lacks && shown_.loading && a.now && a.id == entry_id_) a.on = true, wake();   // a piece that is only ordered
+    }
     if (!a.now || a.id != entry_id_) return;
     std::set<std::string> held;
     for (int i = 0; i < std::min(kReel, static_cast<int>(a.now->pictures.size())); ++i) held.insert(reel_key(a.now->pictures[i]));

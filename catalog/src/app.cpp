@@ -418,6 +418,7 @@ void App::follow(const Entry& entry, const Listed& model) {
     last_[entry.area] = open_id();
     shown_ = model;
     if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
+    ready_ = shown_.steps.empty() ? finished_ : finished(shown_.steps);
     if (!brother && !atelier_.trial) {
         atelier_ = {};
         look_at_ = 0;   // what is made of it is read at once

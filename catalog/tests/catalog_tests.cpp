@@ -1525,6 +1525,48 @@ void test_making(const fs::path& work) {
     CHECK(about(c.zoom, 1.6f) && about(c.yaw, yaw));   // nearly the same: it stays where the person has put it
     model("wide");
     CHECK(about(c.zoom, 1) && about(c.yaw, yaw));      // another form: seen whole, from the same side
+
+    // what is ready has no hologram, also without a model and with the note of a job; the piece that is only ordered beside it keeps its own
+    const auto changes = [&](int frames) {
+        int count = 0;
+        for (bool was = app.in_hologram(); frames > 0; --frames) {
+            hand.frame(.02f);
+            count += app.in_hologram() != was;
+            was = app.in_hologram();
+        }
+        return count;
+    };
+    auto whole = listed("00-Body", glb_of("first"), 12, 0), hair = listed("00-Body@Hair", "", 0, 0), saddle = listed("00-Body@Saddle", "", 0, 0);
+    whole["process"] = hair["process"] = {step("concept", "done"), step("paint", "done"), step("final", "done")};
+    saddle["process"] = {step("concept", "done"), step("source", "next")};
+    hair["variant"] = "Hair", saddle["variant"] = "Saddle";
+    hair["loading"] = saddle["loading"] = true;
+    const auto lists = [&] {
+        write(cache / "catalog.json", index_of({entry(id, "Beast", 70, {whole, hair, saddle})}));
+        app.read_index();
+    };
+    lists();
+    told("first", now + 1);
+    app.open(id + "/00-Body@Hair");
+    CHECK(changes(120) == 0 && !app.in_hologram() && !app.has_hologram());
+    app.call_hologram(true);   // nor when it is asked for
+    CHECK(changes(20) == 0 && !app.in_hologram());
+    app.open(id + "/00-Body");
+    hand.settle();
+    CHECK(changes(60) == 0 && !app.in_hologram() && !app.has_hologram());   // a job of the engine stands on it, and there is a hologram of it
+    app.open(id + "/00-Body@Saddle");
+    hand.settle();
+    CHECK(changes(60) == 0 && app.in_hologram() && app.has_hologram());
+    // it gets ready while its hologram is looked at: the view goes to the model, once
+    app.call_hologram(true);
+    saddle["process"] = whole["process"];
+    saddle["glb"] = glb_of("near");
+    saddle.erase("loading");
+    lists();
+    CHECK(changes(60) <= 1 && !app.in_hologram() && !app.has_hologram());
+    hand.settle();   // its model is read
+    CHECK(!app.in_process());
+    CHECK(app.renderer().model());
 }
 
 void test_follow(const fs::path& work) {

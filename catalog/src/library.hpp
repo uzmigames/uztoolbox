@@ -113,6 +113,7 @@ bool opens_on_model(const Listed& model);   // there is something to see in 3D; 
 struct Progress { int done = 0, total = 0; const Step* now = nullptr; };   // of every piece together; now: null when all is done
 Progress progress(const Entry& entry);
 bool finished(const Entry& entry);          // every step of every piece is done: it is delivered. A cloth that is made beside a delivered model does not count against it
+bool finished(const std::vector<Step>& steps);   // the same of one piece; true without steps
 const char* state_title(const std::string& state);
 std::string lasted(double seconds);         // 2 h 38 min
 

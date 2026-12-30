@@ -212,6 +212,7 @@ public:
     static bool another_form(const Box& was, const Box& is);   // a newer version that would not be seen well from where the last one was
     void seek_hologram(double to);
     bool in_hologram() const;                    // the middle shows the hologram
+    bool has_hologram() const;                   // it can be called
     void call_hologram(bool on);                 // by the person; until then it comes and goes by itself
     bool reel_shown() const;                     // and the row of the newest pictures
     void change_hologram(const std::filesystem::path& file);   // the next form, as when a step has made one
@@ -441,6 +442,7 @@ private:
     std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
     std::map<std::string, std::string> last_;    // what was last open in each tab
     bool several_ = false, finished_ = false;
+    bool ready_ = false;   // what is shown has its own steps behind it, or is a part of a finished entry: it needs no hologram
     Tab tab_ = Tab::Model;
     int step_ = -1, level_ = 0;
     std::size_t level_points_ = 0;
@@ -623,7 +625,6 @@ private:
     std::optional<double> film_clock_;           // milliseconds
     ULONGLONG clock() const { return film_clock_ ? static_cast<ULONGLONG>(*film_clock_) : GetTickCount64(); }
     bool without_model() const;                  // it has nothing that is finished: a sketch at most
-    bool has_hologram() const;                   // it can be called
     void take_making(const std::string& id, std::filesystem::file_time_type time, std::optional<Making> found);
     void tend_making();
     float rest_ = 0;                             // seconds since the end of what happens once
