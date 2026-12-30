@@ -24,7 +24,7 @@ std::vector<Mount> read_mounts(const std::filesystem::path& file) try {
     if (all.value("format", "") != "uz.mounts/1") throw std::runtime_error("mounts: not a table of the format uz.mounts/1");
     std::vector<Mount> out;
     for (const auto& one : all.at("mounts")) {
-        Mount m{.name = one.at("name"), .picture = one.value("picture", ""), .figure = one.at("figure"), .riding = below(one, "riding")};
+        Mount m{.name = one.at("name"), .picture = one.value("picture", ""), .figure = one.at("figure"), .riding = below(one, "riding"), .bare = one.value("bare", false)};
         if (m.name.empty() || m.figure.empty() || m.figure.find_first_of("/\\:.") != std::string::npos) throw std::runtime_error("mounts: an entry without its name or the name of its figure");
         for (const auto& c : one.value("coats", nlohmann::json::array())) {
             Mount::Coat coat{.name = c.at("name"), .picture = c.value("picture", ""), .saddle = c.value("saddle", "")};

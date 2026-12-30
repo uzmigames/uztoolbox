@@ -17,6 +17,7 @@ struct Mount {
     std::string name, picture;
     std::string figure;              // Play/<figure>.glb and .json
     std::string riding;              // the pairs of its rider, below Races/Animations; empty: Riding/riding.json
+    bool bare = false;               // his rider has clips for the bare back: the saddle that he wears at first can be taken off
     std::vector<Coat> coats;         // the first is the one of the file
 };
 std::vector<Mount> read_mounts(const std::filesystem::path& file);   // throws std::runtime_error

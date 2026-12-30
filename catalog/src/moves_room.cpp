@@ -140,7 +140,7 @@ std::vector<TileRow> MovesRoom::rows() const {
         const bool marked = std::ranges::any_of(mounted_->model.objects, [&](const Object& o) { return o.choice == g.name && o.by_default; });
         auto name = g.name;
         name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-        out.push_back({name, g.name == "saddle" && !only_.empty() ? &only_ : &g.options, on.at(g.name), !marked, locked(mounted_->model, g.name, ride_.worn)});
+        out.push_back({name, g.name == "saddle" && !only_.empty() ? &only_ : &g.options, on.at(g.name), !marked || (g.name == "saddle" && mount()->bare && only_.empty()), locked(mounted_->model, g.name, ride_.worn)});
     }
     return out;
 }
