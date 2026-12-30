@@ -322,6 +322,16 @@ void App::list_column(ImVec2 at, ImVec2 size) {
             return;
         }
     }
+    if (area_ == kAreas[4]) {   // the sets as they are, and on the mannequin
+        static const char* const kinds[] = {"sets", "try on"};
+        if (const int to = segments("kind", kinds, 2, try_on_); to >= 0) show_try(to == 1);
+        ImGui::Spacing();
+        if (try_on_) {
+            try_column();
+            ImGui::End();
+            return;
+        }
+    }
     char text[128];
     const auto length = filter_.copy(text, sizeof text - 1);
     text[length] = 0;

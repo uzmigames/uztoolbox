@@ -946,7 +946,7 @@ void test_program(const fs::path& work) {
         CHECK(app.in_area() && app.open_id() == "Equipment/Plate/Moon Knight/Moon Knight" && !app.renderer().model());
         app.list_slot("gloves");
         hand.settle();
-        hand.click(150, 157);   // below the combo of the slots: the set, then its only part for the hands
+        hand.click(150, 187);   // below sets and try on, and the combo of the slots: the set, then its only part for the hands
         hand.settle();
         CHECK(app.open_id() == "Equipment/Plate/Moon Knight/Gloves" && app.renderer().model());
         app.list_slot("");
@@ -1253,6 +1253,143 @@ void test_pieces(const fs::path& work) {   // each piece of a model is hidden an
     Hand other(next);
     other.settle();
     CHECK(next.pieces().size() == 4 && std::all_of(next.pieces().begin(), next.pieces().end(), [&](const Piece& p) { return next.shows_piece(p); }));
+}
+
+// The tab Items, "try on": pieces out of files of their own, put on the body that is shown, by the names of its bones.
+void test_try_on(const fs::path& work) {
+    const auto root = work / "try-on";
+    fs::create_directories(root / "live");
+    const auto pinned = [&](const std::string& name, double r, double g, double b, double y) {   // a small block without weights, that hangs on the bone "tip"
+        write_changed(work / "red.glb", root / "live" / name, [&](json& doc) {
+            doc["nodes"] = {{{"name", "root"}, {"children", {1}}}, {{"name", "tip"}, {"translation", {0, 1, 0}}, {"children", {2}}}, {{"name", "Pin"}, {"mesh", 0}, {"translation", {0, y, 0}}, {"scale", {.4, .4, .4}}}};
+            doc["scenes"][0]["nodes"] = {0};
+            doc.erase("skins");
+            doc.erase("animations");
+            doc["materials"][0]["pbrMetallicRoughness"] = {{"baseColorFactor", {r, g, b, 1.}}, {"metallicFactor", 0}, {"roughnessFactor", .8}};
+        });
+    };
+    pinned("helmet.glb", 0, 1, 0, 1.2);
+    pinned("hood.glb", 0, 0, 1, 1.2);
+    write_glb(root / "live/tunic.glb", {20, 200, 20}, false, Made::Level);   // its bones in the other order
+    write_glb(root / "live/lost.glb", {20, 200, 20}, false, Made::Lost);
+    for (const char* body : {"man.glb", "woman.glb"}) fs::copy_file(work / "red.glb", root / "live" / body, fs::copy_options::overwrite_existing);
+
+    auto body = load_glb(work / "red.glb");
+    const auto alone = body;
+    put_on(body, load_glb(root / "live/tunic.glb"), "Tunic");
+    put_on(body, load_glb(root / "live/helmet.glb"), "Helmet");
+    measure(body);
+    CHECK(body.objects.size() == 3 && body.objects[1].name == "Tunic" && body.objects[2].name == "Helmet" && body.triangles() > alone.triangles());
+    CHECK(about(body.box.hi.y, 3) && about(alone.box.hi.y, 2));
+    const auto rest = pose_box(body, -1, 0, DirectX::XMMatrixIdentity(), 2);
+    CHECK(about(rest.lo.y, 2.2f) && about(rest.hi.y, 3));
+    float farthest = 0;
+    for (int clip = 0; clip < static_cast<int>(body.clips.size()); ++clip)
+        for (const float time : {.25f, .5f, .75f}) {
+            const auto of = [&](int object) { return pose_box(body, clip, time, DirectX::XMMatrixIdentity(), object); };
+            const auto was = pose_box(alone, clip, time), under = of(0), tunic = of(1), helmet = of(2);
+            CHECK(about(under.hi.x, was.hi.x) && about(under.lo.y, was.lo.y));                                             // the body moves as before
+            CHECK(about(tunic.lo.x, was.lo.x) && about(tunic.hi.x, was.hi.x) && about(tunic.hi.y, was.hi.y) && about(tunic.hi.z, was.hi.z));   // and the tunic, of the same form, with it
+            farthest = std::max(farthest, std::abs(helmet.hi.x - rest.hi.x));
+        }
+    CHECK(body.clips.size() == 2 && farthest > .2f);   // what has no weights goes with its bone
+    const auto nodes = body.nodes.size(), draws = body.draws.size(), points = body.vertices.size();
+    CHECK(throws([&] { put_on(body, load_glb(root / "live/lost.glb"), "Lost"); }));
+    CHECK(body.nodes.size() == nodes && body.draws.size() == draws && body.vertices.size() == points && body.objects.size() == 3);
+
+    const auto piece = [&](const std::string& name, const std::string& set, const std::string& slot, const std::map<std::string, std::string>& wear) {
+        auto made = listed(name, "", 0, 0);
+        made["slot"] = slot;
+        made["set"] = set;
+        for (const auto& [who, file] : wear) made["wear"][who] = "live/" + file;
+        return made;
+    };
+    const std::string knight = "Equipment/Plate/Knight", robe = "Equipment/Cloth/Robe", wolf = "Equipment/Skins/Wolf";
+    const auto list_with = [&](bool pieces) {
+        auto doc = json::parse(index_of({entry(kMannequins, "Mannequins", 50, {listed("Male", "live/man.glb", 60, 2), listed("Female", "live/woman.glb", 60, 2)}),
+            entry(knight, "Knight", 40, {piece("Knight", "Knight", "set", {}), piece("Helmet", "Knight", "helmet", {{"Male", "helmet.glb"}, {"Female", "helmet.glb"}}), piece("Chest", "Knight", "chest", {{"Male", "tunic.glb"}})}),
+            entry(robe, "Robe", 30, {piece("Hood", "Robe", "helmet", {{"Male", "hood.glb"}, {"Female", "hood.glb"}}), piece("Lid", "Robe", "shield", {{"Male", "lost.glb"}, {"Female", "lost.glb"}})}),
+            entry(wolf, "Wolf", 20, {piece("Wolf", "Wolf", "skin", {{"Male", "tunic.glb"}, {"Female", "tunic.glb"}})})}));
+        for (auto& e : doc["entries"]) {
+            e["area"] = e["id"] == kMannequins ? "Players" : "Items";
+            if (!pieces) for (auto& m : e["models"]) m.erase("wear");
+        }
+        write(root / "Pipeline/panel/cache/catalog.json", doc.dump());
+    };
+    list_with(true);
+    const auto library = read_library(root / "Pipeline/panel/cache/catalog.json");
+    CHECK(wearables(library).size() == 5 && wearables(library, "helmet").size() == 2);
+    Outfit outfit;
+    CHECK(change(outfit, library, "woman,set=Knight").empty() && outfit.body == "Female" && outfit.worn.size() == 2 && set_worn(outfit, library) == knight);
+    CHECK(dressing(outfit, library).files.size() == 1 && dressing(outfit, library).notes == std::vector<std::string>{"Chest, Knight: not made for the woman yet."});
+    CHECK(change(outfit, library, "man,helmet=" + robe + "/Hood").empty() && set_worn(outfit, library).empty() && dressing(outfit, library).files.size() == 2);   // a mixture of two sets
+    CHECK(change(outfit, library, "skin=" + wolf + "/Wolf,shield=" + robe + "/Lid").empty() && taken(outfit, library, "chest") && !taken(outfit, library, "shield"));
+    CHECK(dressing(outfit, library).files.size() == 2 && outfit.worn.size() == 4);   // the skin and the shield; what lies under the skin is not forgotten
+    CHECK(change(outfit, library, "set=").empty() && outfit.worn.empty() && outfit.body == "Male");
+    for (const char* wrong : {"child", "set=Nobody", "tail=x", "helmet=x"}) CHECK(!change(outfit, library, wrong).empty() && outfit.worn.empty());
+
+    {
+        App app(root, nullptr, 1);
+        app.remember(root / "view.json", true);
+        app.read_index();
+        app.open("Races/Mannequins/Male");
+        Hand hand(app);
+        hand.settle();
+        auto& r = app.renderer();
+        const auto parts = [&] { return r.model() ? r.model()->objects.size() : 0; };
+        const auto calm = [&] { for (int i = 0; i < 400 && (i < 8 || app.wants_frame() || r.unfinished()); ++i) hand.frame(); return r.read_back(r.drawn()); };
+        const auto green = [&](const Picture& p) { int n = 0; for (int i = 0; i < p.width * p.height; ++i) { const auto* c = &p.rgba[std::size_t(i) * 4]; n += c[1] > 60 && c[1] > 2 * c[0] && c[1] > 2 * c[2]; } return n; };
+        CHECK(app.try_on("man,set=Knight").empty());
+        hand.settle();
+        CHECK(app.in_try() && app.area() == "Items" && parts() == 3 && app.try_notes().empty());
+        app.playing = false;
+        app.view().clip = -1;
+        app.show_side(Side::Front);
+        CHECK(green(calm()) > 500);
+        app.view().clip = 1;
+        app.view().time = .5f;
+        CHECK(app.try_on("woman").empty());   // the choice is kept, and the clip
+        hand.settle();
+        CHECK(parts() == 2 && app.try_notes().size() == 1 && app.outfit().worn.size() == 2 && app.view().clip == 1 && about(app.view().time, .5f));
+        CHECK(app.try_on("man,helmet=").empty());
+        hand.settle();
+        CHECK(parts() == 2 && app.try_notes().empty());
+        CHECK(app.try_on("set=Robe").empty());   // one that cannot be put on says so, and the other is worn
+        hand.settle();
+        CHECK(parts() == 2 && app.try_notes().size() == 1 && app.try_notes()[0].find("Lid, Robe could not be put on: its bone tail is not in the body") == 0);
+        CHECK(app.try_on("set=Knight").empty());
+        hand.settle();
+        const auto blue = [&] { return std::any_of(r.model()->materials.begin(), r.model()->materials.end(), [](const auto& m) { return m.color.z > .9f && m.color.y < .1f; }); };
+        const auto* before = r.model()->nodes.data();
+        list_with(true);   // a new list that changes nothing here
+        app.read_index();
+        hand.settle();
+        CHECK(r.model()->nodes.data() == before && parts() == 3 && !blue());
+        write(root / "live/helmet.glb", [&] { std::ifstream in(root / "live/hood.glb", std::ios::binary); return std::string((std::istreambuf_iterator<char>(in)), {}); }());
+        list_with(true);   // one of its files is new
+        app.read_index();
+        hand.settle();
+        CHECK(blue() && parts() == 3 && app.in_try());
+        app.show_area("Players");
+        hand.settle();
+        CHECK(!app.in_try() && app.open_id() == "Races/Mannequins/Male" && parts() == 1);
+        app.show_area("Items");
+        hand.settle();
+        CHECK(app.in_try() && parts() == 3);   // as it was left
+        list_with(false);
+        app.read_index();
+        hand.settle();
+        CHECK(app.in_try() && parts() == 1 && app.outfit().worn.size() == 2);   // nothing can be worn: the bare mannequin
+        app.show_try(false);
+        hand.settle();
+        CHECK(!app.in_try() && app.area() == "Items" && app.open_id().find(kTryOn) == std::string::npos);
+        app.show_try(true);
+        hand.settle();
+        CHECK(app.in_try() && parts() == 1);
+    }
+    App again(root, nullptr, 1);
+    again.remember(root / "view.json", true);
+    CHECK(again.outfit().worn.size() == 2 && again.outfit().body == "Male");
 }
 
 void test_choices(const fs::path& work) {   // of several saddles in one file one is worn, chosen on tiles with their pictures
@@ -5307,7 +5444,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }

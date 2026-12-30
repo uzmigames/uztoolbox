@@ -146,6 +146,7 @@ void App::read_index(bool beside) {
                 for (const auto& file : old) read_again(file);
                 bring();
                 renew_set();
+                if (entry_id_ == kTryOn && try_state() != try_state_) dress(true);
                 build_after_ = 0;
                 if (!old.empty()) wake();
                 return;
@@ -175,6 +176,10 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
     if (changes_.size() > 12) changes_.resize(12);
     for (const auto& file : old) read_again(file);
     if (entry_id_.empty()) return;
+    if (entry_id_ == kTryOn) {
+        if (try_state() != try_state_) dress(true);
+        return;
+    }
     const auto now = find(*library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
     if (!now.model) return;
     const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
@@ -217,8 +222,14 @@ void App::open(const std::string& wanted) {
         show(entry, model, false);
         return;
     }
+    if (wanted.starts_with(kTryOn)) {
+        if (wanted.size() > std::string(kTryOn).size()) outfit_.body = wanted.ends_with("Female") ? "Female" : "Male";
+        show_try(true);
+        return;
+    }
     const auto found = find(*library_, wanted);
     if (found.model) area_ = found.entry->area;
+    if (found.model && area_ == kAreas[4]) try_on_ = false;
     if (found.model && !wanted.empty()) fold(area_ + '/' + found.entry->group, false);   // what was asked for can be seen in the list
     if (found.model && own_piece_ >= 0 && !opening_ && found.entry->id == entry_id_ && found.model->piece == piece_) return;   // it is open, one of its pieces alone
     // a variant is the same body in other colours: the camera, the clip and the moment stay, to compare them
@@ -233,6 +244,10 @@ void App::show_area(const std::string& area) {
     if (moves_) moves_->leave();
     wake();
     if (in_area() && !entry_id_.empty()) return;   // back from a tab that is empty
+    if (in_try()) {
+        dress(false);
+        return;
+    }
     auto found = last_.contains(area) ? find(*library_, last_[area]) : Found{};
     for (const auto& words : {filter_, std::string()}) {
         if (found.model) break;
@@ -275,6 +290,7 @@ void App::keep() const {
     if (kept_.empty()) return;
     const auto& ride = moves_ ? moves_->ride() : ride_;
     nlohmann::json all{{"folded", folded_}, {"list", sides_.list}, {"panel", sides_.panel}, {"below", sides_.below}, {"list wide", sides_.list_wide}, {"panel wide", sides_.panel_wide}, {"below high", sides_.below_high}, {"work", side_ == Beside::Work}, {"to see", side_ == Beside::ToSee}, {"worn", worn_}, {"ride", {{"mount", ride.mount}, {"coat", ride.coat}, {"worn", ride.worn}}}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}, {"follow", work_.on}, {"mode", kModes[static_cast<int>(view_.mode == Mode::Cinematic ? Mode::Cinematic : Mode::Textured)]}};   // the others are for a look in between
+    all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
     if (IsWindowVisible(window_)) {
         const auto [frame, maximised] = stand();
         all["window"] = {{"frame", {frame.left, frame.top, frame.right, frame.bottom}}, {"maximised", maximised}};
@@ -398,6 +414,10 @@ void App::remember(const std::filesystem::path& file, bool keep) {
                   std::clamp(kept.value("panel wide", sides_.panel_wide), kNarrowest, kWidest), std::clamp(kept.value("below high", sides_.below_high), 0.f, kHighest)};
         side_ = kept.value("to see", false) ? Beside::ToSee : kept.value("work", false) ? Beside::Work : Beside::Area;
         worn_ = kept.value("worn", worn_);
+        if (const auto tried = kept.value("try", nlohmann::json::object()); tried.is_object()) {
+            try_on_ = tried.value("on", false);
+            outfit_ = {tried.value("body", "Male") == "Female" ? "Female" : "Male", tried.value("worn", outfit_.worn)};
+        }
         if (const auto ride = kept.value("ride", nlohmann::json::object()); ride.is_object()) ride_ = {ride.value("mount", ""), ride.value("coat", ""), ride.value("worn", ride_.worn)};
         set_volume(kept.value("volume", sounds_.volume()));
         work_.on = kept.value("follow", work_.on);
@@ -416,7 +436,7 @@ void App::follow(const Entry& entry, const Listed& model) {
     finished_ = finished(entry);
     piece_ = model.piece;
     open_area_ = entry.area;
-    last_[entry.area] = open_id();
+    if (entry.id != kTryOn) last_[entry.area] = open_id();
     shown_ = model;
     if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
     ready_ = shown_.steps.empty() ? finished_ : finished(shown_.steps);
@@ -520,15 +540,28 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
         });
         return;
     }
-    loads_->post([this, request, file, keep, painted = model.painted || model.sketch, failed]() -> Worker::Apply {
+    loads_->post([this, request, file, keep, painted = model.painted || model.sketch, failed,
+                  worn = entry.id == kTryOn ? dressing(outfit_, *library_).files : std::vector<WornFile>()]() -> Worker::Apply {
         const auto stop = [this, request] { return load_ != request; };
         if (stop()) return {};
         fall::note("reads %s", file.filename().string().c_str());
         try {
             auto loaded = std::make_shared<Model>(load_glb(file, stop));
+            std::vector<std::string> notes;
+            for (const auto& w : worn) {   // one that is broken does not take the others away
+                if (stop()) return {};
+                try {
+                    put_on(*loaded, load_glb(root_ / wide(w.path), stop), w.name);
+                } catch (const std::exception& e) {
+                    if (!stop()) notes.push_back(w.name + " could not be put on: " + e.what());
+                }
+            }
             if (stop()) return {};
-            return to_card(loaded, stop, [this, request, loaded, keep, painted](std::optional<Renderer::Brought> brought) {
-                if (load_ == request) apply(std::move(*loaded), painted, keep, std::move(brought));
+            if (!worn.empty()) measure(*loaded);
+            return to_card(loaded, stop, [this, request, loaded, keep, painted, notes](std::optional<Renderer::Brought> brought) {
+                if (load_ != request) return;
+                try_notes_.insert(try_notes_.end(), notes.begin(), notes.end());
+                apply(std::move(*loaded), painted, keep, std::move(brought));
             });
         } catch (const std::exception& e) {
             return failed(e.what());
@@ -634,7 +667,7 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
         if (!keep) look_at(-1);
     }
-    if (keep && view_.only < 0 && !entry_id_.starts_with("Environments/") && !(live_work() && follows_work()) && another_form(was, m.box)) {
+    if (keep && view_.only < 0 && entry_id_ != kTryOn && !entry_id_.starts_with("Environments/") && !(live_work() && follows_work()) && another_form(was, m.box)) {
         view_.camera.fit(m, view_.clip, view_.time);   // from the side that was chosen
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};

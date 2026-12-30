@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list", "slot"},
+    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "try", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list", "slot"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -218,7 +218,9 @@ int screenshot(App& app, const Arguments& a) {
     if (a.has("animations")) MovesRoom::instead = wide(a.get("animations"));
     if (a.has("moves")) return moves_picture(app, a, width, height);
     const auto begun = ticks();
-    if (a.has("model") || !a.has("effect")) app.open(a.get("model"));
+    if (a.has("model") || !(a.has("effect") || a.has("try"))) app.open(a.get("model"));
+    if (a.has("try"))   // --try "man,set=Moon Knight,helmet=,chest=<entry>/<piece>": as clicks in the list of "try on", from left to right
+        if (const auto wrong = app.try_on(a.get("try")); !wrong.empty()) throw std::runtime_error(wrong);
     settle(app);
     if (a.has("bench") && app.renderer().model()) {
         app.renderer().draw(app.view(), width, height);

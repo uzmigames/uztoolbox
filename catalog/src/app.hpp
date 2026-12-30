@@ -6,6 +6,7 @@
 #include "hologram.hpp"
 #include "making.hpp"
 #include "library.hpp"
+#include "outfit.hpp"
 #include "moves_room.hpp"
 #include "now.hpp"
 #include "package_desk.hpp"
@@ -195,6 +196,12 @@ public:
     const std::string& area() const { return area_; }
     MovesRoom& moves();                          // the animations of the players, read when they are first looked at
     void show_moves(bool on);                    // in the tab Players: its animations in place of its characters
+    void show_try(bool on);                      // in the tab Items: the mannequin that is dressed, in place of its sets
+    bool in_try() const { return try_on_ && area_ == kAreas[4]; }
+    const Outfit& outfit() const { return outfit_; }
+    void wear_outfit(Outfit outfit);             // on the mannequin, which is shown if it is not yet
+    std::string try_on(const std::string& told);   // the same in words, see change() of outfit.hpp: what is wrong with them, or nothing
+    const std::vector<std::string>& try_notes() const { return try_notes_; }
     bool in_moves() const { return moves_on_ && area_ == kAreas[1]; }
     bool in_area() const { return entry_id_.empty() || open_area_ == area_; }   // false: this tab has nothing to open
     void fold(const std::string& group, bool closed);   // "<tab>/<group>": its title alone, or with its rows
@@ -268,6 +275,9 @@ public:
 private:
     struct Tile { Texture texture; std::filesystem::file_time_type time{}; bool loading = false, old = false; };   // old: its file is another one now; it stays until that is read
     void show(const Entry& entry, const Listed& model, bool keep);
+    void dress(bool keep);
+    std::string try_state() const;
+    void try_column();
     void follow(const Entry& entry, const Listed& model);   // the data shown; the tab and the step go along with the work
     void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
     void apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought = {});
@@ -441,6 +451,10 @@ private:
     float louder_ = .8f;                         // the volume before it was switched off
     std::unique_ptr<MovesRoom> moves_;
     bool moves_on_ = false;
+    bool try_on_ = false;                        // the tab Items shows the mannequin
+    Outfit outfit_;                              // kept, for both bodies one
+    std::vector<std::string> try_notes_;         // what could not be put on, and why
+    std::string try_state_;                      // of the files it was dressed from
     std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
     std::map<std::string, std::string> last_;    // what was last open in each tab
     bool several_ = false, finished_ = false;

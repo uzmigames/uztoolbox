@@ -517,9 +517,10 @@ std::size_t Mesh::points() const {
 }
 
 int Model::bones() const {
-    std::size_t n = 0;
-    for (const auto& s : skins) n += s.joints.size();
-    return static_cast<int>(n);
+    std::set<int> all;   // the skins of worn pieces share the bones of the body
+    for (const auto& s : skins)
+        for (const auto j : s.joints) all.insert(static_cast<int>(j));
+    return static_cast<int>(all.size());
 }
 
 int Model::start_clip() const {
@@ -813,6 +814,66 @@ Mesh fit_level(Model&& level, const Model& model) {
     return std::move(level);
 }
 
+void measure(Model& model) {
+    model.unworn = unworn_of(model);
+    if (!model.unworn.empty()) count_points(model);
+    model.box = pose_box(model, -1, 0);
+    model.outline = outline_of(model);
+    for (std::size_t i = 0; i < model.objects.size(); ++i) model.objects[i].box = model.objects.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
+}
+
+void put_on(Model& body, Model&& piece, const std::string& name) {
+    std::unordered_map<std::string, int> bones;
+    for (const auto& s : body.skins) for (const int joint : s.joints) bones.try_emplace(body.nodes[joint].name, joint);
+    if (bones.empty()) throw std::runtime_error("the body has no bones");
+    for (auto& s : piece.skins)
+        for (auto& joint : s.joints) {
+            const auto at = bones.find(piece.nodes[joint].name);
+            if (at == bones.end()) throw std::runtime_error("its bone " + piece.nodes[joint].name + " is not in the body");
+            joint = at->second;
+        }
+    std::vector<Node> more;                                  // the nodes between a bone and what hangs on it
+    std::vector<int> carried(piece.nodes.size(), -1);        // of each node of the piece: that of the body
+    const std::function<int(int)> carry = [&](int node) {
+        if (carried[node] >= 0) return carried[node];
+        const auto& n = piece.nodes[node];
+        if (const auto at = bones.find(n.name); at != bones.end()) return carried[node] = at->second;
+        if (n.parent < 0) throw std::runtime_error("it hangs on no bone of the body");
+        const int parent = carry(n.parent);
+        more.push_back({n.name, parent, n.rest});
+        return carried[node] = static_cast<int>(body.nodes.size() + more.size()) - 1;
+    };
+    for (auto& d : piece.draws) d.node = d.skin >= 0 ? piece.skins[d.skin].joints.front() : carry(d.node);
+
+    const auto shift = [](int& index, std::size_t by) { if (index >= 0) index += static_cast<int>(by); };
+    for (auto& m : piece.materials)
+        for (int* i : {&m.base, &m.normal, &m.orm, &m.ao, &m.glow, &m.through, &m.tiling.colour, &m.tiling.normal, &m.tiling.orm, &m.fine.normal, &m.fine.parts}) shift(*i, body.images.size());
+    for (auto& d : piece.draws) {
+        d.first_index += static_cast<std::uint32_t>(body.indices.size());
+        d.base_vertex += static_cast<std::uint32_t>(body.vertices.size());
+        d.first_place += static_cast<std::uint32_t>(body.places.size());
+        d.bone_base += body.palette_size;
+        shift(d.material, body.materials.size());
+        shift(d.skin, body.skins.size());
+        shift(d.object, body.objects.size());
+        shift(d.sheet, body.sheets.size());
+    }
+    for (auto& s : piece.sheets) shift(s.draw, body.draws.size());
+    if (piece.objects.size() == 1) piece.objects.front().name = piece.objects.front().label = name;
+    const auto append = [](auto& to, auto& from) { to.insert(to.end(), std::make_move_iterator(from.begin()), std::make_move_iterator(from.end())); };
+    append(body.vertices, piece.vertices);
+    append(body.indices, piece.indices);
+    append(body.materials, piece.materials);
+    append(body.images, piece.images);
+    append(body.skins, piece.skins);
+    append(body.draws, piece.draws);
+    append(body.objects, piece.objects);
+    append(body.places, piece.places);
+    append(body.sheets, piece.sheets);
+    append(body.nodes, more);
+    body.palette_size += piece.palette_size;
+}
+
 Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop, bool with_pictures) {
     const auto stopped = [&] { return stop && stop(); };
     const auto bytes = read_file(file);
@@ -904,11 +965,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     read_sheets(*data, model);
     if (stopped()) return {};
     read_clips(*data, place, model);
-    model.unworn = unworn_of(model);
-    if (!model.unworn.empty()) count_points(model);
-    model.box = pose_box(model, -1, 0);
-    model.outline = outline_of(model);
-    for (std::size_t i = 0; i < model.objects.size(); ++i) model.objects[i].box = model.objects.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
+    measure(model);
     for (std::size_t i = 0; i < pictures.size(); ++i)
         if (pictures[i].valid()) model.images[i].picture = pictures[i].get();
     return model;

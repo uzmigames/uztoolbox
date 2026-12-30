@@ -3,13 +3,14 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace catalog {
 
 inline constexpr const char* kAreas[] = {"Creatures", "Players", "Maps", "VFX", "Items"};   // the tabs, in their order
-inline constexpr const char* kSlots[] = {"helmet", "chest", "gloves", "trousers", "boots", "cape", "weapon"};   // where the parts of the tab Items are worn
+inline constexpr const char* kSlots[] = {"helmet", "chest", "gloves", "trousers", "boots", "cape", "shield", "weapon"};   // where the parts of the tab Items are worn
 
 struct MapFile { std::string kind, path, size; };   // paths are relative to the project folder
 struct TextureSet { std::string name; std::vector<MapFile> maps; };
@@ -79,6 +80,7 @@ struct Listed {   // one model
     bool staged = false;     // it is finished and its biome has a map: it has a tab for its photographs, also while there are none
     std::vector<Photograph> photographs; // of the model on its own set, for the stores
     std::string slot, layer, set, words; // of a piece of equipment: one of kSlots (a whole one: set, skin), the layer it is, the set it belongs to, and what is said of it
+    std::map<std::string, std::string> wear;   // the same piece with the weights of the mannequins, for each body (Male, Female) a file: what "try on" puts on them
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model

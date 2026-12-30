@@ -41,6 +41,8 @@ Listed read_model(const json& j) {
     m.glb = text(j, "glb"); m.picture = text(j, "picture"); m.key = text(j, "key");
     m.variant = text(j, "variant");
     m.slot = text(j, "slot"); m.layer = text(j, "layer"); m.set = text(j, "set"); m.words = text(j, "words");
+    if (const auto wear = j.find("wear"); wear != j.end() && wear->is_object())
+        for (const auto& [body, file] : wear->items()) if (file.is_string()) m.wear[body] = file.get<std::string>();
     m.time = j.value("time", 0.0);
     m.stale = j.value("stale", false);
     m.after = j.value("after", 0.0);

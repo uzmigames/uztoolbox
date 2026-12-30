@@ -168,7 +168,7 @@ struct Model : Mesh {
     std::vector<Seen> views;       // of the photo: at least one
     std::string pictures;          // the folder of its photographs, seen from the project
     float room = 40;               // metres from the middle of the scene to where a visitor may go
-    int bones() const;          // joints of every skin
+    int bones() const;          // joints of all skins, each once
     int start_clip() const;     // the first idle, else the first clip; -1 without clips
 };
 
@@ -177,6 +177,10 @@ struct Model : Mesh {
 Model load_glb(const std::filesystem::path& file, const std::function<bool()>& stop = {}, bool pictures = true);
 // The mesh of a level of detail bound to the bones and materials of its model, by their names. Throws when a bone is missing.
 Mesh fit_level(Model&& level, const Model& model);
+// A piece out of a file of its own is worn by the body from now on: bound by the names of the bones, with its own weights and bind pose, so it goes along in every clip. What has no weights hangs on the
+// first bone above it. Throws when a bone is missing, and then the body is as it was. Its box and all that is measured are those of before until measure().
+void put_on(Model& body, Model&& piece, const std::string& name);
+void measure(Model& model);   // what is counted and measured of a whole model, as load_glb leaves it
 // Where the objects of a scene stand: kept while one of them is shown from a file of its own.
 struct Stands {
     std::vector<Object> objects;
