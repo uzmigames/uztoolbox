@@ -576,6 +576,41 @@ void palette(const Model& model, const std::vector<XMFLOAT4X4>& world, std::vect
     }
 }
 
+static std::vector<XMFLOAT3> outline_of(const Model& model) {
+    constexpr int kRings = 64, kRound = 32;
+    constexpr std::size_t kMost = 600'000;   // corners looked at: more say nothing new
+    std::vector<XMFLOAT4X4> world;
+    std::vector<XMFLOAT3X4> bones;
+    pose_nodes(model, -1, 0, world);
+    palette(model, world, bones);
+    const auto& [lo, hi] = model.box;
+    const float x = (lo.x + hi.x) / 2, z = (lo.z + hi.z) / 2, high = std::max(hi.y - lo.y, 1e-6f);
+    struct Far { float how = -1; XMFLOAT3 at{}; };
+    std::vector<Far> far_out(kRings * kRound);
+    const std::size_t step = 1 + model.indices.size() / kMost;
+    for (const auto& d : model.draws) {
+        if (!model.worn(d)) continue;
+        for (std::uint32_t copy = 0; copy < (d.placed ? static_cast<std::uint32_t>(d.instances) : 1u); ++copy)
+            for (std::size_t i = 0; i < d.index_count; i += step) {
+                const auto& v = model.vertices[d.base_vertex + model.indices[d.first_index + i]];
+                const auto p = XMLoadFloat3(&v.position);
+                XMVECTOR sum = XMVectorZero();
+                if (d.placed) sum = XMVector3Transform(p, XMLoadFloat3x4(&bones[d.bone_base + copy]));
+                else for (int k = 0; k < 4; ++k)
+                    if (v.weights[k]) sum += XMVector3Transform(p, XMLoadFloat3x4(&bones[d.bone_base + v.joints[k]])) * (v.weights[k] / 65535.f);
+                XMFLOAT3 at;
+                XMStoreFloat3(&at, sum);
+                const float how = std::hypot(at.x - x, at.z - z);
+                const int ring = std::clamp(static_cast<int>((at.y - lo.y) / high * kRings), 0, kRings - 1);
+                const int side = std::clamp(static_cast<int>((std::atan2(at.z - z, at.x - x) / XM_2PI + .5f) * kRound), 0, kRound - 1);
+                if (auto& f = far_out[ring * kRound + side]; how > f.how) f = {how, at};
+            }
+    }
+    std::vector<XMFLOAT3> out;
+    for (const auto& f : far_out) if (f.how >= 0) out.push_back(f.at);
+    return out;
+}
+
 Box XM_CALLCONV pose_box(const Model& model, int clip, float time, FXMMATRIX turn, int only) {
     std::vector<XMFLOAT4X4> world;
     std::vector<XMFLOAT3X4> bones;
@@ -872,6 +907,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     model.unworn = unworn_of(model);
     if (!model.unworn.empty()) count_points(model);
     model.box = pose_box(model, -1, 0);
+    model.outline = outline_of(model);
     for (std::size_t i = 0; i < model.objects.size(); ++i) model.objects[i].box = model.objects.size() == 1 ? model.box : pose_box(model, -1, 0, XMMatrixIdentity(), static_cast<int>(i));
     for (std::size_t i = 0; i < pictures.size(); ++i)
         if (pictures[i].valid()) model.images[i].picture = pictures[i].get();

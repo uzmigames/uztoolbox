@@ -129,16 +129,26 @@ void App::hologram_view(ImVec2 at, ImVec2 size) {
     auto* draw = ImGui::GetWindowDrawList();
     {
         const Tempo::In part(tempo_, Tempo::Model);
-        auto* seen = hologram_->draw(static_cast<int>(size.x), static_cast<int>(size.y));
+        const int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
+        if (reel_shown()) {
+            auto outline = hologram_->outline(w, h);
+            if (const auto flat = flat_form(size); flat.x > 0) outline.push_back({flat.x / 2, size.y * .47f - flat.y / 2}), outline.push_back({flat.x / 2, size.y * .47f + flat.y / 2});
+            const float scale = beside_reel(size, outline, hologram_->foot(w, h), hologram_->disc(w, h));
+            hologram_->stand(atelier_.beside.shift, scale);
+        } else {
+            hologram_->stand(0, 1);
+            atelier_.placed = false;
+        }
+        auto* seen = hologram_->draw(w, h);
         draw->AddImage(texture_of_frame(seen), at, {at.x + size.x, at.y + size.y});
     }
     if (atelier_.trial || !atelier_.now) return;
     const auto& now = *atelier_.now;
     if (now.holo.empty() && !now.pictures.empty()) {   // no shape yet: its newest picture stands in the light
         if (const auto* t = reel_tile(now.pictures.front()); t && t->texture.picture) {
-            const auto& p = now.pictures.front();
-            const float high = std::min(size.y * .44f, size.x * .5f * p.height / p.width), across = high * p.width / p.height;
-            const ImVec2 lo{at.x + (size.x - across) / 2, at.y + size.y * .47f - high / 2};
+            const auto flat = flat_form(size);
+            const float scale = atelier_.beside.scale, across = flat.x * scale, high = flat.y * scale, foot = static_cast<float>(hologram_->foot(static_cast<int>(size.x), static_cast<int>(size.y)));
+            const ImVec2 lo{at.x + (size.x - across) / 2 - atelier_.beside.shift, at.y + foot + (size.y * .47f - foot) * scale - high / 2};
             draw->AddImageRounded(texture_of_frame(t->texture.picture.get()), lo, {lo.x + across, lo.y + high}, {0, 0}, {1, 1}, IM_COL32(255, 214, 168, 190), px(6));
         }
     }
@@ -203,6 +213,58 @@ bool App::reel_shown() const {
 ULONGLONG App::reel_due() const { return reel_shown() && atelier_.now->pictures.size() > 1 && atelier_.at == atelier_.to ? atelier_.next : 0; }
 
 // The newest stands large at the right, those before it small beside it. They go round: the large one leaves to the right, the next one grows into its place. Under the pointer they stand still.
+// The newest picture as it stands in the light while there is no shape yet.
+ImVec2 App::flat_form(ImVec2 size) const {
+    if (!atelier_.now || !atelier_.now->holo.empty() || atelier_.now->pictures.empty()) return {};
+    const auto& p = atelier_.now->pictures.front();
+    const float high = std::min(size.y * .44f, size.x * .5f * p.height / p.width);
+    return {high * p.width / p.height, high};
+}
+
+Corner App::corner(ImVec2 size) const {   // pixels of the view, not of the window
+    const float right = size.x - px(18);
+    return {.width = size.x, .right = right, .top = px(16), .left = right - std::clamp(size.x * .62f, px(300), px(980)),
+            .large_x = std::min(px(380), size.x * .34f), .large_y = std::min(px(214), size.y * .28f), .small_x = px(150), .small_y = px(84), .gap = px(10),
+            .told_x = px(230), .told_y = px(10) + ImGui::GetTextLineHeight() * 2, .margin = px(14)};
+}
+
+float App::beside_reel(ImVec2 size, const std::vector<Seen2>& seen, float foot, float disc) {
+    auto& a = atelier_;
+    auto to = clear_of(seen, foot, disc, corner(size));
+    if (a.placed && (window_ || film_clock_)) {   // another form, a hand or another size of the window: it goes there and does not jump
+        const float way = 1 - std::exp(-std::min(passed_, .1f) * 3.2f);
+        const auto was = a.beside;
+        bool goes = false;
+        const auto on = [&](float from, float& there, float near_by) {
+            if (std::abs(there - from) < near_by) return;
+            there = from + (there - from) * way;
+            goes = true;
+        };
+        on(was.shift, to.shift, .5f);
+        on(was.scale, to.scale, .0008f);
+        on(was.picture, to.picture, .002f);
+        for (int i = 0; i < Clear::kSteps; ++i) on(was.left[i], to.left[i], .5f);
+        if (goes) wake();
+    }
+    a.placed = true;
+    a.beside = to;
+    return to.scale;
+}
+
+// The model is turned about the target of its camera: the outline of that whole turn, and the camera that leaves room for the row.
+void App::stand_beside(View& now, ImVec2 size) {
+    auto& c = now.camera;
+    const float metre = size.y / 2 / c.extent(size.x / size.y), sp = std::sin(c.pitch), cp = std::cos(c.pitch);
+    std::vector<Seen2> seen;
+    for (const auto& p : renderer_.model()->outline) {
+        const float far_out = std::hypot(p.x - c.target.x, p.z - c.target.z), y = p.y - c.target.y;
+        for (const float angle : {-1.4f, -.7f, 0.f, .7f, 1.4f}) seen.push_back({far_out * std::cos(angle) * metre, size.y / 2 - (y * cp + far_out * std::sin(angle) * sp) * metre});
+    }
+    const float scale = beside_reel(size, seen, size.y / 2, 0), by = atelier_.beside.shift / (metre * scale);
+    c.zoom *= scale;
+    c.target.x += by * std::cos(c.yaw), c.target.z -= by * std::sin(c.yaw);   // to its right, so that the model goes to the left
+}
+
 void App::reel(ImVec2 at, ImVec2 size) {
     auto& a = atelier_;
     const auto& pictures = a.now->pictures;
@@ -226,9 +288,9 @@ void App::reel(ImVec2 at, ImVec2 size) {
     std::sort(places.begin(), places.end(), [](const Place& l, const Place& r) { return l.slot < r.slot; });
 
     auto* draw = ImGui::GetWindowDrawList();
-    const float line = ImGui::GetTextLineHeight(), gap = px(10), right = at.x + size.x - px(18), top = at.y + px(16);
-    const float left = right - std::clamp(size.x * .62f, px(300), px(980));
-    const ImVec2 large{std::min(px(380), size.x * .34f), std::min(px(214), size.y * .28f)}, small_{px(150), px(84)};
+    const auto c = corner(size);
+    const float line = ImGui::GetTextLineHeight(), gap = c.gap, right = at.x + c.right, top = at.y + c.top;
+    const ImVec2 large{c.large_x * a.beside.picture, c.large_y * a.beside.picture}, small_{std::min(c.small_x, large.x * .8f), std::min(c.small_y, large.y * .8f)};   // the large one is always the larger one
     float x = right;
     a.over = false;
     draw->PushClipRect(at, {at.x + size.x, at.y + size.y}, true);
@@ -240,8 +302,8 @@ void App::reel(ImVec2 at, ImVec2 size) {
         const ImVec2 s{little.x + (big.x - little.x) * grown, little.y + (big.y - little.y) * grown};
         const float from = x - s.x + leaves * (s.x + px(18));
         x -= (s.x + gap) * (1 - leaves);
-        const float alpha = (1 - leaves) * std::clamp((from - left) / px(110), 0.f, 1.f);
-        if (from < left) break;
+        const float left = at.x + a.beside.limit(grown), there = std::clamp((from - left) / px(60), 0.f, 1.f);
+        const float alpha = (1 - leaves) * (there + (1 - there) * grown * grown * grown);   // the large one is always seen
         if (alpha <= .01f) continue;
         const ImVec2 lo{std::floor(from), top}, hi{std::floor(from + s.x), std::floor(top + s.y)};
         const auto* t = reel_tile(p);
@@ -260,13 +322,16 @@ void App::reel(ImVec2 at, ImVec2 size) {
         const float said = grown * grown * alpha;
         if (said > .02f) {   // whose it is, and from when
             const auto when = clock_of(p.time) + ", " + since(p.time);
-            const float room = std::max(hi.x - lo.x, px(230));
+            const float room = std::max(hi.x - lo.x, c.told_x);
+            float widest = 0;
+            for (const auto& text : {p.name, step_title(p.step) + "  \xc2\xb7  " + when}) widest = std::max(widest, ImGui::CalcTextSize(text.c_str()).x);
+            const float under = widest > hi.x - lo.x ? std::max(hi.y, top + small_.y) : hi.y;   // it reaches below the next one, which can be the higher one
             const auto put = [&](float y, const std::string& text, ImU32 colour) {
                 const auto cut = clipped(text, room);
                 draw->AddText({hi.x - ImGui::CalcTextSize(cut.c_str()).x, y}, with(colour, said), cut.c_str());
             };
-            put(hi.y + px(8), p.name, kText);
-            put(hi.y + px(8) + line + px(2), step_title(p.step) + "  \xc2\xb7  " + when, fresh ? kAccent : kDim);
+            put(under + px(8), p.name, kText);
+            put(under + px(8) + line + px(2), step_title(p.step) + "  \xc2\xb7  " + when, fresh ? kAccent : kDim);
         }
     }
     draw->PopClipRect();

@@ -66,6 +66,7 @@ struct Listed {   // one model
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     std::string effect;      // a .uzvc: an effect that is played in place of a model
     bool reduced = false;    // the preview has fewer triangles than the model
+    std::array<float, 3> size{};   // cm, W D H: of the item itself when its preview stands on a body; else 0
     std::vector<TextureSet> textures;
     std::vector<Step> steps;             // empty: scenery, and lists written before the steps were in them
     std::vector<std::string> lods;       // GLB files of LOD1, LOD2...: this mesh with fewer triangles

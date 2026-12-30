@@ -1395,6 +1395,29 @@ void test_icons(const fs::path& work) {   // every one stays on its grid at ever
     }));
 }
 
+// Beside the row nothing of the thing is covered, over its whole turn, and it keeps nine tenths of its size.
+void test_clear() {
+    struct Form { const char* name; float wide, tall, neck; };   // parts of the height of the view: half its width, its height, and half the width of its upper third
+    for (const auto& f : {Form{"tall", .22f, .86f, .16f}, {"wide", .42f, .80f, .33f}, {"small", .15f, .5f, .15f}, {"head", .33f, .86f, .2f}})
+        for (const auto& [w, h] : {ImVec2{1334, 960}, {1660, 960}, {760, 700}, {900, 1300}, {2500, 1300}}) {
+            const float right = w - 18, foot = h * .92f;
+            const Corner c{.width = w, .right = right, .top = 16, .left = right - std::clamp(w * .62f, 300.f, 980.f), .large_x = std::min(380.f, w * .34f), .large_y = std::min(214.f, h * .28f),
+                           .small_x = 150, .small_y = 84, .gap = 10, .told_x = 230, .told_y = 44, .margin = 14};
+            std::vector<Seen2> seen;
+            for (int i = 0; i <= 60; ++i) seen.push_back({std::min((i > 40 ? f.neck : f.wide) * h, w * .48f), foot - f.tall * h * i / 60});
+            const auto b = clear_of(seen, foot, 0, c);
+            const auto covers = [&](float left, float bottom) {
+                for (const auto& p : seen) if (foot + (p.y - foot) * b.scale < bottom && w / 2 - b.shift + p.x * b.scale > left) return true;
+                return false;
+            };
+            const float x = c.large_x * b.picture, bottom = c.top + c.large_y * b.picture;
+            const bool good = b.free && b.scale >= Clear::kLeast - .001f && !covers(right - x, bottom) && !covers(right - std::max(x, c.told_x), bottom + c.told_y) &&
+                              !covers(b.limit(0), c.top + c.small_y) && !covers(b.limit(1), bottom) && w / 2 - b.shift - std::min(f.wide * h, w * .48f) * b.scale >= 0;
+            if (!good) std::printf("clear: %s in %.0f x %.0f: shift %.0f, scale %.2f, picture %.2f\n", f.name, w, h, b.shift, b.scale, b.picture);
+            CHECK(good);
+        }
+}
+
 // What is being made: its file, its hologram, the row of its newest pictures, and the camera when the next version has another form.
 void test_making(const fs::path& work) {
     const Box was{{-.5f, 0, -1}, {.5f, 2, 1}};
@@ -1440,15 +1463,22 @@ void test_making(const fs::path& work) {
     float least = 9;
     for (const auto& v : shape->body) least = std::min(least, v.at[1]);
     CHECK(about(least, 0));   // it stands on the disc
+    CHECK(!shape->round.empty());
+    for (const auto& v : shape->body) {   // none of it is outside of its outline
+        const bool in = std::ranges::any_of(shape->round, [&](const auto& ring) { return ring[0] > std::hypot(v.at[0], v.at[2]) - .001f && ring[1] > v.at[1] - .001f && ring[1] < v.at[1] + shape->high / 90; });
+        if (!in) { CHECK(in); break; }
+    }
 
     auto ordered = listed("Tack", "", 0, 0);
     ordered["loading"] = true;
+    ordered["stats"]["size"] = {61.5, 80.2, 44.9};   // of a saddle that is shown on its creature
     ordered["textures"] = json::array();
     auto body = listed("00-Body", "", 0, 0);
     body["textures"] = json::array();
     write(cache / "catalog.json", index_of({entry(id, "Beast", 50, {body, ordered})}));
     const auto list = read_library(cache / "catalog.json");
     CHECK(list.entries[0].models[1].loading && !list.entries[0].models[0].loading);
+    CHECK(about(list.entries[0].models[1].size[0], 61.5f) && about(list.entries[0].models[1].size[2], 44.9f) && list.entries[0].models[0].size[0] == 0);
 
     App app(root, nullptr, 1);
     app.read_index();
@@ -1481,6 +1511,11 @@ void test_making(const fs::path& work) {
     };
     model("first");
     CHECK(!app.in_hologram() && app.renderer().model());
+    if (const auto* m = app.renderer().model()) {   // its outline reaches as far as its box
+        Box all{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+        for (const auto& p : m->outline) all.lo.y = std::min(all.lo.y, p.y), all.hi.y = std::max(all.hi.y, p.y), all.lo.x = std::min(all.lo.x, p.x), all.hi.x = std::max(all.hi.x, p.x);
+        CHECK(!m->outline.empty() && about(all.lo.x, m->box.lo.x) && about(all.hi.x, m->box.hi.x) && about(all.lo.y, m->box.lo.y) && about(all.hi.y, m->box.hi.y));
+    }
     CHECK(app.reel_shown());
     auto& c = app.view().camera;
     c.yaw += .7f;
@@ -5175,7 +5210,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }

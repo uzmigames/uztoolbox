@@ -159,6 +159,7 @@ struct Model : Mesh {
     std::vector<Clip> clips;    // ordered by name
     std::vector<float> keys;
     Box box;                    // at rest
+    std::vector<DirectX::XMFLOAT3> outline;   // at rest, of what is worn: the points that are farthest out, all round and at every height
     std::optional<float> ground;   // asset.extras.ground of a scene whose pieces are partly sunk into the earth: how high that lies
     float stands_on(const Box& what) const { return ground && *ground > what.lo.y && *ground < what.hi.y ? *ground : what.lo.y; }   // the ground under a thing of it
     bool meadow = false;           // asset.extras.meadow of a loose file: grass grows on the ground of the mode Render; a model of the list has it from its biome

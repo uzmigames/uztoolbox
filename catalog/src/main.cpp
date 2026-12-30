@@ -465,7 +465,10 @@ int screenshot(App& app, const Arguments& a) {
     }
     if (a.has("hologram") || a.has("hologram-time") || a.has("hologram-film")) {
         if (a.has("hologram") && !a.has("hologram-next")) app.show_hologram(wide(a.get("hologram")));
-        else picture_of(app, width, height);   // the one that the open creature shows by itself
+        else {   // the one of the open creature, also when it has a live model
+            app.call_hologram(true);
+            picture_of(app, width, height);
+        }
         app.seek_hologram(std::stod(a.get("hologram-time", "9")));
         if (a.has("hologram-film")) film_of_hologram(app, wide(a.get("hologram-film")), width, height, a.has("hologram-next") ? 8 : 10, wide(a.get("hologram-next", "")), a.has("hologram-next") ? wide(a.get("hologram", "")) : L"");
         app.seek_hologram(std::stod(a.get("hologram-time", "9")));

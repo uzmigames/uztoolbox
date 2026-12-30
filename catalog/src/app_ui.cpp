@@ -609,11 +609,14 @@ void App::middle(ImVec2 at, ImVec2 size) {
         now.camera = view_.camera;
         now.mode = mode();
         renderer_.stand(now);
+        const bool row = reel_shown();
+        if (row) stand_beside(now, size);
+        else atelier_.placed = false;
         draw_model(now, at, size, ImGui::IsItemActive());
         if (in_scene()) object_names(at, size);
         counts(at, size.x);
         work_caption(at, size);
-        if (reel_shown()) reel(at, size);
+        if (row) reel(at, size);
     } else if (whole_.picture) {
         const float edge = px(14);
         pan_picture("whole", {at.x + edge, at.y + edge}, {size.x - edge * 2, size.y - edge * 2}, whole_, whole_pan_, {1, 1, 1, 1});
@@ -1084,7 +1087,10 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             for (const auto& o : model->objects) if (o.choice.empty() || worn(o.choice) == o.label) worn_points += o.points;
             line("triangles", thousands(count(some || level_ || own ? 0 : of.triangles, here)));
             line("vertices", thousands(some ? static_cast<std::int64_t>(worn_points) : level_ ? static_cast<std::int64_t>(level_points_) : own ? static_cast<std::int64_t>(own_points_) : count(of.vertices, model->vertices.size())));
-            if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
+            const auto& own_size = shown_.size;   // of what is worn, without the body it stands on
+            const bool told = !alone && own_size[0] > 0;
+            const auto across = [&](int i, float lo, float hi) { return told ? std::to_string(std::lround(own_size[i])) : cm(lo, hi); };
+            if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", across(0, b.lo.x, b.hi.x) + " \xc3\x97 " + across(1, b.lo.z, b.hi.z) + " \xc3\x97 " + across(2, b.lo.y, b.hi.y) + " cm");
             if (shown_.objects > 1 && !alone) line(scene ? shown_.unit.c_str() : "objects", thousands(shown_.objects));
             if (!scene && !in_hologram()) line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
             if (model->bones()) line("bones", thousands(count(shown_.bones, model->bones())));

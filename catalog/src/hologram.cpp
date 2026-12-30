@@ -33,6 +33,7 @@ namespace {
 
 constexpr int kPoints = 60000, kMotes = 420, kLevels = 6, kBeside = 5, kBesideMirrored = 2, kSamples = 4;
 constexpr float kHigh = 1.86f, kAcross = .98f;   // metres that it may have over the disc
+constexpr float kPitch = .135f;
 
 struct Told {   // as the shaders read it
     XMFLOAT3 eye; float time;
@@ -45,7 +46,23 @@ struct Told {   // as the shaders read it
     XMFLOAT3 back; float count;
     float texel[2], first, power;
     float feet[8][4];
+    float moved[2], spare[2];
 };
+
+Told looking(float pitch, float zoom, int width, int height) {
+    Told t{};
+    const float away = 5.6f / zoom, sp = std::sin(pitch), cp = std::cos(pitch), middle = .84f + (zoom > 1 ? (zoom - 1) * .22f : 0);
+    t.eye = {0, middle + away * sp, away * cp};
+    t.right = {1, 0, 0}, t.up = {0, cp, -sp}, t.forward = {0, -sp, -cp};
+    t.tall = .245f * std::max(1.f, .95f * static_cast<float>(height) / static_cast<float>(width));
+    t.wide = t.tall * static_cast<float>(width) / static_cast<float>(height);
+    return t;
+}
+
+Seen2 seen_at(const Told& t, float x, float y, float z, int width, int height) {   // pixels: beside the axis, and from the top
+    const float ry = y - t.eye.y, rz = z - t.eye.z, away = ry * t.forward.y + rz * t.forward.z;
+    return {x / t.wide / away * static_cast<float>(width) / 2, (1 - (ry * t.up.y + rz * t.up.z) / t.tall / away) * static_cast<float>(height) / 2};
+}
 
 float eased(double v) {
     const auto t = static_cast<float>(std::clamp(v, 0., 1.));
@@ -168,6 +185,14 @@ std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file
         v.normal[0] = root.at[0] / l, v.normal[1] = .1f / l, v.normal[2] = 0;
     }
     out->high = (high - least) * scale;
+    constexpr int kRings = 96;
+    out->round.assign(kRings, {0, 0});
+    for (const auto* all : {&out->body, &out->strands})
+        for (const auto& v : *all) {
+            auto& ring = out->round[std::clamp(static_cast<int>(v.at[1] / std::max(out->high, 1e-6f) * kRings), 0, kRings - 1)];
+            ring = {std::max(ring[0], std::hypot(v.at[0], v.at[2])), std::max(ring[1], v.at[1])};
+        }
+    std::erase_if(out->round, [](const auto& ring) { return ring[0] <= 0; });
     out->feet = feet_of(out->body);
 
     // points all over it, as many to every patch of skin; a part of them on the wool
@@ -388,18 +413,29 @@ void Hologram::begin() {
 
 void Hologram::nearer(float by) { zoom_ = std::clamp(zoom_ * by, .8f, 3.5f); }
 
+std::vector<Seen2> Hologram::outline(int width, int height) const {
+    std::vector<Seen2> out;
+    const auto t = looking(kPitch + pitch_, zoom_, width, height);
+    for (const auto* shape : {in_->now.shape.get(), in_->before.body ? in_->before.shape.get() : nullptr}) {
+        if (!shape) continue;
+        for (const auto& [far, y] : shape->round)
+            for (const float angle : {-1.4f, -.9f, -.45f, 0.f, .45f, .9f, 1.4f}) out.push_back(seen_at(t, far * std::cos(angle), y, far * std::sin(angle), width, height));
+    }
+    return out;
+}
+
+float Hologram::foot(int width, int height) const { return seen_at(looking(kPitch + pitch_, zoom_, width, height), 0, 0, 0, width, height).y; }
+float Hologram::disc(int width, int height) const { return seen_at(looking(kPitch + pitch_, zoom_, width, height), 1.08f, 0, 0, width, height).x; }
+
 gpu::View* Hologram::draw(int width, int height) {
     auto& in = *in_;
     auto& c = in.device.context();
     in.fit(width, height);
 
-    Told t{};
-    const float pitch = .135f + pitch_, away = 5.6f / zoom_, sp = std::sin(pitch), cp = std::cos(pitch);
-    const float middle = .84f + (zoom_ > 1 ? (zoom_ - 1) * .22f : 0);
-    t.eye = {0, middle + away * sp, away * cp};
-    t.right = {1, 0, 0}, t.up = {0, cp, -sp}, t.forward = {0, -sp, -cp};
-    t.tall = .245f * std::max(1.f, .95f * static_cast<float>(height) / static_cast<float>(width));
-    t.wide = t.tall * static_cast<float>(width) / static_cast<float>(height);
+    auto t = looking(kPitch + pitch_, zoom_, width, height);
+    t.moved[0] = -2 * left_ / static_cast<float>(width);
+    t.moved[1] = (1 - 2 * foot(width, height) / static_cast<float>(height)) * (1 - scale_);
+    t.tall /= scale_, t.wide /= scale_;
     t.time = static_cast<float>(std::fmod(time_, 3600));
     // it turns by itself: at the end of the arrival it looks past the camera, three quarters to it
     const float angle = yaw_ + static_cast<float>(std::fmod(.72 + (time_ - kArrival) * .21, 2 * std::numbers::pi));

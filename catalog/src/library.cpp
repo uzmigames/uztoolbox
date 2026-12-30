@@ -49,6 +49,8 @@ Listed read_model(const json& j) {
         m.triangles = number(*s, "triangles"); m.vertices = number(*s, "vertices"); m.objects = number(*s, "objects");
         m.materials = number(*s, "materials"); m.bones = number(*s, "bones"); m.clips = number(*s, "clips");
         m.reduced = s->value("preview_decimated", false);
+        if (const auto size = s->find("size"); size != s->end() && size->is_array() && size->size() == 3)
+            for (int i = 0; i < 3; ++i) m.size[i] = (*size)[i].is_number() ? (*size)[i].get<float>() : 0;
     }
     if (const auto sets = j.find("textures"); sets != j.end())
         for (const auto& s : *sets) {

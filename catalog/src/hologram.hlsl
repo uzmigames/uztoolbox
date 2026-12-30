@@ -13,6 +13,7 @@ cbuffer Holo : BLOCK(0) {
     float3 back; float count;       // of the window round the picture
     float2 texel; float first; float power;
     float4 feet[8];                 // where it touches the disc: x, z, how wide, how much light
+    float2 moved; float2 spare;     // of the whole picture, in halves of the window: it stands beside the row of pictures
 };
 
 struct Vertex { float3 at; uint colour; float3 normal; float unused; };
@@ -41,7 +42,7 @@ float4 seen(float3 p) {
     p.y *= mirror;
     const float3 r = p - eye;
     const float away = dot(r, forward);
-    return float4(dot(r, right) / wide, dot(r, up) / tall, 1.0033445 * (away - .1), away);   // from .1 to 30 metres
+    return float4(dot(r, right) / wide + moved.x * away, dot(r, up) / tall + moved.y * away, 1.0033445 * (away - .1), away);   // from .1 to 30 metres
 }
 float bell(float v, float width) { return exp(-v * v / (width * width)); }
 float grey(float3 c) { return dot(c, float3(.2126, .7152, .0722)); }
@@ -196,7 +197,7 @@ float ring(float r, float at, float width, float pixel) { const float w = max(wi
 float part_of(float angle, float parts, float open, float move) { const float v = abs(frac(angle / kTurn * parts + move) - .5) * 2; return smoothstep(open + .02, open - .02, v); }
 
 float4 PSHoloScene(float4 at : SV_Position) : SV_Target {
-    const float2 on = at.xy / size, p = float2(on.x * 2 - 1, 1 - on.y * 2);
+    const float2 on = at.xy / size, p = float2(on.x * 2 - 1, 1 - on.y * 2) - moved;
     const float3 ray = normalize(forward + right * (p.x * wide) + up * (p.y * tall));
     const float4 creature = picture.SampleLevel(smooth, on, 0);
 

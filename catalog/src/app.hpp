@@ -330,6 +330,10 @@ private:
     void hologram_view(ImVec2 at, ImVec2 size);
     void making_line(ImVec2 at, ImVec2 size);
     void reel(ImVec2 at, ImVec2 size);
+    ImVec2 flat_form(ImVec2 size) const;
+    Corner corner(ImVec2 size) const;            // where the row lies
+    float beside_reel(ImVec2 size, const std::vector<Seen2>& seen, float foot, float disc);   // finds the places of both; the size of the thing
+    void stand_beside(View& now, ImVec2 size);   // the live model
     void effect_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
     void pick_object(ImVec2 at, ImVec2 size);    // what the mouse points at in a scene, and what a click does
@@ -609,6 +613,8 @@ private:
         float at = 0, to = 0;                    // the picture that stands large, and the one that will
         ULONGLONG next = 0, fresh = 0;           // when the next one comes; until when the newest is marked
         bool over = false;                       // the pointer is on them
+        Clear beside;                            // how it and the row share the window: on its way to where it will be
+        bool placed = false;                     // it stood there in the frame before
     } atelier_;
     std::map<std::string, Tile> reel_;           // its newest pictures, small
     static std::string reel_key(const Making::Pic& p);
