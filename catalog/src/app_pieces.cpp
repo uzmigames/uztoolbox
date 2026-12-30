@@ -190,7 +190,7 @@ void App::wear_tiles(ImVec2 at, ImVec2 size) {
     std::vector<TileRow> rows;
     for (const auto& c : wardrobe_) {
         const auto now = worn(c.name);
-        if (c.options.size() == 1 && now == c.options[0].label && now == worn_of(*renderer_.model(), c.name, {})) continue;   // nothing to choose: it is worn as it comes (the loose mane of a horse)
+        if (c.options.size() == 1 && c.options[0].picture.empty() && now == c.options[0].label && now == worn_of(*renderer_.model(), c.name, {})) continue;   // nothing to choose: it is worn as it comes (the loose mane of a horse); what brings a picture for its tile, a saddle, can be taken off
         rows.push_back({c.name, &c.options, now, true, locked(*renderer_.model(), c.name, worn_here())});
     }
     if (rows.empty()) return;
