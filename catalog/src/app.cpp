@@ -578,8 +578,19 @@ Side App::side_of(const Model& m) {   // a long body says little from the front
     return m.clips.empty() && wide_enough ? Side::Front : Side::Quarter;
 }
 
+bool App::another_form(const Box& was, const Box& is) {
+    const float a[3][4] = {{was.lo.x, was.hi.x, is.lo.x, is.hi.x}, {was.lo.y, was.hi.y, is.lo.y, is.hi.y}, {was.lo.z, was.hi.z, is.lo.z, is.hi.z}};
+    const float largest = std::max({a[0][1] - a[0][0], a[1][1] - a[1][0], a[2][1] - a[2][0]});
+    for (const auto& [lo, hi, to_lo, to_hi] : a) {
+        const float quarter = .25f * std::max(hi - lo, .1f * largest);   // what is thin may double without being another form
+        if (std::abs((to_hi - to_lo) - (hi - lo)) > quarter || std::abs((to_lo + to_hi) - (lo + hi)) / 2 > quarter) return true;
+    }
+    return false;
+}
+
 void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought) {
     keep = keep && renderer_.model();
+    const Box was = keep ? renderer_.model()->box : Box{};
     std::string clip, object, piece;   // what the owner is looking at, carried over to a newer version of the same model
     if (keep && view_.only >= 0) object = object_name(view_.only);
     if (keep && alone_ >= 0) piece = object_name(alone_);
@@ -620,6 +631,11 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
     if (in_scene()) {   // its layout is only that of the preview
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
         if (!keep) look_at(-1);
+    }
+    if (keep && view_.only < 0 && !entry_id_.starts_with("Environments/") && !(live_work() && follows_work()) && another_form(was, m.box)) {
+        view_.camera.fit(m, view_.clip, view_.time);   // from the side that was chosen
+        view_.uv_zoom = 1;
+        view_.uv_centre = {.5f, .5f};
     }
     begin_photo(keep);
     aim_work(!keep);
@@ -849,10 +865,10 @@ void App::show_side(Side side) {
     wake();
 }
 
-void App::open_texture(const std::string& kind, int channel) {
+void App::open_texture(const std::string& kind, int channel, const std::string& of) {
     for (const auto& set : shown_.textures)
         for (const auto& map : set.maps) {
-            if (map.kind != kind) continue;
+            if (map.kind != kind || (!of.empty() && set.name != of)) continue;
             open_source(map, set.name, map_title(kind), channel);
             return;
         }
@@ -1280,6 +1296,8 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     }
     frame_at_ = now;
     passed_ = seconds;
+    ordered_seen_ = false;
+    if (film_clock_) *film_clock_ += seconds * 1000.;
     if (work_.way < 1) {   // about a second; a frame that took long does not make it jump
         work_.way = std::min(1.f, work_.way + std::min(seconds, .05f));
         view_.camera = work::between(work_.from, work_.to, work_.way);

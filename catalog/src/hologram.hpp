@@ -17,6 +17,7 @@ struct HoloShape {
     std::vector<Vertex> body, strands, points;   // strands: five to each; points: spread over all of it
     std::vector<std::uint32_t> indices;
     float high = 1;
+    std::vector<std::array<float, 4>> feet;          // where it stands on the disc: x, z, how wide, how far over it
     static constexpr int kPerStrand = 5;
     static std::shared_ptr<const HoloShape> loose();   // no shape is known yet: sparks over the disc
 };

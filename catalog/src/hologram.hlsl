@@ -12,6 +12,7 @@ cbuffer Holo : BLOCK(0) {
     float gather; float grow; float colour; float children;
     float3 back; float count;       // of the window round the picture
     float2 texel; float first; float power;
+    float4 feet[8];                 // where it touches the disc: x, z, how wide, how much light
 };
 
 struct Vertex { float3 at; uint colour; float3 normal; float unused; };
@@ -232,6 +233,12 @@ float4 PSHoloScene(float4 at : SV_Position) : SV_Target {
                 image += mirrored.SampleLevel(smooth, on + o * float2(size.y / size.x, 1), 0);
             }
             c = c * (1 - image.a / 8 * .45) + image.rgb / 8 * lerp(.30, .16, body);
+            for (int f = 0; f < 8; ++f) {                                         // each foot presses on the light: dark close to it, a glow round that
+                if (feet[f].w <= 0) continue;
+                const float away = length(q.xz - feet[f].xy), wide = feet[f].z;
+                c *= 1 - .8 * feet[f].w * bell(away, wide * 1.05);
+                c += lerp(kAmber, kIvory, .25) * (feet[f].w * pulse * power * (.30 * bell(away - wide * 1.25, wide * .42) + .10 * bell(away, wide * 2.6)));
+            }
         } else {
             // its edge, then the floor
             const float2 o = eye.xz, d = ray.xz;

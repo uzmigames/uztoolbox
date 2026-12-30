@@ -85,7 +85,8 @@ public:
     inline static std::uint64_t light_model = 300'000'000;   // bytes on the card: a model of so much or more never lies there beside the one before it
     Sounds& sounds() { return sounds_; }
     void set_volume(float volume);               // of the sounds of the clips; kept
-    void open_texture(const std::string& kind, int channel);
+    const std::string& open_set() const { return source_set_; }   // of the texture in its window
+    void open_texture(const std::string& kind, int channel, const std::string& set = {});   // set: empty for the first that has it
     void open_shot(const Shot& shot);            // a picture of a step in the same full-size window
     void show_side(Side side);
     // A live assembly: the camera goes to the part that is being adjusted, until the owner's hand moves it.
@@ -182,7 +183,7 @@ public:
     const std::vector<Job>& jobs() const { return jobs_; }   // everything at work now, over all creatures and maps
     const std::deque<Change>& changes() const { return changes_; }   // the last ones, the newest first
     bool turning() const { return bringing() || (!jobs_.empty() && !jobs_.front().waiting); }   // something is at work: its sign turns
-    bool signs() const { return (turning() && !window_open_ && !(full_ && in_render())) || control_shown_ > 0 || controlled(); }   // and is seen: the interface is drawn again and again, the picture of the model is not
+    bool signs() const { return ((turning() || ordered_seen_) && !window_open_ && !(full_ && in_render())) || control_shown_ > 0 || controlled(); }   // and is seen: the interface is drawn again and again, the picture of the model is not
     void go_to_job(Job job);                     // to its piece in a scene, else to its step
     bool idle() const { return !refresh_at_ && !build_after_; }   // no helper program is due
     bool helping() const { return lister_.running() || builder_.running() || reading_ || !refreshed_; }   // a helper program works, or the first one is due
@@ -208,7 +209,13 @@ public:
     bool wants_frame() const { return frames_ > 0; }
     static inline ULONGLONG loading_after = 150;   // milliseconds: a model that is there sooner takes the place of the last one without a sign in between
     void show_hologram(const std::filesystem::path& file);   // throws when it cannot be read
+    static bool another_form(const Box& was, const Box& is);   // a newer version that would not be seen well from where the last one was
     void seek_hologram(double to);
+    bool in_hologram() const;                    // the middle shows the hologram
+    void call_hologram(bool on);                 // by the person; until then it comes and goes by itself
+    bool reel_shown() const;                     // and the row of the newest pictures
+    void change_hologram(const std::filesystem::path& file);   // the next form, as when a step has made one
+    void keep_film_time();                       // without a window nothing moves by itself; from here on its time is that of the pictures
     bool arriving() const { return opening_ && another_ && GetTickCount64() - asked_ >= loading_after; }   // another model is on its way: the last one is not shown under its name
     bool animating() const;
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
@@ -308,7 +315,7 @@ private:
     void grip(bool of_list, const Frame& f);     // the arrow that closes and opens a side
     void pull_below(const Frame& f, float bar);
     void clip_names(ImVec2 at, ImVec2 size);
-    bool section(const std::string& key, const std::string& text);   // of the details
+    bool section(const std::string& key, const std::string& text, bool closed_first = false);   // of the details
     void nothing_here(ImVec2 at, ImVec2 size);
     void list_column(ImVec2 at, ImVec2 size);
     void data_column(ImVec2 at, ImVec2 size);
@@ -322,7 +329,6 @@ private:
     void effect_view(ImVec2 at, ImVec2 size);
     void hologram_view(ImVec2 at, ImVec2 size);
     void making_line(ImVec2 at, ImVec2 size);
-    bool reel_shown() const;
     void reel(ImVec2 at, ImVec2 size);
     void effect_bar(ImVec2 at, float width, float height);
     void middle(ImVec2 at, ImVec2 size);
@@ -508,6 +514,7 @@ private:
     void work_switch();
     void work_caption(ImVec2 at, ImVec2 size);
     float passed_ = 0;                           // seconds from the last frame to this one
+    bool ordered_seen_ = false;                  // the last frame had the tile of something that is only ordered: its light runs
     std::chrono::steady_clock::time_point frame_at_{}, pace_from_{};
     int pace_frames_ = 0;
     float pace_ = 0;                             // pictures a second in the last half second; 0: not known yet
@@ -607,10 +614,10 @@ private:
     static std::string reel_key(const Making::Pic& p);
     const Tile* reel_tile(const Making::Pic& p);
     ULONGLONG reel_due() const;
+    std::optional<double> film_clock_;           // milliseconds
+    ULONGLONG clock() const { return film_clock_ ? static_cast<ULONGLONG>(*film_clock_) : GetTickCount64(); }
     bool without_model() const;                  // it has nothing that is finished: a sketch at most
     bool has_hologram() const;                   // it can be called
-    bool in_hologram() const;
-    void call_hologram(bool on);
     void take_making(const std::string& id, std::filesystem::file_time_type time, std::optional<Making> found);
     void tend_making();
     float rest_ = 0;                             // seconds since the end of what happens once
@@ -644,7 +651,7 @@ private:
 };
 
 void settle(App& app);                                  // without a window: until all that was asked for has been read and is on the card
-void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds);   // the window with the hologram from its first moment
+void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds, const std::filesystem::path& next = {}, const std::filesystem::path& first = {});   // the window with the hologram from its first moment; next: it is there, as it is or as first, and becomes this one
 Picture picture_of(App& app, int width, int height, int soon = 0);    // the whole interface without a window, once everything in it is there
 
 void stand_at(Camera& camera, const std::vector<float>& eye);   // yaw, pitch in degrees, zoom[, x, y, z from where it looks now]

@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"hologram", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list"},
+    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -464,14 +464,14 @@ int screenshot(App& app, const Arguments& a) {
         picture_of(app, width, height);
     }
     if (a.has("hologram") || a.has("hologram-time") || a.has("hologram-film")) {
-        if (a.has("hologram")) app.show_hologram(wide(a.get("hologram")));
+        if (a.has("hologram") && !a.has("hologram-next")) app.show_hologram(wide(a.get("hologram")));
         else picture_of(app, width, height);   // the one that the open creature shows by itself
         app.seek_hologram(std::stod(a.get("hologram-time", "9")));
-        if (a.has("hologram-film")) film_of_hologram(app, wide(a.get("hologram-film")), width, height, 10);
+        if (a.has("hologram-film")) film_of_hologram(app, wide(a.get("hologram-film")), width, height, a.has("hologram-next") ? 8 : 10, wide(a.get("hologram-next", "")), a.has("hologram-next") ? wide(a.get("hologram", "")) : L"");
         app.seek_hologram(std::stod(a.get("hologram-time", "9")));
     }
     if (a.has("effect-time")) app.seek_effect(std::stod(a.get("effect-time")));   // of the effect that is open in the interface
-    write_png(file, picture_of(app, width, height));
+    if (a.has("screenshot")) write_png(file, picture_of(app, width, height));
     return 0;
 }
 
@@ -570,7 +570,7 @@ int start(const std::vector<std::string>& list) {
         const auto a = parse(list);
         if (fell && !a.has("again")) return 0;
         const char* run = "window";
-        for (const char* name : {"screenshot", "bench", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
+        for (const char* name : {"screenshot", "hologram-film", "bench", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
         const bool windowless = std::strcmp(run, "window") && !a.has("hidden-run");
         quiet = windowless || a.has("hidden-run");
         if (fell && !fall::opens_again(*fell)) {   // a second time within a minute: it would go on like that

@@ -3,7 +3,9 @@
 #include "app.hpp"
 #include "fall.hpp"
 #include "follow.hpp"
+#include "hologram.hpp"
 #include "icons.hpp"
+#include "making.hpp"
 #include <imgui_internal.h>
 #include "ui_draw.hpp"
 
@@ -881,6 +883,10 @@ void test_program(const fs::path& work) {
     app.show_side(Side::Front);
     view.time = 0;
 
+    // a map is opened out of the set that it stands in
+    app.open_texture("basecolor", 0, "no such set");
+    CHECK(!app.texture_open());
+
     // a texture in its window; Escape closes it, and a click outside its buttons does not open anything behind it
     app.open_texture("basecolor", 0);
     hand.settle();
@@ -1387,6 +1393,103 @@ void test_icons(const fs::path& work) {   // every one stays on its grid at ever
             draw->AddText({x + 24, y + 110}, IM_COL32(0xe5, 0xe4, 0xe0, 255), name_of(icon));
         }
     }));
+}
+
+// What is being made: its file, its hologram, the row of its newest pictures, and the camera when the next version has another form.
+void test_making(const fs::path& work) {
+    const Box was{{-.5f, 0, -1}, {.5f, 2, 1}};
+    CHECK(!App::another_form(was, was));
+    CHECK(!App::another_form(was, {{-.55f, 0, -1.1f}, {.55f, 2.1f, 1.1f}}));      // a better version of the same
+    CHECK(App::another_form(was, {{-.5f, 0, -1}, {.5f, 1.2f, 1}}));               // it lies now
+    CHECK(App::another_form(was, {{.5f, 0, -1}, {1.5f, 2, 1}}));                  // it stands beside its place
+    CHECK(!App::another_form({{0, 0, 0}, {1, 1, 0}}, {{0, 0, 0}, {1, 1, .01f}}));   // a sheet that got a little thickness
+
+    const auto root = work / "being-made";
+    const auto cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    write_glb(cache / "glb/first.glb", {200, 20, 20});
+    const auto tall = [&](const char* to, double wide) {
+        write_changed(cache / "glb/first.glb", cache / "glb" / to, [&](json& doc) { for (auto& n : doc["nodes"]) { n.erase("matrix"); n["scale"] = {wide, 1, 1}; } });
+    };
+    tall("near.glb", 1.1);
+    tall("wide.glb", 3);
+    for (const auto* name : {"new", "old"}) write_png(root / (std::string(name) + ".png"), Picture{64, 48, std::vector<std::uint8_t>(64 * 48 * 4, name[0] == 'n' ? 220 : 90)});
+
+    const std::string id = "Creatures/Mounts/Beast";
+    const auto now = static_cast<double>(std::time(nullptr));
+    const auto file = making_file(cache, id);
+    CHECK(file.filename() == "Creatures__Mounts__Beast.json");
+    CHECK(!read_making(file));
+    const auto told = [&](const char* holo, double at) {
+        fs::create_directories(file.parent_path());
+        json doc{{"id", id}, {"at", at}, {"step", "high"}, {"line", "making its body"}, {"line_at", at}, {"sure", true}};
+        doc["pictures"] = {{{"path", "new.png"}, {"name", "new"}, {"t", at}, {"step", "high"}, {"w", 64}, {"h", 48}}, {{"path", "old.png"}, {"name", "old"}, {"t", at - 60}, {"step", "high"}, {"w", 64}, {"h", 48}}};
+        doc["holo"] = {{"glb", glb_of(holo)}, {"key", holo}, {"step", "high"}, {"t", at}, {"from", "high"}};
+        write(file, doc.dump());
+    };
+    told("first", now);
+    const auto read = read_making(file);
+    CHECK(read && read->sure && read->step == "high" && read->line == "making its body" && read->pictures.size() == 2);
+    CHECK(read && read->pictures[0].path == "new.png" && read->pictures[0].width == 64 && read->holo == glb_of("first") && read->holo_key == "first");
+    write(file, "{ \"id\": ");
+    CHECK(!read_making(file));   // it is written this moment
+    told("first", now);
+
+    const auto shape = read_hologram(cache / "glb/first.glb");
+    CHECK(!shape->feet.empty() && shape->feet.size() <= 8);
+    float least = 9;
+    for (const auto& v : shape->body) least = std::min(least, v.at[1]);
+    CHECK(about(least, 0));   // it stands on the disc
+
+    auto ordered = listed("Tack", "", 0, 0);
+    ordered["loading"] = true;
+    ordered["textures"] = json::array();
+    auto body = listed("00-Body", "", 0, 0);
+    body["textures"] = json::array();
+    write(cache / "catalog.json", index_of({entry(id, "Beast", 50, {body, ordered})}));
+    const auto list = read_library(cache / "catalog.json");
+    CHECK(list.entries[0].models[1].loading && !list.entries[0].models[0].loading);
+
+    App app(root, nullptr, 1);
+    app.read_index();
+    app.open(id);
+    Hand hand(app);
+    hand.settle();
+    CHECK(app.in_hologram());   // by itself, for there is no model
+    // the newest picture stands at the right of the row, and a click opens it large
+    const auto seen = hand.read();
+    int bright = 0;
+    ImVec2 middle{};
+    for (int y = 40; y < 420; y += 2)
+        for (int x = 700; x < seen.width - 340; x += 2) {
+            const auto* p = &seen.rgba[(static_cast<std::size_t>(y) * seen.width + x) * 4];
+            if (std::abs(p[0] - 220) < 12 && std::abs(p[1] - 220) < 12 && std::abs(p[2] - 220) < 12) ++bright, middle.x += x, middle.y += y;
+        }
+    CHECK(bright > 500);
+    hand.click(middle.x / std::max(1, bright), middle.y / std::max(1, bright));
+    hand.settle();
+    CHECK(app.texture_open());
+    hand.key(ImGuiKey_Escape);
+    CHECK(!app.texture_open());
+
+    // there is a model: it is shown, with the row over it while that is new
+    const auto model = [&](const char* glb) {
+        auto made = listed("00-Body", glb_of(glb), 12, 0);
+        write(cache / "catalog.json", index_of({entry(id, "Beast", 60, {made, ordered})}));
+        app.read_index();
+        hand.settle();
+    };
+    model("first");
+    CHECK(!app.in_hologram() && app.renderer().model());
+    CHECK(app.reel_shown());
+    auto& c = app.view().camera;
+    c.yaw += .7f;
+    c.zoom = 1.6f;
+    const float yaw = c.yaw;
+    model("near");
+    CHECK(about(c.zoom, 1.6f) && about(c.yaw, yaw));   // nearly the same: it stays where the person has put it
+    model("wide");
+    CHECK(about(c.zoom, 1) && about(c.yaw, yaw));      // another form: seen whole, from the same side
 }
 
 void test_follow(const fs::path& work) {
@@ -5072,7 +5175,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }

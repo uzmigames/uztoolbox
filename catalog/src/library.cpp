@@ -44,6 +44,7 @@ Listed read_model(const json& j) {
     m.stale = j.value("stale", false);
     m.after = j.value("after", 0.0);
     m.sketch = j.value("sketch", false);
+    m.loading = j.value("loading", false);
     if (const auto s = j.find("stats"); s != j.end()) {
         m.triangles = number(*s, "triangles"); m.vertices = number(*s, "vertices"); m.objects = number(*s, "objects");
         m.materials = number(*s, "materials"); m.bones = number(*s, "bones"); m.clips = number(*s, "clips");

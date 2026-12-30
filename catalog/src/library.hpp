@@ -62,6 +62,7 @@ struct Listed {   // one model
     double after = 0;        // but not before this moment: a map is not made again for every file that is written
     bool painted = false;    // it has a base colour
     bool sketch = false;     // the pre-high of a creature: its volumes in flat colours, until there is a high
+    bool loading = false;    // it is ordered: there is no model of it yet, a picture at most
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     std::string effect;      // a .uzvc: an effect that is played in place of a model
     bool reduced = false;    // the preview has fewer triangles than the model

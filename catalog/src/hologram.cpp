@@ -44,6 +44,7 @@ struct Told {   // as the shaders read it
     float gather, grow, colour, children;
     XMFLOAT3 back; float count;
     float texel[2], first, power;
+    float feet[8][4];
 };
 
 float eased(double v) {
@@ -68,6 +69,31 @@ int strand_of(const cgltf_data& file, const cgltf_mesh& mesh) {   // points to e
     return told.is_object() && told.contains("strand") && told["strand"].is_number() ? told["strand"].get<int>() : 0;
 }
 
+}
+
+// Whatever of it comes near the disc, in groups as wide as a hoof or a paw. A body that lies has more of them than are shown: the largest.
+static std::vector<std::array<float, 4>> feet_of(const std::vector<HoloShape::Vertex>& body) {
+    constexpr float kNear = .075f, kApart = .13f;   // metres over the disc
+    struct Foot { double x = 0, z = 0; std::size_t n = 0; float low = 1; std::vector<std::array<float, 2>> at; };
+    std::vector<Foot> all;
+    for (const auto& v : body) {
+        if (v.at[1] > kNear) continue;
+        auto f = std::ranges::find_if(all, [&](const Foot& f) { return std::hypot(f.x / f.n - v.at[0], f.z / f.n - v.at[2]) < kApart; });
+        if (f == all.end()) f = all.insert(all.end(), Foot{});
+        f->x += v.at[0], f->z += v.at[2], ++f->n;
+        f->low = std::min(f->low, v.at[1]);
+        f->at.push_back({v.at[0], v.at[2]});
+    }
+    std::ranges::sort(all, [](const Foot& a, const Foot& b) { return a.n > b.n; });
+    if (all.size() > 8) all.resize(8);
+    std::vector<std::array<float, 4>> out;
+    for (const auto& f : all) {
+        const float x = static_cast<float>(f.x / f.n), z = static_cast<float>(f.z / f.n);
+        float wide = 0;
+        for (const auto& p : f.at) wide = std::max(wide, std::hypot(p[0] - x, p[1] - z));
+        out.push_back({x, z, std::clamp(wide, .03f, .2f), f.low});
+    }
+    return out;
 }
 
 std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file) {
@@ -124,13 +150,13 @@ std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file
 
     float least = out->body.front().at[1], high = least, across = 0;
     for (const auto* all : {&out->body, &out->strands}) for (const auto& v : *all) {
-        least = std::min(least, v.at[1]);
+        if (all == &out->body) least = std::min(least, v.at[1]);   // it stands on its feet, not on the ends of its wool
         high = std::max(high, v.at[1]);
         across = std::max(across, std::hypot(v.at[0], v.at[2]));
     }
     const float scale = std::min(kHigh / std::max(high - least, 1e-4f), kAcross / std::max(across, 1e-4f));
     for (auto* all : {&out->body, &out->strands}) for (auto& v : *all) {
-        v.at[0] *= scale, v.at[1] = (v.at[1] - least) * scale, v.at[2] *= scale;
+        v.at[0] *= scale, v.at[1] = std::max(0.f, (v.at[1] - least) * scale), v.at[2] *= scale;
         const float l = std::max(length({v.normal[0], v.normal[1], v.normal[2]}), 1e-9f);
         for (auto& n : v.normal) n /= l;
     }
@@ -142,6 +168,7 @@ std::shared_ptr<const HoloShape> read_hologram(const std::filesystem::path& file
         v.normal[0] = root.at[0] / l, v.normal[1] = .1f / l, v.normal[2] = 0;
     }
     out->high = (high - least) * scale;
+    out->feet = feet_of(out->body);
 
     // points all over it, as many to every patch of skin; a part of them on the wool
     std::vector<float> until(out->indices.size() / 3);
@@ -385,6 +412,12 @@ gpu::View* Hologram::draw(int width, int height) {
     t.sweeping = swept > 0 && swept < 1 ? std::min(1.f, static_cast<float>(std::min(swept, 1 - swept)) * 12) : 0;
     t.grow = changes ? 1.f : loose ? 0.f : eased((age_ - Inside::kGrowAt) / Inside::kGrowTakes);
     t.colour = .30f + .50f * t.grow;
+    const float stands = loose ? 0 : eased((t.gather - .75) / .25);
+    for (std::size_t i = 0; i < std::min<std::size_t>(in.now.shape->feet.size(), 8); ++i) {
+        const auto& [x, z, wide, low] = in.now.shape->feet[i];
+        const float to[4] = {x * t.turn[0] + z * t.turn[1], z * t.turn[0] - x * t.turn[1], wide, stands * std::exp(-low / .05f)};
+        std::ranges::copy(to, t.feet[i]);
+    }
     t.back = {.0125f, .0118f, .0118f};
     t.power = 1;
 

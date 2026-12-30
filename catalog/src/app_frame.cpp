@@ -421,10 +421,10 @@ void App::clip_names(ImVec2 at, ImVec2 size) {   // of the open model, in column
 }
 
 // A part of the details under a grey bar, as in the editor of the engine: a click closes and opens it, for every model. True: it is open.
-bool App::section(const std::string& key, const std::string& text) {
-    const auto kept = "details/" + key;
-    const bool closed = folded(kept);
-    if (heading_bar(text, {}, closed ? 0 : 1)) fold(kept, !closed);
+bool App::section(const std::string& key, const std::string& text, bool closed_first) {
+    const auto kept = "details/" + key + (closed_first ? " open" : "");   // kept is what differs from how it starts
+    const bool closed = folded(kept) != closed_first;
+    if (heading_bar(text, {}, closed ? 0 : 1)) fold(kept, closed == closed_first);
     return !closed;
 }
 

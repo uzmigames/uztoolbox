@@ -42,6 +42,11 @@ void App::show_hologram(const std::filesystem::path& file) {
     atelier_.trial = true;
 }
 void App::seek_hologram(double to) { if (hologram_) hologram_->seek(to); }
+void App::change_hologram(const std::filesystem::path& file) { if (hologram_) hologram_->change(read_hologram(file)); }
+void App::keep_film_time() {
+    film_clock_ = 1000;
+    atelier_.next = 1800;
+}
 
 bool App::without_model() const { return !effect_ && shown_.effect.empty() && !entry_id_.empty() && !finished_ && (shown_.glb.empty() || shown_.sketch); }
 
@@ -75,7 +80,7 @@ void App::take_making(const std::string& id, std::filesystem::file_time_type tim
         while (fresh < static_cast<int>(pictures.size()) && fresh < kReel - 1 && pictures[fresh].path + std::to_string(pictures[fresh].time) != before) ++fresh;
         a.at = window_ ? static_cast<float>(std::min(fresh, 3)) : 0;
         a.to = 0;
-        a.fresh = GetTickCount64() + kNewStays;
+        a.fresh = clock() + kNewStays;
         a.next = a.fresh;
     }
     wake();
@@ -87,6 +92,7 @@ void App::tend_making() {
     if (a.trial) return;
     if (hologram_ && a.of != entry_id_) hologram_.reset(), a.key.clear(), a.loading.clear();
     if (a.on && !a.asked && !without_model()) a.on = false, wake();   // it has a model now
+    else if (!a.on && !a.asked && shown_.loading && a.now && a.id == entry_id_) a.on = true, wake();   // a piece that is only ordered
     if (!a.now || a.id != entry_id_) return;
     std::set<std::string> held;
     for (int i = 0; i < std::min(kReel, static_cast<int>(a.now->pictures.size())); ++i) held.insert(reel_key(a.now->pictures[i]));
@@ -201,8 +207,8 @@ void App::reel(ImVec2 at, ImVec2 size) {
     auto& a = atelier_;
     const auto& pictures = a.now->pictures;
     const int n = std::min(kReel, static_cast<int>(pictures.size()));
-    const auto now = GetTickCount64();
-    if (!window_) a.at = a.to = 0;
+    const auto now = clock();
+    if (!window_ && !film_clock_) a.at = a.to = 0;
     if (!a.next) a.next = now + kStays;
     if (a.over) a.next = std::max(a.next, now + 1500);
     else if (n > 1 && a.at == a.to && now >= a.next) a.to = std::floor(a.at + .5f) + 1;
@@ -269,12 +275,15 @@ void App::reel(ImVec2 at, ImVec2 size) {
 
 // ---- the film of a trial
 
-void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds) {
+void film_of_hologram(App& app, const std::filesystem::path& file, int width, int height, double seconds, const std::filesystem::path& next, const std::filesystem::path& first) {
     auto& device = *app.renderer().device();
     const auto screen = device.texture({.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height), .usage = gpu::Usage::RenderTarget | gpu::Usage::ShaderResource});
     const auto target = device.view(screen.get(), gpu::Usage::RenderTarget);
+    if (!next.empty()) app.call_hologram(true);
     picture_of(app, width, height);   // everything of the interface is there
-    app.seek_hologram(0);
+    if (!first.empty()) app.change_hologram(first);
+    app.seek_hologram(next.empty() ? 0 : Hologram::kArrival);
+    app.keep_film_time();
     Recorder film(device, file, width, height);
     const auto waits = [&](auto done) {
         const auto from = std::chrono::steady_clock::now();
@@ -285,6 +294,8 @@ void film_of_hologram(App& app, const std::filesystem::path& file, int width, in
     };
     const int all = static_cast<int>(seconds * Recorder::kRate);
     for (int i = 0; i < all; ++i) {
+        if (!next.empty() && i == Recorder::kRate * 3) app.change_hologram(next);
+        app.poll();   // the pictures that come into the row
         app.draw_frame(target.get(), width, height, i ? 1.f / Recorder::kRate : 0.f);
         do {
             waits([&] { return film.room(); });

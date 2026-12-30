@@ -67,6 +67,23 @@ void work_sign(ImDrawList* draw, ImVec2 middle, float radius, bool waiting) {
     draw->PathStroke(kBlue, thick * 1.3f);
 }
 
+// Ordered, and not there yet: a small projector whose light looks for it. Over its picture, where it has one, only the light.
+static void ordered_tile(ImDrawList* draw, ImVec2 lo, ImVec2 hi, bool pictured) {
+    const float side = hi.x - lo.x, middle = (lo.x + hi.x) / 2, foot = hi.y - side * .2f, width = side * .3f, round = round_now();
+    const float up = lo.y + side * .1f + (side * .7f) * (.5f + .5f * std::cos(round * 2 * IM_PI));   // down and up again
+    draw->PushClipRect(lo, hi, true);
+    if (!pictured) {
+        draw->AddQuadFilled({middle - width * .5f, foot}, {middle + width * .5f, foot}, {middle + width, lo.y + side * .1f}, {middle - width, lo.y + side * .1f}, IM_COL32(255, 150, 60, 26));
+        draw->AddEllipse({middle, foot}, {width, width * .32f}, IM_COL32(255, 150, 60, 235), 0, 0, std::max(1.f, side * .03f));
+        draw->AddEllipseFilled({middle, foot}, {width * .5f, width * .16f}, IM_COL32(255, 196, 130, 150));
+    }
+    const float reach = pictured ? side / 2 : width * (.62f + .38f * (foot - up) / (side * .7f));
+    draw->AddRectFilledMultiColor({middle - reach, up - side * .12f}, {middle + reach, up}, IM_COL32(255, 150, 60, 0), IM_COL32(255, 150, 60, 0), IM_COL32(255, 150, 60, 70), IM_COL32(255, 150, 60, 70));
+    draw->AddLine({middle - reach, up}, {middle + reach, up}, IM_COL32(255, 206, 150, 230), std::max(1.f, side * .025f));
+    draw->PopClipRect();
+    draw->AddRect(lo, hi, IM_COL32(255, 150, 60, 90), side * .07f);
+}
+
 void share_bar(ImDrawList* draw, ImVec2 lo, float width, float height, float share) {
     if (share <= 0) return;
     draw->AddRectFilled(lo, {lo.x + width, lo.y + height}, kEmpty, height / 2);
@@ -210,8 +227,12 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
     if (!sub && entry.scenery)
         for (const auto& m : entry.models) if (!m.picture.empty()) { face = &m; break; }
     const auto* t = tile(entry, *face);
-    if (t && t->texture.picture) draw->AddImageRounded(texture_of_frame(t->texture.picture.get()), lo, hi, {0, 0}, {1, 1}, IM_COL32_WHITE, px(3));
-    else draw->AddRectFilled(lo, hi, IM_COL32(0x3f, 0x40, 0x44, 255), px(3));
+    if (t && t->texture.picture) draw->AddImageRounded(texture_of_frame(t->texture.picture.get()), lo, hi, {0, 0}, {1, 1}, face->loading ? IM_COL32(150, 132, 112, 255) : IM_COL32_WHITE, px(3));
+    else draw->AddRectFilled(lo, hi, face->loading ? IM_COL32(20, 18, 17, 255) : IM_COL32(0x3f, 0x40, 0x44, 255), px(3));
+    if (face->loading) {
+        ordered_tile(draw, lo, hi, t && t->texture.picture);
+        ordered_seen_ = true;
+    }
     const float x = hi.x + px(9), room = end.x - x - pad, line = ImGui::GetTextLineHeight();
     if (sub) {
         const auto count = model.triangles ? shortened(model.triangles) : model.steps.empty() ? std::string() : model.steps[current_step(model)].name;
@@ -592,6 +613,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
         if (in_scene()) object_names(at, size);
         counts(at, size.x);
         work_caption(at, size);
+        if (reel_shown()) reel(at, size);
     } else if (whole_.picture) {
         const float edge = px(14);
         pan_picture("whole", {at.x + edge, at.y + edge}, {size.x - edge * 2, size.y - edge * 2}, whole_, whole_pan_, {1, 1, 1, 1});
@@ -1064,14 +1086,14 @@ void App::data_column(ImVec2 at, ImVec2 size) {
             line("vertices", thousands(some ? static_cast<std::int64_t>(worn_points) : level_ ? static_cast<std::int64_t>(level_points_) : own ? static_cast<std::int64_t>(own_points_) : count(of.vertices, model->vertices.size())));
             if (!scene || alone) line("size (W \xc3\x97 D \xc3\x97 H)", cm(b.lo.x, b.hi.x) + " \xc3\x97 " + cm(b.lo.z, b.hi.z) + " \xc3\x97 " + cm(b.lo.y, b.hi.y) + " cm");
             if (shown_.objects > 1 && !alone) line(scene ? shown_.unit.c_str() : "objects", thousands(shown_.objects));
-            if (!scene) line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
+            if (!scene && !in_hologram()) line("materials", thousands(count(shown_.materials, model->materials.size() - 1)));
             if (model->bones()) line("bones", thousands(count(shown_.bones, model->bones())));
             if (!model->clips.empty()) line("animations", thousands(static_cast<std::int64_t>(model->clips.size())));
             if (shown_.reduced && !level_ && !own && static_cast<std::int64_t>(here) < of.triangles) line("on screen", "reduced to " + shortened(static_cast<std::int64_t>(here)));
             ImGui::EndTable();
         }
         if (!alone && !shown_.photo.path.empty() && section("photo", model->photo ? "Photograph" : "In the game")) photo(shown_.photo);   // the one of a single object is below its name in the list
-        const bool textures = section("textures", scene ? "Maps" : "Textures");
+        const bool textures = !(in_hologram() && shown_.textures.empty()) && section("textures", scene ? "Maps" : "Textures");
         if (!textures) {}
         else if (own && !renderer_.maps()) ImGui::TextDisabled("This look has none.");
         else if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
@@ -1089,14 +1111,14 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         }
         const float gap = px(6), side = std::floor((ImGui::GetContentRegionAvail().x - gap * 2) / 3);
         for (const auto& set : shown_.textures) {
-            if (!textures || (shown_.textures.size() > 1 && !section("textures/" + set.name, set.name))) continue;
+            if (!textures || (shown_.textures.size() > 1 && !section("textures/" + set.name, set.name, shown_.textures.size() > 4 && &set != &shown_.textures.front()))) continue;
             ImGui::PushID(set.name.c_str());
             int column = 0;
             for (const auto& map : set.maps) {
                 if (column++ % 3) ImGui::SameLine(0, gap);
                 ImGui::BeginGroup();
                 const auto lo = ImGui::GetCursorScreenPos();
-                if (ImGui::InvisibleButton(map.kind.c_str(), {side, side})) open_texture(map.kind, 0);
+                if (ImGui::InvisibleButton(map.kind.c_str(), {side, side})) open_texture(map.kind, 0, set.name);
                 const ImVec2 hi{lo.x + side, lo.y + side};
                 auto* draw = GetWindowDrawList();
                 draw->AddRectFilled(lo, hi, IM_COL32(0, 0, 0, 255));
