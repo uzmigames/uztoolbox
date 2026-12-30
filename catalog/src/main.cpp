@@ -124,12 +124,12 @@ double opened_ms = 0;   // from the order to open a model until its first pictur
 int bench_of(App& app, const Arguments& a, int width, int height, bool clocked, const std::function<void(int)>& draw);
 
 // The room as it runs in the window, for so many pictures, one every two seconds: files that change meanwhile are taken over. Prints the longest wait for a picture.
-Ride ride_of(const std::string& text) {   // Destrier/Raven/Pack: the mount, its colour, its saddle
+Ride ride_of(const std::string& text) {   // Destrier/Raven/Pack: the mount, its colour, its saddle ("-": none, the bare back)
     std::istringstream in(text);
     std::string mount, coat, saddle;
     std::getline(in, mount, '/'), std::getline(in, coat, '/'), std::getline(in, saddle, '/');
     Ride out{mount, coat, {}};
-    if (!saddle.empty()) out.worn["saddle"] = saddle;
+    if (!saddle.empty()) out.worn["saddle"] = saddle == "-" ? "" : saddle;
     return out;
 }
 int moves_live(App& app, MovesRoom& room, const Arguments& a, int width, int height) {

@@ -4884,8 +4884,9 @@ void test_mounts(const fs::path& work) {   // the mount of the riding ground: wh
 
     // ---- the tiles
     const json full{{"name", "Green"}, {"maps", {{"Body", {{"colour", "mounts/green.png"}}}}}}, brown{{"name", "Red"}}, blue{{"name", "Skin"}, {"saddle", "Pack"}, {"maps", {{"Body", {{"colour", "mounts/blue.png"}}}}}};
-    const auto table = [&](bool ox) {
+    const auto table = [&](bool ox, bool bare = false) {
         json all{{"format", "uz.mounts/1"}, {"mounts", {{{"name", "Horse"}, {"figure", "horse"}, {"coats", {brown, full, blue}}}}}};
+        if (bare) all["mounts"][0]["bare"] = true;
         if (ox) all["mounts"].push_back({{"name", "Ox"}, {"figure", "ox"}, {"coats", {brown}}});
         save(play / "mounts.json", all.dump());
     };
@@ -4955,6 +4956,21 @@ void test_mounts(const fs::path& work) {   // the mount of the riding ground: wh
     CHECK(red < 50 && green > 200 && blues > 500);
     press(2);
     CHECK(until(app, hand, [&] { return !room.changing(); }) && app.tiles().size() == 6 && room.rows()[2].now == "War");   // and the own choice is back
+
+    table(false, true);   // the same mount may be ridden bare: one tile more, for no saddle at all
+    CHECK(until(app, hand, [&] { return app.tiles().size() == 7; }) && room.rows()[2].now == "War" && rides_on("War"));
+    press(6);
+    CHECK(until(app, hand, [&] { return !room.changing(); }) && room.rows()[2].now.empty() && room.ride().coat == "Green" && rides_on("nil"));
+    red = count(0), green = count(1), blues = count(2);
+    std::printf("green and bare: %d %d %d\n", red, green, blues);
+    CHECK(red < 50 && green > 500 && blues < 50);
+    press(4);
+    CHECK(until(app, hand, [&] { return !room.changing(); }) && room.rows()[2].now == "War" && count(2) > 200 && rides_on("War"));
+    press(3);   // the skin with a saddle of its own is not worn bare
+    CHECK(until(app, hand, [&] { return !room.changing(); }) && app.tiles().size() == 5 && room.rows()[2].now == "Pack");
+    press(2);
+    table(false);   // and without the word there is no such tile
+    CHECK(until(app, hand, [&] { return !room.changing() && app.tiles().size() == 6; }) && room.rows()[2].now == "War");
 
     table(true);   // a new mount is ready: it is there without a start
     CHECK(until(app, hand, [&] { return room.rows().size() == 3 && room.rows()[0].options->size() == 2; }) && app.tiles().size() == 7);
