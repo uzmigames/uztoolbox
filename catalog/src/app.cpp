@@ -193,14 +193,15 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
 }
 
 const std::vector<const Entry*>& App::arranged(const std::string& area) {
-    if (arranged_of_ != library_ || arranged_filter_ != filter_ || arranged_order_ != order_) {
+    if (arranged_of_ != library_ || arranged_filter_ != filter_ || arranged_slot_ != slot_ || arranged_order_ != order_) {
         arranged_.clear();
         arranged_of_ = library_;
         arranged_filter_ = filter_;
+        arranged_slot_ = slot_;
         arranged_order_ = order_;
     }
     const auto [at, fresh] = arranged_.try_emplace(area);
-    if (fresh) at->second = arrange(*library_, filter_, order_, area);
+    if (fresh) at->second = arrange(*library_, filter_, order_, area, area == kAreas[4] ? slot_ : std::string());
     return at->second;
 }
 

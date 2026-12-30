@@ -262,6 +262,16 @@ void test_list(const fs::path& work) {
     CHECK(in_groups("abyss", Order::Name) == "New Beast;Old Beast;Cave;" && in_groups("graves", Order::Name) == "Ghoul;");
     CHECK(find(groups, "").entry->name == "Ghoul");   // the newest creature, whatever its group
     CHECK(arrange(groups, "", Order::Newest, "Creatures").size() == 3 && arrange(groups, "", Order::Newest, "Maps").size() == 1 && arrange(groups, "", Order::Newest, "VFX").empty());
+    auto gloves = listed("Gloves", "g.glb", 900, 0), whole = listed("Moon Knight", "", 0, 0);
+    gloves["slot"] = "gloves"; gloves["layer"] = "outer"; gloves["set"] = "Moon Knight";
+    whole["slot"] = "set"; whole["words"] = "pale steel";
+    auto worn = json::parse(index_of({entry("Equipment/Plate/Moon Knight", "Moon Knight", 9, {whole, gloves}), entry("Equipment/Weapons/Axe", "Axe", 99, {listed("Axe", "x.glb", 400, 0)})}));
+    for (auto& e : worn["entries"]) e["area"] = "Items", e["group"] = e["name"] == "Axe" ? "Weapons" : "Sets";
+    worn["groups"] = {"Sets", "Weapons"};
+    const auto items = library_of(worn.dump());   // the tab Items: what each part is, and only the parts for one slot
+    const auto in_slot = [&](const char* slot) { return arrange(items, "", Order::Newest, "Items", slot); };
+    CHECK(in_slot("").size() == 2 && in_slot("")[0]->name == "Moon Knight" && in_slot("gloves").size() == 1 && in_slot("gloves")[0]->name == "Moon Knight" && in_slot("boots").empty());
+    CHECK(items.entries[0].models[0].words == "pale steel" && items.entries[0].models[1].layer == "outer" && items.entries[0].models[1].set == "Moon Knight" && find(items, "Equipment/Plate/Moon Knight/Gloves").model);
     for (auto& e : grouped["entries"]) if (e["name"] == "Ghoul") e["area"] = "Players";   // the list can say the tab itself
     write(work / "list/areas.json", grouped.dump());
     const auto areas = read_library(work / "list/areas.json");
@@ -752,7 +762,7 @@ struct Hand {
     }
     Picture raw_read() { return app.renderer().read_back(screen); }
     void raw_click(float x, float y) { raw_move(x, y); button(0, true); button(0, false); frame(); }
-    void activity(int which) { raw_click(28, which < 4 ? 23.f + 40 * which : 197.f); settle(); }   // 4: what is being made
+    void activity(int which) { raw_click(28, which < 5 ? 23.f + 40 * which : 237.f); settle(); }   // 5: what is being made
     std::string tab(int which) { activity(which); return app.area(); }
     void button(int which, bool down) { ImGui::GetIO().AddMouseButtonEvent(which, down); frame(); }
     void click(float x, float y) { move(x, y); button(0, true); button(0, false); frame(); }
@@ -919,6 +929,35 @@ void test_program(const fs::path& work) {
     CHECK(app.area() == "Players" && app.open_id() == "Creatures/Demons/First/00-Body");
     CHECK(hand.tab(0) == "Creatures" && app.in_area() && app.renderer().model() && app.animating());
     app.playing = false;
+    CHECK(hand.tab(4) == "Items" && !app.in_area() && apart(seen(788, 300), kBack) == 0);   // says in a line what will come
+    {   // a set with one part made and one ordered; with a slot chosen its row stands there though another entry is open
+        auto worn = json::parse(list("three.glb"));
+        auto gloves = listed("Gloves", glb + "three.glb", 12, 0), boots = listed("Boots", "", 0, 0), set = listed("Moon Knight", "", 0, 0);
+        set["slot"] = "set"; gloves["slot"] = "gloves"; boots["slot"] = "boots"; boots["loading"] = true; set["loading"] = true;
+        auto knight = json::parse(index_of({entry("Equipment/Plate/Moon Knight", "Moon Knight", 9, {set, gloves, boots})}))["entries"][0];
+        knight["area"] = "Items";
+        worn["entries"].push_back(knight);
+        write(cache / "catalog.json", worn.dump());
+        app.read_index();
+        app.show_area("Items");
+        hand.settle();
+        app.open("Equipment/Plate/Moon Knight");
+        hand.settle();
+        CHECK(app.in_area() && app.open_id() == "Equipment/Plate/Moon Knight/Moon Knight" && !app.renderer().model());
+        app.list_slot("gloves");
+        hand.settle();
+        hand.click(150, 157);   // below the combo of the slots: the set, then its only part for the hands
+        hand.settle();
+        CHECK(app.open_id() == "Equipment/Plate/Moon Knight/Gloves" && app.renderer().model());
+        app.list_slot("");
+        app.open("Equipment/Plate/Moon Knight/Boots");   // ordered: a row without a model
+        hand.settle();
+        CHECK(app.open_id() == "Equipment/Plate/Moon Knight/Boots" && !app.renderer().model());
+        write(cache / "catalog.json", list("three.glb"));
+        app.open("Demons/First");
+        app.read_index();
+        hand.settle();
+    }
     app.open("Environments/Cave");   // what is asked for brings its tab
     hand.settle();
     CHECK(app.area() == "Maps" && hand.tab(0) == "Creatures" && app.open_id() == "Creatures/Demons/First/00-Body");
@@ -2967,7 +3006,7 @@ void test_sides(const fs::path& work) {
             const auto stood = camera();
             hand.activity(0);   // pressed again: it closes
             CHECK(!app.list_open() && app.panel() && !open("list"));
-            hand.activity(4);
+            hand.activity(5);
             CHECK(app.work_shown() && open("work") && !open("list") && app.area() == "Creatures");
             hand.activity(0);
             CHECK(app.list_open() && !app.work_shown() && open("list"));
@@ -3015,7 +3054,7 @@ void test_sides(const fs::path& work) {
             }
             hand.key(ImGuiKey_F3);
             hand.settle();
-            for (const auto* area : {"Players", "Maps", "VFX", "Creatures"}) {   // also where there is nothing to open
+            for (const auto* area : {"Players", "Maps", "VFX", "Items", "Creatures"}) {   // also where there is nothing to open
                 app.show_area(area);
                 hand.key(ImGuiKey_F2);
                 hand.settle();
@@ -3230,7 +3269,7 @@ void test_to_see(const fs::path& work) {
     const auto keys = [&] { std::string all; for (const auto& i : app.to_see()) all += i.key + ' '; return all; };
     const auto answered = [&](const std::string& name) { std::ifstream in(folder / "answers" / (name + ".json"), std::ios::binary); return in ? json::parse(in) : json(); };
 
-    press(28, 237);
+    press(28, 277);
     CHECK(app.to_see_shown() && !app.work_shown() && app.to_see().empty() && app.to_see_presses().empty());   // one line says that nothing waits
     lay("beast", 5, "Creatures/Demons/Beast", "model", 90);
     lay("mule", 6, "Creatures/Demons/Mule", "process", 30);
@@ -3283,7 +3322,7 @@ void test_to_see(const fs::path& work) {
     on("lost", "aceito");
     look();
     CHECK(app.to_see().empty() && app.to_see_presses().empty() && app.to_see_shown());
-    press(28, 237);
+    press(28, 277);
     CHECK(!app.to_see_shown());   // pressed again it closes
 }
 
@@ -3359,7 +3398,7 @@ void test_now(const fs::path& work) {
     hand.settle();
     hand.key(ImGuiKey_Escape);
     CHECK(app.signs());
-    const auto first_card = [&] { hand.activity(4); hand.click(150, 50); hand.settle(); return app.open_id(); };
+    const auto first_card = [&] { hand.activity(5); hand.click(150, 50); hand.settle(); return app.open_id(); };
     fs::remove(cache / "now/other.json");   // it would come first and leads nowhere
     Sleep(1100);
     app.poll();

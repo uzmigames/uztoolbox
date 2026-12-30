@@ -40,6 +40,7 @@ Listed read_model(const json& j) {
     m.effect = text(j, "effect");
     m.glb = text(j, "glb"); m.picture = text(j, "picture"); m.key = text(j, "key");
     m.variant = text(j, "variant");
+    m.slot = text(j, "slot"); m.layer = text(j, "layer"); m.set = text(j, "set"); m.words = text(j, "words");
     m.time = j.value("time", 0.0);
     m.stale = j.value("stale", false);
     m.after = j.value("after", 0.0);
@@ -131,13 +132,14 @@ Library library_of(const std::string& list) {
     return out;
 }
 
-std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area) {
+std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area, const std::string& slot) {
     std::vector<std::string> words;
     std::istringstream in(lower(filter));
     for (std::string w; in >> w;) words.push_back(w);
     std::vector<const Entry*> out;
     for (const auto& e : library.entries) {
         if (!area.empty() && e.area != area) continue;
+        if (!slot.empty() && std::none_of(e.models.begin(), e.models.end(), [&](const Listed& m) { return m.slot == slot; })) continue;
         std::string all = e.name + ' ' + e.family + ' ' + e.group;
         for (const auto& m : e.models) all += ' ' + m.name;
         all = lower(all);
@@ -178,7 +180,7 @@ Found find(const Library& library, const std::string& wanted) {
 }
 
 std::vector<std::string> folders_of(const Library& library) {
-    std::vector<std::string> out{"Creatures", "Races", "Environments", "VFX"};
+    std::vector<std::string> out{"Creatures", "Races", "Environments", "VFX", "Equipment"};
     for (const auto& e : library.entries)
         if (const auto top = e.id.substr(0, e.id.find('/')); !top.empty() && std::find(out.begin(), out.end(), top) == out.end()) out.push_back(top);
     return out;

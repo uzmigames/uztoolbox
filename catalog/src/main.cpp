@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list"},
+    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "list", "slot"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -401,6 +401,11 @@ int screenshot(App& app, const Arguments& a) {
         return 0;
     }
     app.list_as(a.get("filter"), choose<Order>(a.get("order", "newest"), {{"newest", Order::Newest}, {"name", Order::Name}, {"animations", Order::Clips}, {"triangles", Order::Triangles}}));
+    if (a.has("slot")) {
+        std::vector<std::pair<const char*, std::string>> slots;
+        for (const auto* s : kSlots) slots.push_back({s, s});
+        app.list_slot(choose<std::string>(a.get("slot"), slots));
+    }
     if (a.has("blocks")) {
         const auto open = "," + a.get("blocks") + ",";
         const auto has = [&](const char* name) { return open.find("," + std::string(name) + ",") != std::string::npos; };
@@ -439,7 +444,7 @@ int screenshot(App& app, const Arguments& a) {
         app.take_pointed(Pointed{1});
     }
     if (a.has("area")) {
-        app.show_area(choose<const char*>(a.get("area"), {{kAreas[0], kAreas[0]}, {kAreas[1], kAreas[1]}, {kAreas[2], kAreas[2]}, {kAreas[3], kAreas[3]}}));
+        app.show_area(choose<const char*>(a.get("area"), {{kAreas[0], kAreas[0]}, {kAreas[1], kAreas[1]}, {kAreas[2], kAreas[2]}, {kAreas[3], kAreas[3]}, {kAreas[4], kAreas[4]}}));
         settle(app);
     }
     if (a.has("texture")) {

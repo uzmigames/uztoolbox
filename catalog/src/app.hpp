@@ -189,6 +189,8 @@ public:
     bool helping() const { return lister_.running() || builder_.running() || reading_ || !refreshed_; }   // a helper program works, or the first one is due
     const std::string& filter() const { return filter_; }
     void list_as(const std::string& filter, Order order) { filter_ = filter; order_ = order; wake(); }
+    const std::string& slot() const { return slot_; }
+    void list_slot(const std::string& slot) { slot_ = slot; wake(); }   // of the tab Items only the parts for this one of kSlots; empty: all
     void show_area(const std::string& area);     // a tab: what was last open in it, else its first entry
     const std::string& area() const { return area_; }
     MovesRoom& moves();                          // the animations of the players, read when they are first looked at
@@ -427,7 +429,7 @@ private:
     int reading_ = 0;                            // lists that are being read
     std::map<std::string, std::vector<const Entry*>> arranged_;   // by tab, of this list, filter and order
     std::shared_ptr<const Library> arranged_of_;
-    std::string arranged_filter_;
+    std::string arranged_filter_, arranged_slot_;
     Order arranged_order_ = Order::Newest;
     std::string entry_id_, piece_;               // the open model
     std::string shown_file_;                     // what is on the card
@@ -595,7 +597,8 @@ private:
     ULONGLONG look_at_ = 0;                      // when the notes are read again
     bool looking_ = false;                       // they are being read
 
-    std::string filter_;
+    std::string filter_, slot_;
+    bool narrowed(const std::string& area) const { return !filter_.empty() || (area == kAreas[4] && !slot_.empty()); }   // its list does not show everything
     Order order_ = Order::Newest;
     std::set<std::string> folded_;
     std::filesystem::path kept_;                 // empty: nothing is kept

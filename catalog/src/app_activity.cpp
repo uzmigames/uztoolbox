@@ -12,7 +12,7 @@ using namespace ImGui;
 namespace catalog {
 namespace {
 
-constexpr Icon kAreaIcons[] = {Icon::Creatures, Icon::Players, Icon::Maps, Icon::Effects};   // as kAreas
+constexpr Icon kAreaIcons[] = {Icon::Creatures, Icon::Players, Icon::Maps, Icon::Effects, Icon::Items};   // as kAreas
 static_assert(std::size(kAreaIcons) == std::size(kAreas));
 
 // A large picture, with a count over its corner. here: what is open belongs to it, though the side bar shows something else.
@@ -83,7 +83,7 @@ void App::activity_bar(ImVec2 at, ImVec2 size) {
     SetCursorPosY(px(6));
     for (std::size_t i = 0; i < std::size(kAreas); ++i) {
         const bool here = area_ == kAreas[i], on = here && sides_.list && side_ == Beside::Area;
-        const auto count = std::to_string(arranged(kAreas[i]).size()) + (filter_.empty() ? " in the list" : " match the filter") + (on ? "\nAgain, or Ctrl+B: closes the side bar" : "\nCtrl+B: closes and opens the side bar");
+        const auto count = std::to_string(arranged(kAreas[i]).size()) + (!narrowed(kAreas[i]) ? " in the list" : " match the filter") + (on ? "\nAgain, or Ctrl+B: closes the side bar" : "\nCtrl+B: closes and opens the side bar");
         if (activity(kAreaIcons[i], kAreas[i], count.c_str(), on, here, 0, size.x)) {
             if (on) show_sides(false, sides_.panel);
             else {

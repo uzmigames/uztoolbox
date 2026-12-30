@@ -8,7 +8,8 @@
 
 namespace catalog {
 
-inline constexpr const char* kAreas[] = {"Creatures", "Players", "Maps", "VFX"};   // the tabs, in their order
+inline constexpr const char* kAreas[] = {"Creatures", "Players", "Maps", "VFX", "Items"};   // the tabs, in their order
+inline constexpr const char* kSlots[] = {"helmet", "chest", "gloves", "trousers", "boots", "cape", "weapon"};   // where the parts of the tab Items are worn
 
 struct MapFile { std::string kind, path, size; };   // paths are relative to the project folder
 struct TextureSet { std::string name; std::vector<MapFile> maps; };
@@ -77,6 +78,7 @@ struct Listed {   // one model
     float yaw = 0, pitch = 0;
     bool staged = false;     // it is finished and its biome has a map: it has a tab for its photographs, also while there are none
     std::vector<Photograph> photographs; // of the model on its own set, for the stores
+    std::string slot, layer, set, words; // of a piece of equipment: one of kSlots (a whole one: set, skin), the layer it is, the set it belongs to, and what is said of it
 };
 
 struct Entry {   // a creature or an environment; the whole one is its first model
@@ -98,8 +100,8 @@ enum class Order { Newest, Name, Clips, Triangles };
 Library read_library(const std::filesystem::path& index);   // throws std::runtime_error, as do its two halves:
 std::string list_text(const std::filesystem::path& index);
 Library library_of(const std::string& list);
-// Entries of a tab (empty: of all) whose name, family, group or model names contain every word; group by group, in each the creatures before scenery.
-std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area = "");
+// Entries of a tab (empty: of all) whose name, family, group or model names contain every word, with a slot only those that have a part for it; group by group, in each the creatures before scenery.
+std::vector<const Entry*> arrange(const Library& library, const std::string& filter, Order order, const std::string& area = "", const std::string& slot = "");
 // "<family>/<name>", "<id>" or "<id>/<piece>", with a variant's name in place of the piece too; empty: the newest creature. {nullptr, nullptr} when nothing matches.
 struct Found { const Entry* entry = nullptr; const Listed* model = nullptr; };
 // A live state that has no row of its own any more is the row it has gone into: "Mounts/Destrier/00-Body@live" finds "Mounts/Destrier/00-Body".

@@ -53,7 +53,7 @@ static_assert(sizeof(Piece) == 16);
 // Where a package may write: into the one creature, and into the previews that the catalogue keeps of it. Never beside them: the scripts of the project are started by the catalogue.
 bool places(const std::string& id) {
     const auto first = id.substr(0, id.find('/'));
-    return safe(id) && first != id && (first == "Creatures" || first == "Races" || first == "Environments" || first == "VFX");
+    return safe(id) && first != id && (first == "Creatures" || first == "Races" || first == "Environments" || first == "VFX" || first == "Equipment");
 }
 bool belongs(const std::string& path, const std::string& id) {
     return safe(path) && (path.starts_with(id + '/') || (path.starts_with("Pipeline/panel/cache/glb/") && path.ends_with(".glb"))

@@ -134,7 +134,8 @@ constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow};
 void App::nothing_here(ImVec2 at, ImVec2 size) {
     static const std::map<std::string, const char*> about{
         {"Creatures", "The creatures, by biome."}, {"Players", "What is made for the players."}, {"Maps", "Levels, props, items, rocks, terrain and vegetation, by biome."},
-        {"VFX", "The visual effects of biomes, spells, bosses and attacks."}};
+        {"VFX", "The visual effects of biomes, spells, bosses and attacks."},
+        {"Items", "Sets, weapons, full-body skins and single pieces, with every part on its own."}};
     ImGui::PushStyleColor(ImGuiCol_WindowBg, kBack);
     column("nothing", at, size);
     ImGui::PopStyleColor();
@@ -183,12 +184,12 @@ const App::Tile* App::tile(const Entry& entry, const Listed& model) {
 bool App::group_title(const std::string& group, const std::vector<const Entry*>& shown) {
     const auto facts = std::to_string(std::count_if(shown.begin(), shown.end(), [&](const Entry* e) { return e->group == group; }));
     const auto key = area_ + '/' + group;
-    const bool closed = folded(key) && filter_.empty();
+    const bool closed = folded(key) && !narrowed(area_);
     ImGui::Dummy({1, px(3)});
     const auto at = ImGui::GetCursorScreenPos();
     const ImVec2 size{ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight()};
     ImGui::PushID(group.c_str());
-    if (ImGui::InvisibleButton("group", size) && filter_.empty()) fold(key, !closed);
+    if (ImGui::InvisibleButton("group", size) && !narrowed(area_)) fold(key, !closed);
     ImGui::PopID();
     auto* draw = GetWindowDrawList();
     const float line = ImGui::GetTextLineHeight(), y = std::round(at.y + (size.y - line) / 2), pad = px(5);
@@ -260,7 +261,8 @@ bool App::row(const Entry& entry, const Listed& model, bool sub, bool selected) 
         else known->second += m.scene.size();
     }
     for (const auto& [unit, count] : units) holds += (holds.empty() ? "" : kDot) + std::to_string(count) + " " + unit;
-    std::string facts = !holds.empty() ? holds : entry.scenery ? std::to_string(entry.models.size() - 1) + " props"
+    std::string facts = !holds.empty() ? holds : model.slot == "set" && entry.models.size() > 1 ? std::to_string(entry.models.size() - 1) + (entry.models.size() > 2 ? " parts" : " part")
+                      : entry.scenery ? std::to_string(entry.models.size() - 1) + " props"
                       : entry.models.size() - variants > 1 ? std::to_string(entry.models.size() - variants) + " models"
                       : model.triangles ? shortened(model.triangles) + " tris" : "being prepared";
     if (clips) facts += "  \xc2\xb7  " + std::to_string(clips) + " anims";
@@ -324,12 +326,21 @@ void App::list_column(ImVec2 at, ImVec2 size) {
     const auto length = filter_.copy(text, sizeof text - 1);
     text[length] = 0;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - px(122));
-    if (ImGui::InputTextWithHint("##filter", "filter (name, biome)", text, sizeof text)) filter_ = text;
+    if (ImGui::InputTextWithHint("##filter", area_ == kAreas[4] ? "filter (name, kind)" : "filter (name, biome)", text, sizeof text)) filter_ = text;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     static const char* const orders[] = {"newest", "name", "animations", "triangles"};
     int order = static_cast<int>(order_);
     if (ImGui::Combo("##order", &order, orders, 4)) order_ = static_cast<Order>(order);
+    const std::string slot = area_ == kAreas[4] ? slot_ : std::string();   // of Items: the parts for one place of the body, out of every set
+    if (area_ == kAreas[4]) {
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##slot", slot_.empty() ? "every slot" : slot_.c_str(), ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::Selectable("every slot", slot_.empty())) slot_.clear();
+            for (const auto* s : kSlots) if (ImGui::Selectable(s, slot_ == s)) slot_ = s;
+            ImGui::EndCombo();
+        }
+    }
     const bool imports = area_.starts_with("Creatures");
     ImGui::BeginChild("rows", {0, imports ? -ImGui::GetFrameHeightWithSpacing() : 0});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(1)});
@@ -345,11 +356,11 @@ void App::list_column(ImVec2 at, ImVec2 size) {
         ImGui::PushID(e->id.c_str());
         const bool open = e->id == entry_id_, many = e->models.size() > 1;
         if (row(*e, e->models.front(), false, open && !many)) wanted = e->id;
-        if (open && many)
-            for (const auto& m : e->models) if (row(*e, m, true, m.piece == piece_)) wanted = e->id + '/' + m.piece;
+        if (many && (open || !slot.empty()))
+            for (const auto& m : e->models) if ((slot.empty() || m.slot == slot) && row(*e, m, true, open && m.piece == piece_)) wanted = e->id + '/' + m.piece;
         ImGui::PopID();
     }
-    if (shown.empty()) ImGui::TextDisabled(library_->entries.empty() ? "The list is being made." : filter_.empty() ? "Nothing here yet." : "Nothing matches the filter.");
+    if (shown.empty()) ImGui::TextDisabled(library_->entries.empty() ? "The list is being made." : !narrowed(area_) ? "Nothing here yet." : "Nothing matches the filter.");
     ImGui::PopStyleVar();
     ImGui::EndChild();
     if (imports) {
@@ -1057,6 +1068,13 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         if (ImGui::SmallButton("Export package")) export_package();
         ImGui::SetItemTooltip("the model with all its originals, in one file");
     } else ImGui::TextDisabled("%s", about.c_str());
+    if (!shown_.slot.empty()) {   // a piece of equipment: where it is worn, over what, and of which set
+        std::string worn_as = shown_.slot;
+        if (!shown_.layer.empty()) worn_as += kDot + shown_.layer + " layer";
+        if (!shown_.set.empty() && shown_.set != shown_.name) worn_as += kDot + ("of " + shown_.set);
+        ImGui::TextUnformatted(worn_as.c_str());
+    }
+    if (!shown_.words.empty()) ImGui::TextWrapped("%s", shown_.words.c_str());
     if (in_process() || in_screenshots() || in_render() || in_effect()) {
         in_render() ? render_column() : in_process() || in_effect() ? process_column() : screenshots_column();
         ImGui::End();
