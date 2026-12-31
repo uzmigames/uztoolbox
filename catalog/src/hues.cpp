@@ -68,10 +68,10 @@ HueTable read_hues(const std::filesystem::path& folder) try {
         if (out.hues.back().number != static_cast<int>(out.hues.size())) throw std::runtime_error("hues.json does not count from 1 without a gap");
     }
     const auto picture = read_picture(folder / "hues.png", 0, Cut::Whole);
-    if (picture.width != kHueSteps || picture.height != kHueRows || out.hues.size() * 2 > kHueRows) throw std::runtime_error("hues.png is not 64 x 2048");
+    if (picture.width != kHueSteps || picture.height > kHueRows || out.hues.size() * 2 > std::size_t(picture.height)) throw std::runtime_error("hues.png is not 64 wide with two rows a hue, 4096 at most");
     out.strips.resize(std::size_t{kHueSteps} * kHueRows * 4);
     using DirectX::PackedVector::XMConvertFloatToHalf;
-    for (int y = 0; y < kHueRows; ++y) for (int x = 0; x < kHueSteps; ++x) {
+    for (int y = 0; y < picture.height; ++y) for (int x = 0; x < kHueSteps; ++x) {
         const auto* from = &picture.rgba[(std::size_t(y) * kHueSteps + x) * 4];
         auto* to = &out.strips[(std::size_t(y) * kHueSteps + x) * 4];
         const auto shift = [](std::uint8_t v) { return v == 127 || v == 128 ? 0.f : (v / 255.f - .5f) * 2; };   // half of 255 is no whole number: both next to it are nothing

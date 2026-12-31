@@ -11,7 +11,7 @@
 
 namespace catalog {
 
-constexpr int kHueSteps = 64, kHueRows = 2048;   // of hues.png: two rows a hue
+constexpr int kHueSteps = 64, kHueRows = 4096;   // of hues.png: two rows a hue, at most these; what the file does not have stays empty
 
 struct Hue {
     int number = 0;   // from 1; 0 is the paint as it is, and not in the list
