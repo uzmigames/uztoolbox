@@ -1,5 +1,5 @@
 #pragma once
-// Where the thing that is looked at stands beside the pictures in the upper right corner: none of it is covered, from whatever side it is seen.
+// Where the thing that is looked at stands beside the pictures in the lower right corner (told upside down, as if it were the upper one): none of it is covered, from whatever side it is seen.
 // It is found for the whole turn at once, so nothing moves while it turns.
 #include <algorithm>
 #include <array>

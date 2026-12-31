@@ -1,4 +1,4 @@
-// What a creature that is being made shows of itself: its hologram in the middle of the window, its newest pictures at the top right, and what is done to it now.
+// What a creature that is being made shows of itself: its hologram in the middle of the window, its newest pictures at the lower right, and what is done to it now.
 #include "app.hpp"
 #include "fall.hpp"
 #include "hologram.hpp"
@@ -228,16 +228,20 @@ ImVec2 App::flat_form(ImVec2 size) const {
     return {high * p.width / p.height, high};
 }
 
-Corner App::corner(ImVec2 size) const {   // pixels of the view, not of the window
-    const float right = size.x - px(18);
-    return {.width = size.x, .right = right, .top = px(16), .left = right - std::clamp(size.x * .62f, px(300), px(980)),
-            .large_x = std::min(px(380), size.x * .34f), .large_y = std::min(px(214), size.y * .28f), .small_x = px(150), .small_y = px(84), .gap = px(10),
+Corner App::corner(ImVec2 size) const {   // pixels of the view, not of the window; its top is counted from the foot of the view, where the pictures stand: the buttons lie above
+    const float right = size.x - px(18), large = std::min(px(380), size.x * .34f);
+    const float foot = in_hologram() ? px(62) : tiles_high_ > 0 && tiles_wide_ + px(14) > right - large ? tiles_high_ + px(8) : px(16);   // over the line of what is made, over the tiles that reach so far
+    return {.width = size.x, .right = right, .top = foot, .left = std::max(right - std::clamp(size.x * .62f, px(300), px(980)), !in_hologram() && tiles_high_ > foot ? tiles_wide_ + px(14) : 0.f),
+            .large_x = large, .large_y = std::min(px(214), size.y * .28f), .small_x = px(150), .small_y = px(84), .gap = px(10),
             .told_x = px(230), .told_y = px(10) + ImGui::GetTextLineHeight() * 2, .margin = px(14)};
 }
 
 float App::beside_reel(ImVec2 size, const std::vector<Seen2>& seen, float foot, float disc) {
     auto& a = atelier_;
-    auto to = clear_of(seen, foot, disc, corner(size));
+    auto turned = seen;
+    if (disc > 0) turned.push_back({disc, foot});   // what it stands on is as low as the pictures
+    for (auto& p : turned) p.y = size.y - p.y;
+    auto to = clear_of(turned, size.y - foot, disc, corner(size));
     if (a.placed && (window_ || film_clock_)) {   // another form, a hand or another size of the window: it goes there and does not jump
         const float way = 1 - std::exp(-std::min(passed_, .1f) * 3.2f);
         const auto was = a.beside;
@@ -296,7 +300,7 @@ void App::reel(ImVec2 at, ImVec2 size) {
 
     auto* draw = ImGui::GetWindowDrawList();
     const auto c = corner(size);
-    const float line = ImGui::GetTextLineHeight(), gap = c.gap, right = at.x + c.right, top = at.y + c.top;
+    const float line = ImGui::GetTextLineHeight(), gap = c.gap, right = at.x + c.right, low = at.y + size.y - c.top;
     const ImVec2 large{c.large_x * a.beside.picture, c.large_y * a.beside.picture}, small_{std::min(c.small_x, large.x * .8f), std::min(c.small_y, large.y * .8f)};   // the large one is always the larger one
     float x = right;
     a.over = false;
@@ -312,7 +316,7 @@ void App::reel(ImVec2 at, ImVec2 size) {
         const float left = at.x + a.beside.limit(grown), there = std::clamp((from - left) / px(60), 0.f, 1.f);
         const float alpha = (1 - leaves) * (there + (1 - there) * grown * grown * grown);   // the large one is always seen
         if (alpha <= .01f) continue;
-        const ImVec2 lo{std::floor(from), top}, hi{std::floor(from + s.x), std::floor(top + s.y)};
+        const ImVec2 lo{std::floor(from), std::floor(low - s.y)}, hi{std::floor(from + s.x), low};
         const auto* t = reel_tile(p);
         if (alpha > .5f) {
             ImGui::SetCursorScreenPos(lo);
@@ -332,13 +336,13 @@ void App::reel(ImVec2 at, ImVec2 size) {
             const float room = std::max(hi.x - lo.x, c.told_x);
             float widest = 0;
             for (const auto& text : {p.name, step_title(p.step) + "  \xc2\xb7  " + when}) widest = std::max(widest, ImGui::CalcTextSize(text.c_str()).x);
-            const float under = widest > hi.x - lo.x ? std::max(hi.y, top + small_.y) : hi.y;   // it reaches below the next one, which can be the higher one
+            const float over = (widest > hi.x - lo.x ? std::min(lo.y, low - small_.y) : lo.y) - px(8) - line * 2 - px(2);   // it reaches over the next one, which can be the higher one
             const auto put = [&](float y, const std::string& text, ImU32 colour) {
                 const auto cut = clipped(text, room);
                 draw->AddText({hi.x - ImGui::CalcTextSize(cut.c_str()).x, y}, with(colour, said), cut.c_str());
             };
-            put(under + px(8), p.name, kText);
-            put(under + px(8) + line + px(2), step_title(p.step) + "  \xc2\xb7  " + when, fresh ? kAccent : kDim);
+            put(over, p.name, kText);
+            put(over + line + px(2), step_title(p.step) + "  \xc2\xb7  " + when, fresh ? kAccent : kDim);
         }
     }
     draw->PopClipRect();

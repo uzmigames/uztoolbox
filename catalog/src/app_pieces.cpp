@@ -333,6 +333,7 @@ std::optional<std::pair<std::size_t, std::string>> App::tile_rows(const std::vec
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(back);
     tiles_high_ = high + foot;
+    tiles_wide_ = beside + static_cast<float>(across) * (side + gap);
     return taken;
 }
 
