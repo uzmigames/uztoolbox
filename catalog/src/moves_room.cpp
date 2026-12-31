@@ -1214,7 +1214,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
         if (!(one >> names >> p.seconds) || p.seconds <= 0) throw std::runtime_error("--keys: \"w 1.5, w+d 1, - 2\" with a third number for the mouse, in degrees a second");
         one >> p.mouse;
         std::istringstream each(names);
-        for (std::string k; std::getline(each, k, '+');) if (k != "-") p.input.down.insert(k);
+        for (std::string k; std::getline(each, k, '+');) if (k != "-") std::ranges::replace(k, '_', ' '), p.input.down.insert(k);   // mouse_left
         all += p.seconds;
         parts.push_back(std::move(p));
     }
