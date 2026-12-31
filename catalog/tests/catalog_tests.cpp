@@ -1662,16 +1662,16 @@ void test_making(const fs::path& work) {
     Hand hand(app);
     hand.settle();
     CHECK(app.in_hologram());   // by itself, for there is no model
-    // the newest picture stands at the right of the row, and a click opens it large
+    // the newest picture stands at the lower right, clear of the buttons above, and a click opens it large
     const auto seen = hand.read();
-    int bright = 0;
+    int bright = 0, above = 0;
     ImVec2 middle{};
-    for (int y = 40; y < 420; y += 2)
+    for (int y = 40; y < seen.height - 10; y += 2)
         for (int x = 700; x < seen.width - 340; x += 2) {
             const auto* p = &seen.rgba[(static_cast<std::size_t>(y) * seen.width + x) * 4];
-            if (std::abs(p[0] - 220) < 12 && std::abs(p[1] - 220) < 12 && std::abs(p[2] - 220) < 12) ++bright, middle.x += x, middle.y += y;
+            if (std::abs(p[0] - 220) < 12 && std::abs(p[1] - 220) < 12 && std::abs(p[2] - 220) < 12) ++bright, middle.x += x, middle.y += y, above += y < seen.height / 2;
         }
-    CHECK(bright > 500);
+    CHECK(bright > 500 && !above);
     hand.click(middle.x / std::max(1, bright), middle.y / std::max(1, bright));
     hand.settle();
     CHECK(app.texture_open());
