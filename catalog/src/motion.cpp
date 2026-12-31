@@ -363,6 +363,24 @@ Moves::Found Moves::search(const Wanted& wanted, int current, float stay) const 
 
 // ---- the body in the world
 
+namespace {
+constexpr float kHalf = 3.14159265f;
+
+float heading(const Quat& q) {   // how far it turns about the upright, -half to half a round
+    const float a = 2 * std::atan2(q.y, q.w);
+    return a > kHalf ? a - 2 * kHalf : a < -kHalf ? a + 2 * kHalf : a;
+}
+
+// How far a chest goes round over its own hips when it is asked for `a`: as asked up to 29 degrees, 48 at the most, and back to nothing at half a round, so that a blow that spins does not jump from side to side.
+float waist(float a) {
+    constexpr float free = .5f, rest = kHalf - free;
+    const float x = std::abs(a), t = (x - free) / rest;
+    if (t <= 0) return a;
+    const float t2 = t * t, t3 = t2 * t;
+    return std::copysign(free * (2 * t3 - 3 * t2 + 1) + rest * (t3 - 2 * t2 + t) - (t3 - t2), a);
+}
+}  // namespace
+
 void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, BodyPose& pose) {
     const std::size_t n = s.names.size();
     std::vector<char> below(n, 0);
@@ -372,23 +390,36 @@ void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, B
         return all;
     };
     const bool of_hips = s.parent[from] >= 0 && s.moving_at[s.parent[from]] == 0;
-    std::array<int, 3> spine{-1, -1, -1};     // over the hips the weight rises along these, as seen from the root
+    std::array<int, 5> spine{-1, -1, -1, -1, -1};   // over the hips the weight rises along these, as seen from the root: the whole spine shares the turn, two or three bones alone tear the waist
     int steps = 0;
-    if (of_hips) for (int b = from; b >= 0 && steps < 3;) {
+    if (of_hips) for (int b = from; b >= 0 && steps < static_cast<int>(spine.size());) {
         spine[steps++] = b;
         int next = -1;
         for (std::size_t i = static_cast<std::size_t>(b) + 1; i < n && next < 0; ++i)
             if (s.parent[i] == b && s.moving_at[i] >= 0 && s.names[i].starts_with("spine")) next = static_cast<int>(i);
         b = next;
     }
-    std::array<Quat, 3> bent;
+    std::array<Quat, 5> bent;
     if (steps) {
         Quat under = borne(pose), upon = borne(over), now = under;
+        // The hips of the legs may look elsewhere than the hips that the trunk was made on. What the waist cannot turn, the whole trunk goes without.
+        const auto rise = [&](const BodyPose& p, Quat q) { for (int i = 0; i < steps; ++i) q = q * p.turn[s.moving_at[spine[i]]]; return q; };
+        const auto turned = [&](const Quat& q, int bone) { return q * back(s.rest_turn[bone]); };   // out of the rest pose
+        const int chest = spine[steps - 1], hips = s.parent[from];
+        const float asked = heading(turned(rise(over, upon), chest) * back(turned(under, hips))), apart = std::min(1.f, std::abs(heading(upon * back(under))) / .35f);
+        const float much = apart * apart * (3 - 2 * apart);
+        const Quat eased = looking((waist(asked) - asked) * much);
+        // The hips go a third of the way with the trunk; the thighs stay as they were, so the feet do.
+        const Quat to_hips = looking(.35f * waist(asked) * much * weight), had = under, bears = under * back(pose.turn[s.moving_at[hips]]);
+        now = under = to_hips * under;
+        pose.turn[s.moving_at[hips]] = unit(back(bears) * under);
+        for (std::size_t i = 0; i < n; ++i)
+            if (const int k = s.moving_at[i]; s.parent[i] == hips && static_cast<int>(i) != from && k >= 0) pose.turn[k] = unit(back(under) * had * pose.turn[k]);
         for (int i = 0; i < steps; ++i) {
             const int k = s.moving_at[spine[i]];
             under = under * pose.turn[k];
             upon = upon * over.turn[k];
-            const Quat to = mix(under, upon, weight * (i + 1) / steps);
+            const Quat to = mix(under, eased * upon, weight * (i + 1) / steps);
             bent[i] = unit(back(now) * to);
             now = to;
         }

@@ -105,7 +105,7 @@ Library3 load_moves(const std::filesystem::path& folder, const std::string& body
 using Joints = std::vector<Vec3>;
 using Turned = std::vector<Quat>;
 void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyPose& pose, Joints& places, Turned& turns);   // all bones in the world
-void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, BodyPose& pose);   // the bone `from` and all below it as in `over`; a spine keeps its own bearing over hips that turn, and takes it over bone by bone
+void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, BodyPose& pose);   // the bone `from` and all below it as in `over`; a spine keeps its own bearing over hips that turn as far as a waist goes, and takes it over bone by bone
 void dress(const Skeleton& s, Joints& places, Turned& turns);          // twist and IK bones after the limbs were changed
 void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, Joints& places, Turned& turns);
 struct Matrix34 { float m[3][4]; };

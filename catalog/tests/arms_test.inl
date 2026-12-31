@@ -71,7 +71,7 @@ void test_arms(const fs::path& work) {
         const auto s = small_body();
         const auto m = small_moves(s);
         auto legs = m.pose(m.clips[1], 10), trunk = m.pose(m.clips[0], 10);
-        for (int k = 0; k < kMoving; ++k) legs.turn[k] = looking(.11f * (k % 5) - .2f), trunk.turn[k] = looking(.4f - .05f * (k % 7));
+        for (int k = 0; k < kMoving; ++k) legs.turn[k] = looking(.11f * (k % 5) - .2f), trunk.turn[k] = looking(.09f - .03f * (k % 7));   // no more than a waist can turn
         const auto bearing = [&](const BodyPose& p, const char* name) {
             Quat q{};
             for (int b = s.bone(name); b >= 0; b = s.parent[b]) q = (s.moving_at[b] >= 0 ? p.turn[s.moving_at[b]] : s.turn[b]) * q;
@@ -81,13 +81,33 @@ void test_arms(const fs::path& work) {
         const auto mixed = [&](float weight) { auto p = legs; lay_over(s, s.bone("spine_01"), trunk, weight, p); return p; };
         const auto whole = mixed(1);
         CHECK(about(length(whole.hip - legs.hip), 0));
-        for (const char* name : {"pelvis", "thigh_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"}) CHECK(apart(bearing(whole, name), bearing(legs, name)) < .002f);
+        for (const char* name : {"thigh_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"}) CHECK(apart(bearing(whole, name), bearing(legs, name)) < .002f);
         for (const char* name : {"spine_05", "head", "hand_l", "hand_r"}) CHECK(apart(bearing(whole, name), bearing(trunk, name)) < .002f);
         CHECK(apart(bearing(mixed(0), "hand_r"), bearing(legs, "hand_r")) < .002f);
         const float way = apart(bearing(whole, "hand_r"), bearing(legs, "hand_r"));
         float most = 0;
         for (int i = 0; i < 8; ++i) most = std::max(most, apart(bearing(mixed(i / 8.f), "hand_r"), bearing(mixed((i + 1) / 8.f), "hand_r")));
         CHECK(way > .1f && most < 3 * way / 8 + .01f);
+        // a blow made on hips that look any way round: the waist gives what a waist can, shared by the spine, without a jump; on hips that look the same way the trunk stays as it was made
+        BodyPose still = legs;
+        for (auto& q : still.turn) q = {0, 0, 0, 1};
+        auto wound = still;
+        wound.turn[s.moving_at[s.bone("spine_02")]] = looking(1.2f);
+        auto same = still;
+        lay_over(s, s.bone("spine_01"), wound, 1, same);
+        CHECK(apart(bearing(same, "spine_05"), looking(1.2f)) < .002f);
+        Quat before = looking(0);
+        for (int step = 0; step <= 72; ++step) {
+            auto blow = still, laid = still;
+            blow.turn[s.moving_at[s.bone("pelvis")]] = looking(step * 6.2831853f / 72);
+            lay_over(s, s.bone("spine_01"), blow, 1, laid);
+            float joint = 0;
+            for (const char* name : {"spine_01", "spine_02", "spine_03", "spine_04", "spine_05"}) joint = std::max(joint, apart(laid.turn[s.moving_at[s.bone(name)]], {0, 0, 0, 1}));
+            const Quat now = bearing(laid, "spine_05");
+            CHECK(joint < .13f && apart(bearing(laid, "pelvis"), {0, 0, 0, 1}) < .31f && apart(bearing(laid, "foot_l"), {0, 0, 0, 1}) < .002f && apart(now, {0, 0, 0, 1}) < .86f && apart(now, before) < .2f);
+            if (step < 6) CHECK(apart(now, looking(step * 6.2831853f / 72)) < .002f);
+            before = now;
+        }
     }
 
     // ---- the room
