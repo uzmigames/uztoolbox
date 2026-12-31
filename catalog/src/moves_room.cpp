@@ -1386,15 +1386,54 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
     std::vector<Vec3> before, speed;
     double slide = 0, worst_slide = 0, jerk = 0, apart = 0, slow = 0, whole = 0;
     int carried = 0, hard = 0, skims = 0, changes = 0, tick = 0, taken = 0, last = -1;
-    std::string worst_at, slid_at, list;
+    std::string worst_at, slid_at, list, cloth;
+    std::vector<Quat> hung, hung_before;                    // the bones of the cloth against what carries it
+    std::vector<float> swung;                               // and how fast each turned in the last tick, degrees a second
     for (const auto& p : parts) {
         Input input = p.input;
+        double turned = 0, most_turned = 0, flutter = 0, most_flutter = 0, deep = 0;
+        int turns_counted = 0, flutters = 0, deep_ticks = 0;
+        float turned_at = 0, deep_at = 0;
+        int most_bone = 0, leaps = 0;
+        std::string deep_in;
         for (int i = 0; i < static_cast<int>(p.seconds * kMotionRate); ++i, ++tick) {
             input.turn_x = p.mouse / 57.29578f / kMotionRate / .0022f;
             game_->tick(input, 1 / kMotionRate);
             since_ += 1 / kMotionRate;
             if (!game_->error().empty()) throw std::runtime_error(game_->error());
             if (armoured()) places_ = game_->places(), turns_ = game_->turns(), wear({});   // cloth goes all of the way, not only from picture to picture
+            if (armoured()) {   // the cloth that is worn: how fast its bones turn against what carries them, how that changes from tick to tick, how deep an arm stands in it
+                const auto& o = dressed_->outfit();
+                hung.clear();
+                for (const auto& flap : o.flaps) for (const auto& c : flap.columns) for (const int b : c.bones) hung.push_back(back(dressed_->worn(flap.parent).turn) * dressed_->worn(b).turn);
+                if (hung_before.size() == hung.size()) {
+                    std::vector<float> now_swung(hung.size());
+                    for (std::size_t b = 0; b < hung.size(); ++b) {
+                        const auto& q = hung[b];
+                        const auto& r = hung_before[b];
+                        const float v = 2 * std::acos(std::min(1.f, std::abs(q.x * r.x + q.y * r.y + q.z * r.z + q.w * r.w))) * 57.29578f * kMotionRate;
+                        now_swung[b] = v, turned += v, ++turns_counted;
+                        if (v > most_turned) most_turned = v, turned_at = tick / kMotionRate, most_bone = static_cast<int>(b);
+                        if (v > 30 * kMotionRate) ++leaps;
+                        if (swung.size() == hung.size()) { const double d = std::abs(v - swung[b]); flutter += d, ++flutters, most_flutter = std::max(most_flutter, d); }
+                    }
+                    swung = std::move(now_swung);
+                }
+                hung_before = hung;
+                const auto& j = game_->places();
+                double in = 0;
+                for (const char* side : {"_l", "_r"}) {
+                    const Vec3 limb[3] = {j[s.bone(std::string("upperarm") + side)], j[s.bone(std::string("lowerarm") + side)], j[s.bone(std::string("hand") + side)]};
+                    for (std::size_t f = 0; f < o.flaps.size(); ++f) for (const auto& at : dressed_->cloth(f)) for (int k = 0; k < 2; ++k) {
+                        const Vec3 d = limb[k + 1] - limb[k];
+                        const float along = std::clamp(dot(at - limb[k], d) / std::max(1e-6f, dot(d, d)), k ? 0.f : .35f, k ? 1.15f : 1.f);   // a little past the wrist: the hand; not the shoulder, where the cloth is sewn on
+                        const double within = (k ? .045 : .05) - length(at - limb[k] - d * along);
+                        if (within > in) in = within;
+                        if (within > deep) deep = within, deep_at = tick / kMotionRate, deep_in = std::string(k ? "forearm" : "upper arm") + side;
+                    }
+                }
+                deep_ticks += in > .005;
+            }
             slow = std::max(slow, game_->lua_ms());
             whole += game_->lua_ms();
             const auto& now = game_->places();
@@ -1434,11 +1473,17 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
                 ++taken;
             }
         }
+        if (turns_counted) {
+            char line[480];
+            std::snprintf(line, sizeof line, "\ncloth, %.1f s: its bones turn %.1f degrees a second, at most %.0f at %.2f s; that changes by %.2f a tick, at most %.0f; an arm stands in it %.0f mm at most (%s at %.2f s), %d ticks over 5 mm; bone %d of the cloth turned most, %d times a bone leapt over 30 degrees in a tick",
+                          p.seconds, turned / turns_counted, most_turned, turned_at, flutters ? flutter / flutters : 0., most_flutter, deep * 1000, deep_in.c_str(), deep_at, deep_ticks, most_bone, leaps);
+            cloth += line;
+        }
     }
     char text[640];
     std::snprintf(text, sizeof text, "%.1f s, %d changes of clip; feet on the ground slide %.1f cm/s, at most %.0f, %s; %d ticks a foot skims; %d jolts over 300 m/s2, hardest %.0f, %s; body from controller at most %.0f cm; a tick %.2f ms, at most %.2f; ends at %.2f %.2f %.2f\n",
                   tick / kMotionRate, changes, carried ? slide / carried : 0., worst_slide, slid_at.c_str(), skims, hard, jerk, worst_at.c_str(), apart, whole / std::max(1, tick), slow, game_->at().x, game_->at().y, game_->at().z);
-    report = text + list;
+    report = text + list + cloth;
     return sheet;
 }
 
