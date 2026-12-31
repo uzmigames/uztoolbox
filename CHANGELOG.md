@@ -119,6 +119,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Fixed
 
+- **Relief upside down in UzEngine:** `delivery.cook_uzengine` wrote the sign of the tangents for a model that is not mirrored, so the fine relief of every
+  cooked `.uzmesh` was lit from the wrong side. A mesh cooked before has to be cooked again; its textures stay as they are.
 - `asset.inspect` and the workbench read glTF UVs in the UDIM convention like every other operation; a correct Blender
   export is no longer reported as flipped.
 - Bake normals are weighted by angle, like Blender's exported normals, and the ray test has no gaps between triangles.

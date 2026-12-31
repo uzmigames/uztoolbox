@@ -1329,8 +1329,26 @@ void mikk_corner_uv(const SMikkTSpaceContext* c, float out[], const int f, const
     const auto& uv = mikk_corners(c).uvs[static_cast<std::size_t>(f)][static_cast<std::size_t>(v)];
     out[0] = uv[0]; out[1] = uv[1];
 }
+// The engine shades with B = cross(N, T) * w and wants B along +v, down the picture. MikkTSpace's own sign holds for
+// corners in counter-clockwise order; these are mirrored (kEngineAxes) with the order kept, so w comes from the triangle.
 void mikk_corner_set(const SMikkTSpaceContext* c, const float t[], const float sign, const int f, const int v) {
-    mikk_corners(c).tangents[static_cast<std::size_t>(f)][static_cast<std::size_t>(v)] = {t[0], t[1], t[2], sign};
+    EngineCorners& corners = mikk_corners(c);
+    const auto face = static_cast<std::size_t>(f), corner = static_cast<std::size_t>(v);
+    const auto& p = corners.positions[face];
+    const auto& uv = corners.uvs[face];
+    const auto& n = corners.normals[face][corner];
+    const double du1 = double(uv[1][0]) - uv[0][0], du2 = double(uv[2][0]) - uv[0][0];
+    const double dv1 = double(uv[1][1]) - uv[0][1], dv2 = double(uv[2][1]) - uv[0][1];
+    const double det = du1 * dv2 - du2 * dv1;
+    const double cross[3]{double(n[1]) * t[2] - double(n[2]) * t[1], double(n[2]) * t[0] - double(n[0]) * t[2],
+                          double(n[0]) * t[1] - double(n[1]) * t[0]};
+    double along = 0.0;  // cross(N, T) . dP/dv, times |det|
+    for (std::size_t a = 0; a < 3; ++a) {
+        const double e1 = double(p[1][a]) - p[0][a], e2 = double(p[2][a]) - p[0][a];
+        along += cross[a] * (det < 0 ? e1 * du2 - e2 * du1 : e2 * du1 - e1 * du2);
+    }
+    const float w = det == 0.0 || along == 0.0 ? -sign : along < 0 ? -1.0f : 1.0f;
+    corners.tangents[face][corner] = {t[0], t[1], t[2], w};
 }
 void generate_engine_tangents(EngineCorners& corners) {
     corners.tangents.assign(corners.positions.size(), {});

@@ -1046,6 +1046,25 @@ void test_uzengine_formats() {
     check(first.uv[0] == static_cast<float>((*tri0.uv)[0].x) && first.uv[1] == static_cast<float>((*tri0.uv)[0].y), "UV kept as stored");
     const float tl = std::sqrt(first.tangent[0] * first.tangent[0] + first.tangent[1] * first.tangent[1] + first.tangent[2] * first.tangent[2]);
     check(std::abs(tl - 1.0f) < 1e-4f && (first.tangent[3] == 1.0f || first.tangent[3] == -1.0f), "MikkTSpace tangent unit with handedness");
+    // The engine's bitangent, cross(N, T) * w, runs along +v (down the picture) on every triangle.
+    std::size_t against = 0;
+    for (std::size_t i = 0; i < skinned.indices.size(); i += 3) {
+        const UzVertex* q[3]{&skinned.vertices[skinned.indices[i]], &skinned.vertices[skinned.indices[i + 1]], &skinned.vertices[skinned.indices[i + 2]]};
+        const double du1 = double(q[1]->uv[0]) - q[0]->uv[0], du2 = double(q[2]->uv[0]) - q[0]->uv[0];
+        const double det = du1 * (double(q[2]->uv[1]) - q[0]->uv[1]) - du2 * (double(q[1]->uv[1]) - q[0]->uv[1]);
+        for (const UzVertex* corner : q) {
+            const auto& n = corner->normal;
+            const auto& t = corner->tangent;
+            double along = 0.0;
+            for (std::size_t a = 0; a < 3; ++a) {
+                const std::size_t b = (a + 1) % 3, d = (a + 2) % 3;
+                const double bitangent = (double(n[b]) * t[d] - double(n[d]) * t[b]) * t[3];
+                along += bitangent * ((double(q[2]->position[a]) - q[0]->position[a]) * du1 - (double(q[1]->position[a]) - q[0]->position[a]) * du2);
+            }
+            if (det != 0.0 && along * det <= 0.0) ++against;
+        }
+    }
+    check(against == 0, "the bitangent of the engine runs down the picture (" + std::to_string(against) + " corners against)");
     for (std::size_t t = 0; t < 3 && order_kept; ++t) order_kept = skinned.indices[t] < skinned.vertices.size();
     check(order_kept, "indices in range");
     const std::string skinned_bytes = encode_uzmesh(skinned);
