@@ -1551,10 +1551,10 @@ bool plain_relative_file(const std::string& path) {
 } // namespace
 
 const std::vector<EngineHeaderPin>& uzengine_header_pins() {
-    // SHA-256 of the UzEngine runtime headers at kUzEngineContractCommit (computed 2026-12-25 from the read-only tree).
+    // SHA-256 of the UzEngine runtime headers at kUzEngineContractCommit (computed 2026-12-31 from the read-only tree; textures written here are version 1, which its readers still take).
     static const std::vector<EngineHeaderPin> pins{
         {"engine/asset/formats/uzmesh_format.h", "d2b54b02878fe5948c9edb760b2976d49ddebaac2c6e814501fe686bfacc1a47", 17230},
-        {"engine/asset/formats/uztexture_format.h", "1b82234a3d9756934f96034ea59c42206b7b06a45a3743c7549de1f1249ad106", 17358},
+        {"engine/asset/formats/uztexture_format.h", "e5ec1328b59736e8cd69cf13de2a8c65bcc7068d9a76b7530ec503282116d6d3", 18241},
         {"engine/animation/skeleton_io.h", "56eb9cfd8cb9ac3a92735428a2e8a177c1b3c75d35cb28ffeea7f71c2ad7afcf", 5331},
         {"engine/renderer/mesh/vertex.h", "abec04e077477ad4af1380dda189fc9b62a6ac9bf927501179e7573c2ff84a3d", 6592},
     };
