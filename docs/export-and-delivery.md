@@ -80,6 +80,7 @@ every clip goes into `A_<name without SKM_/SK_/SM_>_<clip>.fbx`, the skeleton al
   keeps the axes of the bone `root`, which is otherwise turned to the axes of the world at rest (no vertex moves).
 - `--levels`: the meshes of the document are the levels of detail of one object, the finest first. They go under one group (`LodGroup`) with the
   name of the document; without weights only. Used for the plants of a biome.
+- `--trim-bones`: only the bones with weight and their parents, for a piece that is worn ([skin-trim.md](skin-trim.md)); off by default.
 - The file is Y-up with the front toward +Z. Points keep their Z-up numbers under objects turned by -90 degrees about X.
 - A clip has a key on every frame for place, turn and scale of every bone, straight lines between them. Besides its keys
   a file holds one pose without a time: the last key.

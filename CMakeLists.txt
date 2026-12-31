@@ -108,6 +108,7 @@ target_sources(uzasset_core PRIVATE src/surface_grow.cpp)  # a finer surface, a 
 target_sources(uzasset_core PRIVATE src/tangent_check.cpp)  # missing and mirrored tangents, corner by corner
 target_sources(uzasset_core PRIVATE src/poses.cpp src/triangle_tree.cpp)    # posed parts of many frames and the tree of triangles that follows them
 target_sources(uzasset_core PRIVATE src/bake.cpp)            # phase22 normal/AO bake
+target_sources(uzasset_core PRIVATE src/skin_trim.cpp)       # phase54 1.8 the bones a worn piece uses
 target_sources(uzasset_core PRIVATE src/assembly.cpp)        # phase19 1.3 rigid assembly
 target_sources(uzasset_core PRIVATE src/rig.cpp)             # phase25 skeleton, weights, contacts
 target_sources(uzasset_core PRIVATE src/hair.cpp)            # phase24 curves to cards
@@ -154,6 +155,7 @@ target_sources(UzAsset3D PRIVATE src/ops_rig.cpp)            # phase25 rig opera
 target_sources(UzAsset3D PRIVATE src/ops_export.cpp src/gltf_skin_import.cpp)  # phase26 1.3-1.4 skinned GLB export
 target_sources(UzAsset3D PRIVATE src/ops_production.cpp)     # phase27 production.inspect (read-only)
 target_sources(UzAsset3D PRIVATE src/ops_delivery.cpp)       # phase26 1.1-1.2 delivery.consolidate
+target_sources(UzAsset3D PRIVATE src/ops_skin.cpp)           # phase54 1.8 skin.trim
 target_sources(UzAsset3D PRIVATE src/fbx_ops.cpp)            # phase31 export.fbx
 target_sources(UzAsset3D PRIVATE src/blend_ops.cpp)          # phase31 export.blend
 target_sources(UzAsset3D PRIVATE src/blend_import_ops.cpp)   # import.blend
@@ -386,6 +388,13 @@ if(BUILD_TESTING)
     target_compile_options(public_headers_tests PRIVATE ${UZASSET_WARNINGS})
     add_test(NAME public_headers_tests COMMAND public_headers_tests)
     set_tests_properties(public_headers_tests PROPERTIES TIMEOUT 30)
+    add_executable(skin_trim_tests tests/skin_trim_tests.cpp)
+    target_link_libraries(skin_trim_tests PRIVATE uzasset_core uzasset_third_party)
+    target_compile_options(skin_trim_tests PRIVATE ${UZASSET_WARNINGS})
+    target_include_directories(skin_trim_tests SYSTEM PRIVATE third_party)
+    target_compile_definitions(skin_trim_tests PRIVATE NOMINMAX)
+    add_test(NAME skin_trim_tests COMMAND skin_trim_tests)
+    set_tests_properties(skin_trim_tests PROPERTIES TIMEOUT 60)
     add_executable(fbx_tests tests/fbx_tests.cpp)
     target_link_libraries(fbx_tests PRIVATE uzasset_core uzasset_third_party)
     target_compile_options(fbx_tests PRIVATE ${UZASSET_WARNINGS})
@@ -528,6 +537,9 @@ if(BUILD_TESTING AND POWERSHELL_EXECUTABLE)
     add_test(NAME ops_export_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_export_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D>)
     set_tests_properties(ops_export_integration PROPERTIES TIMEOUT 300)
+    add_test(NAME ops_skin_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_skin_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:skin_trim_tests>)
+    set_tests_properties(ops_skin_integration PROPERTIES TIMEOUT 120)
     add_test(NAME fbx_ops_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/fbx_ops_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:fbx_tests>)
     set_tests_properties(fbx_ops_integration PROPERTIES TIMEOUT 120)

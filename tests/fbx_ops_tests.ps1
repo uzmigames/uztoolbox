@@ -47,6 +47,11 @@ try {
     Check ($b.verification.files[0].largest_difference.ContainsKey('tangent_deg')) 'tangents are written and read back'
     Check ((Hash (Join-Path $work 'a/SKM_Tube.fbx')) -ne (Hash (Join-Path $work 'b/SKM_Tube.fbx'))) 'the options change the file'
 
+    Check (-not $a.options.trim_bones -and $b.summary.bones -eq 3) 'without --trim-bones every bone that deforms stays'
+    Check ((Export 'tube.uzsource' 't' @('--trim-bones')) -eq 0) "the tube is exported with the bones it uses: $said"
+    $t = Report 't'
+    Check ($t.options.trim_bones -and $t.summary.bones + $t.summary.bones_left_out -eq $a.summary.bones + $a.summary.bones_left_out) 'the report counts the bones that are gone'
+
     Check ((Export 'tube.uzsource' 'l' @('--levels')) -ne 0 -and $said -match 'without weights only') 'levels of detail in one file are refused for a mesh with weights'
     Check ((Export 'tube.uzsource' 'a') -ne 0 -and $said -match 'already exists') 'an existing directory is refused'
     Check ((Export 'cut.uzsource' 'c') -ne 0 -and $said -match 'runs out of the block') 'a broken scene is refused'

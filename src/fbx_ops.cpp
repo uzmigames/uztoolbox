@@ -87,7 +87,8 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
     const fbx::WriteOptions options{p.at("metres").get<bool>(), p.at("levels").get<bool>()};
     const bool tangents = p.at("tangents").get<bool>(), keep_root = p.at("keep_root").get<bool>();
     const std::size_t bones_in_document = scene.bones.size();
-    fbx::keep_for_fbx(scene);
+    const bool trim_bones = p.at("trim_bones").get<bool>();
+    fbx::keep_for_fbx(scene, trim_bones);
     if (!keep_root) fbx::straighten_root(scene);
     if (tangents) fbx::add_tangents(scene);
     check_file_name(scene.name);
@@ -138,7 +139,7 @@ Result export_fbx(const Json& p, const std::map<std::string, fs::path>& sources,
                                      {"source_frame", "metres, right-handed Z-up, front toward -Y"},
                                      {"file_frame", "FBX 7.4 binary, Y-up, front toward +Z; points keep their Z-up numbers under objects turned by -90 degrees about X"},
                                      {"uv", "V from the bottom, as in the scene"}};
-    report["options"] = {{"metres", options.metres}, {"tangents", tangents}, {"keep_root", keep_root}, {"levels", options.levels}};
+    report["options"] = {{"metres", options.metres}, {"tangents", tangents}, {"keep_root", keep_root}, {"levels", options.levels}, {"trim_bones", trim_bones}};
     report["diagnostics_pass"] = pass;
     report["summary"] = {{"name", scene.name}, {"vertices", vertices}, {"polygons", polygons}, {"bones", scene.bones.size()}, {"bones_left_out", bones_in_document - scene.bones.size()}, {"clips", clips.size()}, {"files", names.size()}, {"bytes", total}};
     report["verification"] = {{"reader", "pinned ufbx 0.14.3"}, {"ok", pass}, {"limits", limits()}, {"files", std::move(checks)}};
@@ -228,7 +229,8 @@ Family fbx_family() {
               {boolean_parameter("metres", "--metres", "Write metres instead of centimetres"),
                boolean_parameter("tangents", "--tangents", "Write MikkTSpace tangents (needs a UV layer and normals, triangles and quads)"),
                boolean_parameter("keep_root", "--keep-root", "Keep the axes of the bone 'root' instead of turning them to the axes of the world"),
-               boolean_parameter("levels", "--levels", "The meshes are levels of detail of one object, the finest first: under one group with the name of the scene (no weights)")},
+               boolean_parameter("levels", "--levels", "The meshes are levels of detail of one object, the finest first: under one group with the name of the scene (no weights)"),
+               boolean_parameter("trim_bones", "--trim-bones", "A worn piece: only the bones that carry weight in a mesh of the scene and their parents, in the mesh and in the clips")},
               {"export", "writes_outputs", "read_only_sources", "native_worker_process"}, true,
               "Binary FBX from a uzasset.source/2 document (version 1 is read too): <name>.fbx with meshes, UVs, normals, material slots, skeleton and weights, and "
               "A_<name>_<clip>.fbx per clip; every file read back with ufbx and compared before publishing",

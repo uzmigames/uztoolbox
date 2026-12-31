@@ -662,15 +662,16 @@ void material(File& f, std::int64_t id, const Material& m) {
 
 } // namespace
 
-void keep_for_fbx(Scene& scene) {
+void keep_for_fbx(Scene& scene, bool trim) {
     for (Material& m : scene.materials)
         for (std::string* map : {&m.base_color_map, &m.emissive_map, &m.normal_map}) map->erase(0, map->rfind('/') + 1);
     std::vector<char> keep(scene.bones.size());
-    for (std::size_t b = 0; b < keep.size(); ++b) keep[b] = scene.bones[b].deform;
+    for (std::size_t b = 0; b < keep.size(); ++b) keep[b] = scene.bones[b].deform && !trim;
     for (const Mesh& m : scene.meshes)
         if (m.skin)
             for (const SkinWeight& w : m.skin->weights)
                 if (w.weight > 0) keep[w.bone] = 1;
+    if (trim && std::none_of(keep.begin(), keep.end(), [](char k) { return k; })) throw std::invalid_argument("No mesh of the scene has weights: there is nothing to say which bones it uses");
     for (std::size_t b = keep.size(); b-- > 0;)  // parents stand before their children
         if (keep[b] && scene.bones[b].parent >= 0) keep[static_cast<std::size_t>(scene.bones[b].parent)] = 1;
     if (std::all_of(keep.begin(), keep.end(), [](char k) { return k; })) return;

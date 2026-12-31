@@ -10,6 +10,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Added
 
+- **Few bones in each worn piece:** `skin.trim` writes a skinned piece, all its levels alike, with the bones it uses, their parents and the ones named
+  to stay, and joins the bones of an outfit by name; `export.fbx --trim-bones` does it for one document ([docs/skin-trim.md](docs/skin-trim.md)).
 - **One mesh on every body:** `fit.ties` and `fit.shape` bring a piece of equipment that was made on one body to the others with the same points,
   triangles and UV, soft parts and stiff ones, clear of the skin and of the layer below ([docs/fitting.md](docs/fitting.md)).
 - **Production writer:** only a clear yes of the owner opens a gate: `accept`, `decide` and `references` by quote take `--answer yes` and

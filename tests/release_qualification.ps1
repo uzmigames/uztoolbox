@@ -608,6 +608,17 @@ try {
     Write-Json (Join-Path $entrega 'entrega.json') ([ordered]@{ schema = 'uzasset.delivery-manifest/1'; name = 'Tubo'
         skeleton = 'esqueleto.json'; pieces = @([ordered]@{ name = 'tubo'; mesh = 'tubo.glb'; weights = 'pesos.json'
             materials = @([ordered]@{ domain = 0; name = 'MI_Tubo' }) }) })
+    # The trim smoke: the same tube as a skinned GLB beside a uzasset.skin-trim/1 document.
+    $recorte = Join-Path $fixtures 'recorte ação'
+    [IO.Directory]::CreateDirectory($recorte) | Out-Null
+    $pele = Join-Path $work 'pele ação'
+    $skinRun = Invoke-Sanitized $exe @('op', 'export.skinned_glb', '--source', "mesh=$tube", '--source',
+        "skeleton=$(Join-Path $fixtures 'esqueleto.json')", '--source', "weights=$(Join-Path $pesos 'weights.json')", '--output-dir', $pele) 300
+    $skinned = @(Get-ChildItem -LiteralPath $pele -Filter '*.glb' -File -ErrorAction SilentlyContinue)
+    Check 'fixture.skinned_written' ($skinRun.Code -eq 0 -and $skinned.Count -eq 1) @{ stderr = $skinRun.Err.Trim() }
+    Copy-Item -LiteralPath $skinned[0].FullName -Destination (Join-Path $recorte 'tubo.glb')
+    Write-Json (Join-Path $recorte 'recorte.json') ([ordered]@{ schema = 'uzasset.skin-trim/1'; name = 'tubo'
+        pieces = @([ordered]@{ name = 'Tubo'; levels = @('tubo.glb') }) })
     # The import smoke: one triangle in a text FBX, Y-up, in centimetres.
     $triangle = Join-Path $fixtures 'triângulo.fbx'
     $axis = { param([string]$Name, [int]$Value) "  P: `"$Name`", `"int`", `"Integer`", `"`",$Value" }
@@ -636,6 +647,7 @@ try {
             '--source', "weights=$(Join-Path $pesos 'weights.json')"); dir = 'exportação' }
         'import'     = @{ op = 'import.fbx'; args = @($triangle); dir = 'importação' }
         'rig'        = @{ op = 'rig.validate_skeleton'; args = @('--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')"); report = 'esqueleto.json' }
+        'skin'       = @{ op = 'skin.trim'; args = @('--source', "manifest=$(Join-Path $recorte 'recorte.json')"); dir = 'recorte' }
         'delivery'   = @{ op = 'delivery.consolidate'; args = @('--source', "manifest=$(Join-Path $entrega 'entrega.json')"); dir = 'entrega' }
         'production' = @{ op = 'production.inspect'; args = @('--source', "log=$(Join-Path $fixtures 'produção/Creatures/Undead/Ghoul/Project/production.json')",
             '--evaluation-unix-s', '1792000000'); report = 'produção.json' }

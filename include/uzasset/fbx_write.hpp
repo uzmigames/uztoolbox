@@ -24,7 +24,8 @@ std::string write_clip_file(const Scene& scene, std::size_t clip, const WriteOpt
 
 // What an FBX takes of a scene: the bones that deform, hold a weight or carry such a bone, and the maps by their file name
 // alone. Attributes, properties, markers, the ORM map and the lengths of the bones have no place in the file.
-void keep_for_fbx(Scene& scene);
+// `trim`: a worn piece, only the bones that hold a weight in one of its meshes and their parents, whatever deforms.
+void keep_for_fbx(Scene& scene, bool trim = false);
 
 // Turns the bone "root" (without a parent) at rest to the axes of the world. No bone or vertex moves, at rest or in a
 // clip. Unreal expects a root like this. A scene without such a bone is left as it is.

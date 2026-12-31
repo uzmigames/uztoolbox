@@ -522,6 +522,16 @@ void helpers() {
         check(s.clips[0].translation[k * 4 + 2] == t.clips[0].translation[k * 3 + 2] && s.clips[0].rotation[k * 4 + 1] == t.clips[0].rotation[k * 3 + 1] && s.clips[0].scale[k * 4 + 2] == t.clips[0].scale[k * 3 + 2], "keys follow their bone");
     check(s.materials[0].normal_map == "T_Skin_Normal.png", "a map without its folder");
     write_mesh_file(s);
+
+    Scene worn = tube();  // the tip deforms but holds nothing
+    for (SkinWeight& w : worn.meshes[0].skin->weights)
+        if (w.bone == 2) w.bone = 1;
+    Scene whole = worn;
+    keep_for_fbx(whole);
+    check(whole.bones.size() == 3, "a bone that deforms stays when nobody asks for less");
+    keep_for_fbx(worn, true);
+    check(worn.bones.size() == 2 && worn.bones[1].name == t.bones[1].name, "a worn piece keeps the bones it uses and their parents");
+    check(worn.clips[0].translation.size() == (t.clips[0].frames + 1) * 2, "and only their keys");
 }
 
 void save(const std::filesystem::path& path, const std::string& bytes) {

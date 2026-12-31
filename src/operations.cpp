@@ -341,6 +341,7 @@ const std::vector<Family>& families() {
         hair_family(),
         rig_family(),
         export_family(),
+        skin_family(),
         fbx_family(),
         blend_family(),
         blend_import_family(),
