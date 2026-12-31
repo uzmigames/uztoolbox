@@ -519,6 +519,7 @@ private:
     std::vector<std::string> picked_;              // for these rows
     std::string picked_name_, hue_find_, hue_family_;
     int hover_ = 0;                                // the hue under the mouse
+    bool hues_there_ = false;   // the folder of the hues is there: only then a fault in it is told at the foot
     bool hues_seen_ = false;                       // the section was drawn in this picture
     float tiles_high_ = 0;                         // what they take of the view: the list of the pieces ends above them
     ImVec2 all_at_{};

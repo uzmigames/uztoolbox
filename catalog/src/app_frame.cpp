@@ -443,7 +443,7 @@ std::vector<Cell> App::messages() {
         c.buttons = {{"open the log", [this] { open_file(fell_->log); }},
                      {"ok", [this] { fall::seen(fell_->log); fell_.reset(); wake(); }}};
     }
-    if (!hues_wrong_.empty()) add(hues_wrong_, kWarn);
+    if (hues_there_ && !hues_wrong_.empty()) add(hues_wrong_, kWarn);
     if (!status_.empty()) add(status_, opening_ ? kText : kWarn);
     if (full_ && packages_->step() != PackageDesk::Step::Closed && !package_shown_) out.push_back(package_cell());
     if (!film_note_.empty()) {

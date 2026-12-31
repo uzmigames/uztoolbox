@@ -15,8 +15,10 @@ const HueTable& App::hue_table() {
     hue_table_ = std::make_unique<HueTable>();
     hues_wrong_.clear();
     try {
-        const auto own = dye_instead_ / "hues.json";
-        *hue_table_ = read_hues(!dye_instead_.empty() && std::filesystem::exists(own) ? dye_instead_ : root_ / "SmartMaterials" / "Hues");
+        const bool own = !dye_instead_.empty() && std::filesystem::exists(dye_instead_ / "hues.json");
+        const auto folder = own ? dye_instead_ : root_ / "SmartMaterials" / "Hues";
+        hues_there_ = std::filesystem::exists(folder);
+        *hue_table_ = read_hues(folder);
         renderer_.hues().take(renderer_, *hue_table_);
     } catch (const std::exception& e) {
         *hue_table_ = {};
@@ -186,7 +188,7 @@ void App::use_areas(const std::filesystem::path& folder) {
 void App::pick_hue(const std::string& name) {
     auto& thing = in_moves() ? ridden_ : hued_;
     for (const auto& row : thing.rows)
-        if (name == "all" || same_hue_word(row.key(), name)) { picking_ = &thing; picked_ = {row.kept()}; picked_name_ = row.group.empty() ? row.name : row.group + ", " + row.name; return; }
+        if (name == "all" || same_hue_word(row.key(), name)) { picking_ = &thing; picked_ = {row.kept()}; picked_name_ = row.group.empty() ? row.name : row.group + ", " + row.name; hues_seen_ = true; return; }   // no picture was drawn yet, and tend_hues would close it
 }
 
 // Before the interface: a hue that was only looked at goes when the palette is not under the mouse any more.

@@ -1,3 +1,29 @@
+// write_png keeps no alpha. Not packed: one block of the file after the other.
+void write_png_with_alpha(const fs::path& file, const Picture& p) {
+    const auto big = [](std::string& to, std::uint32_t v) { for (int k = 24; k >= 0; k -= 8) to += static_cast<char>(v >> k & 255); };
+    std::string lines, out = "\x89PNG\r\n\x1a\n", head, body = "\x78\x01";
+    for (int y = 0; y < p.height; ++y) lines += '\0', lines.append(reinterpret_cast<const char*>(&p.rgba[std::size_t(y) * p.width * 4]), std::size_t(p.width) * 4);
+    std::uint32_t a = 1, b = 0;
+    for (const unsigned char c : lines) a = (a + c) % 65521, b = (b + a) % 65521;
+    for (std::size_t at = 0; at < lines.size(); at += 65535) {
+        const auto size = static_cast<std::uint16_t>(std::min<std::size_t>(65535, lines.size() - at)), other = static_cast<std::uint16_t>(~size);
+        body += static_cast<char>(at + size == lines.size());
+        for (const auto v : {size, other}) body += static_cast<char>(v & 255), body += static_cast<char>(v >> 8);
+        body.append(lines, at, size);
+    }
+    big(body, b << 16 | a);
+    big(head, p.width), big(head, p.height);
+    head += std::string("\x08\x06\0\0\0", 5);   // 8 bits, RGBA
+    const auto part = [&](const char* name, const std::string& data) {
+        const std::string all = name + data;
+        std::uint32_t crc = ~0u;
+        for (const unsigned char c : all) { crc ^= c; for (int k = 0; k < 8; ++k) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0); }
+        big(out, static_cast<std::uint32_t>(data.size())), out += all, big(out, ~crc);
+    };
+    part("IHDR", head), part("IDAT", body), part("IEND", "");
+    std::ofstream(file, std::ios::binary).write(out.data(), static_cast<std::streamsize>(out.size()));
+}
+
 // The hues: the formula on the card against paint of the same colour, the paint as it is without a hue, files that cannot be read, and what is remembered.
 void test_hues(const fs::path& work) {
     const auto root = work / "hues";
@@ -15,7 +41,7 @@ void test_hues(const fs::path& work) {
                 for (int k = 0; k < 2; ++k) std::copy_n(row[k], 4, &strips.rgba[(std::size_t((n - 1) * 2 + k) * kHueSteps + x) * 4]);
             }
         }
-        write_png(folder / "hues.png", strips);
+        write_png_with_alpha(folder / "hues.png", strips);   // the alpha is the glow of a step
         write(folder / "hues.json", json{{"schema", "uz.hues/1"}, {"steps", 64}, {"families", {{{"id", "blue"}, {"name", "Blue"}, {"name_pt", "Azul"}}}}, {"hues", hues}}.dump());
     };
     make_hues();
@@ -39,6 +65,7 @@ void test_hues(const fs::path& work) {
 
     {   // the formula
         write_glb(work / "green.glb", {20, 200, 20});
+        write_glb(work / "grey.glb", {90, 90, 90});   // no red: flesh is told by the paint, and keeps its wet shine under a hue
         Renderer r;
         const auto seen = [&](const char* file) {
             r.open(load_glb(work / file), true);
@@ -47,10 +74,10 @@ void test_hues(const fs::path& work) {
             r.draw(v, 200, 150);
             return r.read_back(r.drawn());
         };
-        const auto blue = seen("blue.glb"), green = seen("green.glb"), red = seen("red.glb");
+        const auto blue = seen("blue.glb"), green = seen("green.glb"), grey = seen("grey.glb");
         r.hues().take(r, table);
         const float middle = r.model()->materials[0].middle;
-        CHECK(about(middle, .2126f * linear_colour(200) + .7874f * linear_colour(20), 2e-3f));
+        CHECK(about(middle, linear_colour(90), 2e-3f));
         View v;
         v.camera.frame(r.model()->box, Side::Front);
         const auto dyed = [&](int hue, float mid, const fs::path& mask = {}) {
@@ -59,7 +86,7 @@ void test_hues(const fs::path& work) {
             r.draw(v, 200, 150);
             return r.read_back(r.drawn());
         };
-        CHECK(most(red, dyed(0, middle)) == 0);            // hue 0 is the paint, to the byte
+        CHECK(most(grey, dyed(0, middle)) == 0);           // hue 0 is the paint, to the byte
         CHECK(most(blue, dyed(1, middle)) <= 1);           // a hue of one colour is that paint
         CHECK(most(blue, dyed(2, middle * 4)) <= 1);       // two stops under the middle: the shadow of the strip
         CHECK(most(green, dyed(2, middle / 4)) <= 1);
@@ -68,14 +95,14 @@ void test_hues(const fs::path& work) {
         flat(root / "none.png", {0, 0, 0, 0});
         flat(root / "half.png", {128, 0, 0, 0});
         flat(root / "full.png", {255, 0, 0, 0});
-        CHECK(most(red, dyed(1, middle, root / "none.png")) <= 1 && most(blue, dyed(1, middle, root / "full.png")) <= 1);
+        CHECK(most(grey, dyed(1, middle, root / "none.png")) <= 1 && most(blue, dyed(1, middle, root / "full.png")) <= 1);
         const auto half = at(dyed(1, middle, root / "half.png"), 100, 75);
-        CHECK(half.r > at(blue, 100, 75).r + 20 && half.b > at(red, 100, 75).b + 20);
+        CHECK(half.r > at(blue, 100, 75).r + 20 && half.b > at(grey, 100, 75).b + 20);
         CHECK(throws([&] { dyed(1, middle, root / "lost.png"); }));
         r.dye({});
         ++v.dyed;
         r.draw(v, 200, 150);
-        CHECK(r.read_back(r.drawn()).rgba == red.rgba);
+        CHECK(r.read_back(r.drawn()).rgba == grey.rgba);
     }
 
     {   // which rows there are
