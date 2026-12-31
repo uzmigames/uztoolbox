@@ -4,6 +4,7 @@ param(
     [string]$Config = 'Release',
     [Parameter(Mandatory = $true)][string]$ReferencesFixture,
     [Parameter(Mandatory = $true)][string]$AssetsFixture,
+    [Parameter(Mandatory = $true)][string]$FitFixture,
     [string]$Report = '',
     [string]$Package = '')
 # phase28 release qualification (CTest label "release"). Builds nothing: installs the already built configuration to a
@@ -580,6 +581,13 @@ try {
     & $AssetsFixture (Join-Path $ascii 'assembly') | Out-Null
     Check 'fixture.assembly_written' ($LASTEXITCODE -eq 0)
     Copy-Item -LiteralPath (Join-Path $ascii 'assembly/set') -Destination (Join-Path $fixtures 'montagem') -Recurse
+    # A tube to be dressed: the fitting body and a sleeve tied to it.
+    $gear = Join-Path $ascii 'gear'
+    [IO.Directory]::CreateDirectory($gear) | Out-Null
+    & $FitFixture --scene $gear | Out-Null
+    Check 'fixture.gear_written' ($LASTEXITCODE -eq 0)
+    Copy-Item -LiteralPath $gear -Destination (Join-Path $fixtures 'peças') -Recurse
+    Write-Json (Join-Path $fixtures 'peças/como.json') ([ordered]@{ mesh = 'Gear'; body = 'fit'; leave_out = @('head') })
     # A frozen synthetic production log (tests/production, made by make_fixtures.py), never a creature history.
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'production/sequence_review_checkpoint') -Destination (Join-Path $fixtures 'produção') -Recurse
 
@@ -621,6 +629,8 @@ try {
         'references' = @{ op = 'references.readiness'; args = @('--source', "manifest=$(Join-Path $fixtures 'Criatura/Concept/reference-package.json')",
             '--source', "recipe=$(Join-Path $fixtures 'receita.json')"); report = 'referências.json' }
         'assembly'   = @{ op = 'assembly.measure'; args = @('--source', "assembly=$(Join-Path $fixtures 'montagem/assembly.json')"); report = 'montagem.json' }
+        'fit'        = @{ op = 'fit.ties'; args = @('--source', "input=$(Join-Path $fixtures 'peças/gear.uzsource')", '--source',
+            "body=$(Join-Path $fixtures 'peças/body.uzsource')", '--source', "how=$(Join-Path $fixtures 'peças/como.json')"); dir = 'peças' }
         'hair'       = @{ op = 'hair.lod'; args = @('--source', "curves=$(Join-Path $fixtures 'curvas.json')", '--card-ratio', '0.5'); dir = 'cabelo' }
         'export'     = @{ op = 'export.skinned_glb'; args = @('--source', "mesh=$tube", '--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')",
             '--source', "weights=$(Join-Path $pesos 'weights.json')"); dir = 'exportação' }

@@ -563,7 +563,7 @@ if(BUILD_TESTING AND POWERSHELL_EXECUTABLE)
     add_test(NAME release_qualification COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/release_qualification.ps1" -CMake "${CMAKE_COMMAND}"
         -Build "${CMAKE_CURRENT_BINARY_DIR}" -Config $<CONFIG> -ReferencesFixture $<TARGET_FILE:references_tests>
-        -AssetsFixture $<TARGET_FILE:ops_assets_fixture>)
+        -AssetsFixture $<TARGET_FILE:ops_assets_fixture> -FitFixture $<TARGET_FILE:fit_tests>)
     set_tests_properties(release_qualification PROPERTIES TIMEOUT 600 LABELS "release" RUN_SERIAL TRUE)
     # phase28 1.3 security corpus: malformed GLB/glTF, malicious paths, API authentication, planted DLLs.
     add_test(NAME security_corpus COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
