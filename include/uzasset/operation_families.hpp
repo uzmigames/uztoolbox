@@ -18,6 +18,7 @@ Family hair_family();  // src/ops_hair.cpp: hair.contracts, hair.atlas, hair.car
 Family rig_family();  // src/ops_rig.cpp: rig.validate_skeleton, rig.weights, rig.weights_masked, rig.weights_transfer, rig.rom, rig.rom_evidence
 Family export_family();  // src/ops_export.cpp: export.skinned_glb, export.textured_glb, export.skinned_textured_glb
 Family skin_family();  // src/ops_skin.cpp: skin.trim
+Family material_family();  // src/ops_material.cpp: material.merge
 Family fbx_family();  // src/fbx_ops.cpp: export.fbx, import.fbx
 Family blend_family();  // src/blend_ops.cpp: export.blend
 Family blend_import_family();  // src/blend_import_ops.cpp: import.blend

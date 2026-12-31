@@ -628,6 +628,21 @@ try {
         'Objects:  {', ' Geometry: 1, "Geometry::Triangulo", "Mesh" {', '  Vertices: *9 {', '   a: 0,0,0,100,0,0,0,100,0', '  }',
         '  PolygonVertexIndex: *3 {', '   a: 0,1,-3', '  }', ' }', ' Model: 2, "Model::Triangulo", "Mesh" {', '  Version: 232', ' }', '}',
         'Connections:  {', ' C: "OO",2,0', ' C: "OO",1,2', '}'))
+    # The merge smoke: one triangle with normals, UV and a material slot, beside a uzasset.material-merge/1 document.
+    $fusao = Join-Path $fixtures 'fusão ação'
+    [IO.Directory]::CreateDirectory($fusao) | Out-Null
+    [IO.File]::WriteAllLines((Join-Path $fusao 'pano.fbx'), @('; FBX 7.4.0 project file', 'FBXHeaderExtension:  {', ' FBXHeaderVersion: 1003', ' FBXVersion: 7400', '}',
+        'GlobalSettings:  {', ' Version: 1000', ' Properties70:  {', (& $axis 'UpAxis' 1), (& $axis 'UpAxisSign' 1), (& $axis 'FrontAxis' 2),
+        (& $axis 'FrontAxisSign' 1), (& $axis 'CoordAxis' 0), (& $axis 'CoordAxisSign' 1), '  P: "UnitScaleFactor", "double", "Number", "",1', ' }', '}',
+        'Objects:  {', ' Geometry: 1, "Geometry::Pano", "Mesh" {', '  Vertices: *9 {', '   a: 0,0,0,100,0,0,0,100,0', '  }', '  PolygonVertexIndex: *3 {', '   a: 0,1,-3', '  }',
+        '  LayerElementNormal: 0 {', '   MappingInformationType: "ByPolygonVertex"', '   ReferenceInformationType: "Direct"', '   Normals: *9 {', '    a: 0,0,1,0,0,1,0,0,1', '   }', '  }',
+        '  LayerElementUV: 0 {', '   Name: "UVMap"', '   MappingInformationType: "ByPolygonVertex"', '   ReferenceInformationType: "Direct"', '   UV: *6 {', '    a: 0,0,1,0,0,1', '   }', '  }',
+        '  LayerElementMaterial: 0 {', '   MappingInformationType: "AllSame"', '   ReferenceInformationType: "IndexToDirect"', '   Materials: *1 {', '    a: 0', '   }', '  }',
+        '  Layer: 0 {', '   LayerElement:  {', '    Type: "LayerElementNormal"', '    TypedIndex: 0', '   }', '   LayerElement:  {', '    Type: "LayerElementUV"', '    TypedIndex: 0', '   }',
+        '   LayerElement:  {', '    Type: "LayerElementMaterial"', '    TypedIndex: 0', '   }', '  }', ' }', ' Model: 2, "Model::Pano", "Mesh" {', '  Version: 232', ' }',
+        ' Material: 3, "Material::Pano", "" {', '  Version: 102', ' }', '}', 'Connections:  {', ' C: "OO",2,0', ' C: "OO",1,2', ' C: "OO",3,2', '}'))
+    Write-Json (Join-Path $fusao 'fusão.json') ([ordered]@{ schema = 'uzasset.material-merge/1'; name = 'pano'; sheet = [ordered]@{ size = 256 }
+        materials = [ordered]@{ Pano = [ordered]@{ size = @(64, 64) } }; pieces = @([ordered]@{ id = 'Pano'; levels = @('pano.fbx') }) })
     # One operation per registered namespace; each must complete (exit 0 clean, or 2 diagnostics found) and publish
     # its report. The grid uses the UDIM convention every operation reads (glTF v = 1 - v_udim; asset.inspect too since
     # 2026-10-20). Exit 2 still counts: a smoke run proves execution and publication, not a clean asset.
@@ -648,6 +663,7 @@ try {
         'import'     = @{ op = 'import.fbx'; args = @($triangle); dir = 'importação' }
         'rig'        = @{ op = 'rig.validate_skeleton'; args = @('--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')"); report = 'esqueleto.json' }
         'skin'       = @{ op = 'skin.trim'; args = @('--source', "manifest=$(Join-Path $recorte 'recorte.json')"); dir = 'recorte' }
+        'material'   = @{ op = 'material.merge'; args = @('--source', "manifest=$(Join-Path $fusao 'fusão.json')", '--threads', '1'); dir = 'fusão' }
         'delivery'   = @{ op = 'delivery.consolidate'; args = @('--source', "manifest=$(Join-Path $entrega 'entrega.json')"); dir = 'entrega' }
         'production' = @{ op = 'production.inspect'; args = @('--source', "log=$(Join-Path $fixtures 'produção/Creatures/Undead/Ghoul/Project/production.json')",
             '--evaluation-unix-s', '1792000000'); report = 'produção.json' }

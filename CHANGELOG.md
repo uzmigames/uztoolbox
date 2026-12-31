@@ -10,6 +10,10 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Added
 
+- **One material for several pieces:** `material.merge` joins pieces and materials into one mesh with one material, on one skeleton, with the old UV
+  beside the new in the meshes of a plan from which `UzPainter.exe merge` paints the maps ([docs/material-merge.md](docs/material-merge.md)).
+- **Packer of UV islands:** `uv::pack_clusters` lays the islands of several sources, over all their levels of detail, into one sheet
+  ([docs/uv.md](docs/uv.md)).
 - **Few bones in each worn piece:** `skin.trim` writes a skinned piece, all its levels alike, with the bones it uses, their parents and the ones named
   to stay, and joins the bones of an outfit by name; `export.fbx --trim-bones` does it for one document ([docs/skin-trim.md](docs/skin-trim.md)).
 - **One mesh on every body:** `fit.ties` and `fit.shape` bring a piece of equipment that was made on one body to the others with the same points,

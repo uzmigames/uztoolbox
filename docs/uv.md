@@ -16,6 +16,23 @@ thresholds are those of `Pipeline/uv/validate_uv_mesh.py` in Assets3D, compared 
 - Stretch and density: weighted by area; percentiles rounded to 0.0001.
 - `uv.islands` is another measure: local density in the worst direction, UDIM tiles and materials apart, on a GLB.
 
+## The packer of several sources: `uzasset/uv_pack.hpp` (`src/uv_pack.cpp`, tested by `uv_pack_tests`)
+
+`uv::pack_clusters` lays the UV of several sources, over all their levels of detail, into one square sheet. `material.merge` uses it.
+It takes triangles in texels of the old maps and gives each cluster one scale, quarter turns and an offset; it never mirrors.
+
+- Cluster: triangles of one source, of any level, that share a UV point (to 1/256 texel) or overlap in the old UV by more than
+  1/100 texel. So all levels keep one layout, and mirrored halves keep sharing their texels. Triangles without area go with the
+  triangle they touch.
+- Scale: one per source, `min(k * weight / texels_per_cm, 1)`: never more texels than the source has. The largest `k` that fits is
+  searched to 0.3 %. At scale 1 the offsets are whole texels.
+- Place: on cells of 1 texel up to a sheet of 2048 and of 2 texels above. A cell is taken when a triangle touches it, and the
+  gutter is a disc around it; half of it stays free at the border. The largest shape comes first, in the lowest free place, holes
+  included. Two orders (area, longest side) times two choices of the turn (lowest top edge, lowest row); the first that fits counts.
+- The result has the same bytes with any number of threads. When nothing fits, the error names the clusters, the gutter and the sheet.
+- The Destrier with the Moon saddle and bridle (297,760 triangles in four levels, 397 clusters, sheet 4096, gutter 16): 77.8 % of the
+  texels used, 9.69 texels/cm on every part, 7.8 s with 2 threads. The coarse levels join no islands.
+
 ## UV operation family (`src/ops_uv.cpp`, tested by `uv_charts_tests` and `ops_uv_integration`)
 
 Library in `uzasset/uv_charts.hpp`. Each operation writes one GLB only when its verification passes, and reports
