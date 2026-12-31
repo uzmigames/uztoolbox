@@ -136,20 +136,25 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     const float3 geometric = normalize(i.normal) * side;
     float3 n = geometric;
     [branch] if (maps & MAP_EYE) return float4(many_eye(i, geometric), 1);
-    [branch] if (maps & MAP_HAIR) return float4(many_hair(i, normalize(i.normal), albedo.rgb), maps & MAP_OVER ? albedo.a : 1);
+    float rough = roughness, metal = metallic, occlusion = 1;
+    float3 dyed = 0;
+    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if (maps & MAP_HAIR) return float4(many_hair(i, normalize(i.normal), albedo.rgb) + dyed, maps & MAP_OVER ? albedo.a : 1);
     if (maps & MAP_NORMAL) {
         const float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
         const float2 m = relief_of(i.uv);
         n = normalize(t * side * m.x + b * side * m.y + geometric * sqrt(saturate(1 - dot(m, m))));
     }
-    float rough = roughness, metal = metallic, occlusion = 1;
     if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) occlusion = aoMap.Sample(aniso, i.uv).r;
     [branch] if (maps & MAP_TILED) lay_stone(i.at, geometric, i.uv, albedo.rgb, rough, occlusion, n);
+    const float3 painted = albedo.rgb;
+    const float bare = metal;
+    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
     const float3 bend = max(abs(ddx(geometric)), abs(ddy(geometric)));
     rough = min(max(rough, 0.0525) + max(bend.x, max(bend.y, bend.z)), 1);
 
-    const float skin = maps & MAP_SKIN ? skin_here(albedo.rgb, metal) : 0, nv = saturate(dot(n, viewDir));
+    const float skin = maps & MAP_SKIN ? skin_here(painted, bare) : 0, nv = saturate(dot(n, viewDir));
     const float3 diffuse = albedo.rgb * (1 - metal), f0 = lerp(0.04, albedo.rgb, metal);
     // skin: the light that went in is there already; the finest relief is laid on it by what all lamps together give with and without it
     float3 smooth_ = geometric, bright = n;
@@ -162,7 +167,7 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     const float below = lerp(around.x, around.y, n.y * .5 + .5);
     float3 color = below * diffuse * occlusion, shine = 0;
     float fine = PI * below, coarse = PI * lerp(around.x, around.y, smooth_.y * .5 + .5);
-    const float flesh = maps & MAP_THIN ? lineColor.x * smoothstep(.45, .75, 1 - albedo.g / max(albedo.r, 1e-4)) : 0;
+    const float flesh = maps & MAP_THIN ? lineColor.x * smoothstep(.45, .75, 1 - painted.g / max(painted.r, 1e-4)) : 0;
     [loop] for (int k = 0; k < (int)many.x; ++k) {
         const Panel l = panels[k];
         if (l.rest <= 0) continue;
@@ -201,7 +206,7 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     }
     float3 glow = emissive;
     if (maps & MAP_EMISSIVE) glow *= emissiveMap.Sample(aniso, i.uv).rgb;
-    return float4(max(color + glow, 0), maps & MAP_OVER ? albedo.a : 1);
+    return float4(max(color + glow + dyed, 0), maps & MAP_OVER ? albedo.a : 1);
 }
 // The depth of all this alone, before it is lit: the same places, cut and torn the same.
 void PSManyCut(Lit i) { if (maps & MAP_COLOR) clip(baseMap.Sample(aniso, i.uv).a * baseColor.a - alphaCutoff); }

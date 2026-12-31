@@ -189,9 +189,12 @@ float4 PSBody(Body i) : SV_Target {
 cbuffer Part : BLOCK(1) {
     float4 tint;
     float cutoff, strands, metal, roughness;
-    float has_normal, has_orm;
-    float2 spare_;
+    float has_normal, has_orm, dyed;
+    float spare_;
+    uint4 hues;
+    float4 middles;
 };
+#include "hue.hlsli"
 struct Cast { float4 at : SV_Position; float2 uv : UV; };
 Cast VSFigureShadow(float3 place : PLACE, float4 normal : NORMAL, float2 uv : UV, uint4 b : BONES, float4 w : WEIGHTS) {
     Cast o;
@@ -222,7 +225,8 @@ Torn PSFigure(Body i) {
     xy.y *= -normal_way;                                                   // these maps have green up
     float3 m = float3(xy, sqrt(saturate(1 - dot(xy, xy))));
     float3 n = normalize(t * scale * m.x + s * scale * m.y + flat_ * m.z);
-    float3 orm = lerp(float3(1, 1, 1), orm_map.Sample(smooth_repeat, i.uv).rgb, has_orm) * float3(1, roughness, metal);
+    float3 orm = lerp(float3(1, 1, 1), orm_map.Sample(smooth_repeat, i.uv).rgb, has_orm) * float3(1, roughness, metal), own_light = 0;
+    [branch] if (dyed > 0) own_light = hued(dyeMask.Sample(smooth_repeat, i.uv), seen.rgb, orm.g, orm.b);
     float rough = clamp(orm.g, strands > .5 ? .55 : .12, 1), closed = orm.r;
     float3 f0 = lerp(float3(.04, .04, .04), seen.rgb, orm.b), colour = seen.rgb * (1 - orm.b);
     float light = shade(i.place, flat_, i.at.xy);
@@ -233,7 +237,7 @@ Torn PSFigure(Body i) {
     float3 r = reflect(-v, n);
     float grazing = pow(1 - saturate(dot(n, v)), 5);
     out_ += lerp(sky(r), sky_light(r), rough) * (f0 + (1 - rough) * .6 * grazing) * closed * (1 - strands);
-    o.color = float4(far_away(out_, i.place), 1);
+    o.color = float4(far_away(out_ + own_light, i.place), 1);
     return o;
 }
 

@@ -20,8 +20,9 @@ cbuffer Object : BLOCK(1) {
     float3 emissive;    float alphaCutoff;
     float metallic;     float roughness;       uint maps;         uint boneBase;
     float4 lineColor;                          // lines, blur direction (xy) and image channel mask
+    uint4 hues;         float4 middles;        // hue.hlsli
 };
-static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64, MAP_EYE = 128, MAP_HAIR = 256, MAP_STRAND = 4096, MAP_OVER = 8192, MAP_THIN = 16384, MAP_FABRIC = 32768;
+static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64, MAP_EYE = 128, MAP_HAIR = 256, MAP_STRAND = 4096, MAP_OVER = 8192, MAP_THIN = 16384, MAP_FABRIC = 32768, MAP_DYE = 65536;
 static const float PI = 3.14159265358979;
 
 struct Bone { float4 r0, r1, r2; };
@@ -39,6 +40,7 @@ SamplerState bilinear : register(s1);  // clamp
 #include "skin.hlsli"
 #include "eye.hlsli"
 #include "hair.hlsli"
+#include "hue.hlsli"
 
 struct VertexIn {
     float3 pos : POSITION; float3 normal : NORMAL; float4 tangent : TANGENT; float2 uv : TEXCOORD;
@@ -275,7 +277,10 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float3 geometric = normalize(i.normal) * side, n = geometric;
     [branch] if (maps & MAP_EYE) return float4(encode(eye_in_studio(i, geometric)), 1);
     const float over = !(maps & MAP_OVER) ? 1 : gather.x > 0 ? albedo.a : 1 - encode((1 - albedo.a).xxx).x;   // alpha is told for linear light; this picture is encoded already
-    [branch] if (maps & MAP_HAIR) return float4(encode(hair_in_studio(i, normalize(i.normal), albedo.rgb)), over);   // its two faces have the light of the lock already
+    float rough = roughness, metal = metallic, occlusion = 1;
+    float3 dyed = 0;
+    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if (maps & MAP_HAIR) return float4(encode(hair_in_studio(i, normalize(i.normal), albedo.rgb) + dyed * (gather.x > 0 ? lamp.x : 1)), over);   // its two faces have the light of the lock already
     if (maps & MAP_NORMAL) {
         float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
         float3 m;
@@ -283,10 +288,12 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
         m.z = sqrt(saturate(1 - dot(m.xy, m.xy)));
         n = normalize(t * side * m.x + b * side * m.y + geometric * m.z);
     }
-    float rough = roughness, metal = metallic, occlusion = 1;
     if (maps & MAP_ORM) { float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
     if (maps & MAP_AO) occlusion = aoMap.Sample(aniso, i.uv).r;
     [branch] if (maps & MAP_TILED) lay_stone(i.at, geometric, i.uv, albedo.rgb, rough, occlusion, n);
+    const float3 painted = albedo.rgb;   // what is skin and what is flesh is told by the paint, not by the hue on it
+    const float bare = metal;
+    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
     float3 bend = max(abs(ddx(geometric)), abs(ddy(geometric)));
     rough = min(max(rough, 0.0525) + max(bend.x, max(bend.y, bend.z)), 1);
 
@@ -304,14 +311,15 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     [branch] if (gather.x > 0) { key *= lerp(1, occlusion, .6); F *= gather.w; }   // hollows that are finer than the shadows
     const bool fabric = maps & MAP_FABRIC && gather.x <= 0;
     float3 color = key * (diffuse / PI + D * V * F) + lerp(fabric ? FABRIC_FLOOR : floorFill, fabric ? FABRIC_SKY : sky, n.y * 0.5 + 0.5) * diffuse * occlusion;
-    [branch] if (maps & MAP_SKIN) color = lerp(color, skin_in_studio(i, geometric, n, albedo.rgb, rough, occlusion), skin_here(albedo.rgb, metal));
+    [branch] if (maps & MAP_SKIN) color = lerp(color, skin_in_studio(i, geometric, n, albedo.rgb, rough, occlusion), skin_here(painted, bare));
     [branch] if (maps & MAP_THIN) {   // a membrane before a lamp of the studio, where its colour is that of flesh and not of the bones in it; lineColor.x: how much comes through
         const float before = shadowMap.SampleLevel(bilinear, float2(i.shadow.x * .5 + .5, .5 - i.shadow.y * .5), 0).x, metre = length(float3(lightViewProj._m02, lightViewProj._m12, lightViewProj._m22));
-        const float flesh = smoothstep(.45, .75, 1 - albedo.g / max(albedo.r, 1e-4));
+        const float flesh = smoothstep(.45, .75, 1 - painted.g / max(painted.r, 1e-4));
         color += keyIrradiance / PI * lineColor.x * flesh * saturate(-dot(geometric, keyDir)) * exp(-max(i.shadow.z - before, 0) / metre / .008) * albedo.rgb * sqrt(saturate(albedo.rgb / max(albedo.r, 1e-4)));
     }
     float3 glow = emissive;
     if (maps & MAP_EMISSIVE) glow *= emissiveMap.Sample(aniso, i.uv).rgb;
+    glow += dyed;
     [branch] if (gather.x > 0) glow *= lamp.x;   // once, not with every lamp
     return float4(encode(color + glow), over);
 }

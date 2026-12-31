@@ -340,6 +340,10 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     [branch] if (maps & MAP_TILED) lay_stone(i.at, smooth_, i.uv, albedo.rgb, rough, hollow, n);
     const float3 atX = ddx(i.at), atY = ddy(i.at);
     [branch] if (pictures > 0 && ownGround > 0 && (maps & (MAP_COLOR | MAP_TILED)) == MAP_COLOR) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
+    const float3 painted = albedo.rgb;
+    const float bare = metal;
+    float3 dyed = 0;
+    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
     const float3 bendX = ddx(n), bendY = ddy(n);   // relief finer than a pixel makes a surface rougher, not full of sparks (Tokuyoshi and Kaplanyan 2019)
     rough = max(rough, .06);
     rough = sqrt(sqrt(saturate(rough * rough * rough * rough + min(.5 * (dot(bendX, bendX) + dot(bendY, bendY)), .18))));
@@ -374,10 +378,10 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     }
     [branch] if (ball) light = on_eye(i, smooth_, v, parts, back.rgb, back.a, u.x);
     [branch] if (strands) light = on_hair(i, normalize(i.normal), v, albedo.rgb, hollow, parts, back.rgb, u.x);
-    [branch] if (maps & MAP_SKIN) light = lerp(light, on_skin(i.at, smooth_, n, v, albedo.rgb, rough, hollow, parts, back.rgb, u.x, i.clip.xy, skin_mirrors(i.uv)), skin_here(albedo.rgb, metal));
+    [branch] if (maps & MAP_SKIN) light = lerp(light, on_skin(i.at, smooth_, n, v, albedo.rgb, rough, hollow, parts, back.rgb, u.x, i.clip.xy, skin_mirrors(i.uv)), skin_here(painted, bare));
     float3 shine = emissive * glow;
     if (maps & MAP_EMISSIVE) shine *= emissiveMap.Sample(aniso, i.uv).rgb;
-    return float4(min(max(hazed(light + shine, i.at), 0), 2000), 1);
+    return float4(min(max(hazed(light + shine + dyed * glow, i.at), 0), 2000), 1);
 }
 
 // ---- the ground and the sky behind it

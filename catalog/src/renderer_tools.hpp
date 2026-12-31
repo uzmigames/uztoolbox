@@ -29,9 +29,10 @@ struct ObjectData {
     DirectX::XMFLOAT3 emissive{0, 0, 0}; float cutoff = 0;
     float metallic = 0, roughness = 1; unsigned maps = 0, bone_base = 0;
     DirectX::XMFLOAT4 line{0, 0, 0, 0};
+    unsigned hues[4]{}; float middles[4]{};   // hue.hlsli
 };
 
-constexpr unsigned kSkin = 32, kTiled = 64, kEye = 128, kHair = 256, kStrand = 4096, kOver = 8192, kMembrane = 16384, kFabric = 32768;   // MAP_SKIN and those after it in shaders.hlsl, beside the maps in ObjectData::maps
+constexpr unsigned kSkin = 32, kTiled = 64, kEye = 128, kHair = 256, kStrand = 4096, kOver = 8192, kMembrane = 16384, kFabric = 32768, kDye = 65536;   // MAP_SKIN and those after it in shaders.hlsl, beside the maps in ObjectData::maps
 
 constexpr unsigned kLeaf = 512;   // MAP_LEAF of leaf.hlsli, for the mode "render" alone
 

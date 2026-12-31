@@ -21,7 +21,7 @@ namespace catalog {
 namespace {
 
 constexpr int kShadow = 2048;
-struct ArenaPart { float tint[4]; float cutoff, strands, metal, rough; float has_normal, has_orm, spare[2]; };
+struct ArenaPart { float tint[4]; float cutoff, strands, metal, rough; float has_normal, has_orm, dyed, spare; unsigned hues[4]; float middles[4]; };
 constexpr float kNearReachWide = 3.6f;   // with a horse in it
 constexpr float kNearReach = 2.6f, kFarReach = 34, kNear = .08f, kFar = 420;
 
@@ -252,7 +252,7 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
             c->vertex_shader(shadow ? vs_figure_shadow_ : vs_body_);
             for (const auto& d : card.drawn) {
                 const auto& p = card.parts[d.part];
-                ArenaPart set{{p.tint[0], p.tint[1], p.tint[2], p.tint[3]}, p.cutoff, p.strands, p.metal, p.rough, p.normal >= 0 ? 1.f : 0.f, p.orm >= 0 ? 1.f : 0.f, {}};
+                ArenaPart set{{p.tint[0], p.tint[1], p.tint[2], p.tint[3]}, p.cutoff, p.strands, p.metal, p.rough, p.normal >= 0 ? 1.f : 0.f, p.orm >= 0 ? 1.f : 0.f};
                 c->write(part_, &set, sizeof set);
                 c->resources(1, d.maps);
                 c->pixel_shader(shadow ? p.cutoff > 0 ? static_cast<gpu::Shader*>(ps_figure_shadow_) : nullptr : static_cast<gpu::Shader*>(ps_figure_));
