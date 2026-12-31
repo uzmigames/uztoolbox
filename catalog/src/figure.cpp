@@ -41,22 +41,14 @@ FigureMesh::Part part_of(const Material& look) {
     return part;
 }
 
-FigureFile load_figure(const std::filesystem::path& glb) {
-    FigureFile out;
-    out.model = std::make_shared<FigureModel>();
-    auto& f = *out.model;
-    f.name = glb.stem().string();
-    f.model = load_glb(glb);
-    auto& m = f.model;
-    if (m.clips.empty()) throw std::runtime_error(f.name + " has no clips");
-
+FigureMesh mesh_of(const Model& m, std::vector<FigureModel::Bone>& bones, const std::string& name) {
     // the bones of all skins in one row, and the vertices counted from there
     std::vector<unsigned> base(m.skins.size());
     for (std::size_t s = 0; s < m.skins.size(); ++s) {
-        base[s] = static_cast<unsigned>(f.bones.size());
-        for (std::size_t j = 0; j < m.skins[s].joints.size(); ++j) f.bones.push_back({m.skins[s].joints[j], m.skins[s].inverse_bind[j]});
+        base[s] = static_cast<unsigned>(bones.size());
+        for (std::size_t j = 0; j < m.skins[s].joints.size(); ++j) bones.push_back({m.skins[s].joints[j], m.skins[s].inverse_bind[j]});
     }
-    auto& mesh = out.mesh;
+    FigureMesh mesh;
     const auto unworn = unworn_of(m);
     for (std::size_t k = 0; k < m.draws.size(); ++k) {
         const auto& d = m.draws[k];
@@ -64,9 +56,9 @@ FigureFile load_figure(const std::filesystem::path& glb) {
         unsigned first = 0;
         if (d.skin >= 0) first = base[d.skin];
         else {
-            first = static_cast<unsigned>(f.bones.size());
-            f.bones.push_back({d.node, {}});
-            XMStoreFloat4x4(&f.bones.back().inverse_bind, XMMatrixIdentity());
+            first = static_cast<unsigned>(bones.size());
+            bones.push_back({d.node, {}});
+            XMStoreFloat4x4(&bones.back().inverse_bind, XMMatrixIdentity());
         }
         const auto& look = m.materials[d.material];
         auto part = part_of(look);
@@ -88,7 +80,7 @@ FigureFile load_figure(const std::filesystem::path& glb) {
             for (int k = 0; k < 4; ++k) {
                 const int weight = d.skin < 0 ? (k ? 0 : 255) : (v.weights[k] + 128) / 257;
                 const unsigned bone = first + (d.skin < 0 ? 0 : v.joints[k]);
-                if (weight && bone > 65535) throw std::runtime_error(f.name + " has more than 65536 bones");   // mounts_pack.py reads this number in the program
+                if (weight && bone > 65535) throw std::runtime_error(name + " has more than 65536 bones");   // mounts_pack.py reads this number in the program
                 to.bones[k] = static_cast<std::uint16_t>(weight ? bone : 0);
                 to.weights[k] = static_cast<std::uint8_t>(weight);
                 left -= weight;
@@ -99,6 +91,20 @@ FigureFile load_figure(const std::filesystem::path& glb) {
         }
         mesh.parts.push_back(part);
     }
+    return mesh;
+}
+
+FigureFile load_figure(const std::filesystem::path& glb) {
+    FigureFile out;
+    out.model = std::make_shared<FigureModel>();
+    auto& f = *out.model;
+    f.name = glb.stem().string();
+    f.model = load_glb(glb);
+    auto& m = f.model;
+    if (m.clips.empty()) throw std::runtime_error(f.name + " has no clips");
+
+    out.mesh = mesh_of(m, f.bones, f.name);
+    auto& mesh = out.mesh;
     f.rein = rein_of(f, mesh);
     f.hang = hang_of(f, mesh);
     mesh.images = std::move(m.images);

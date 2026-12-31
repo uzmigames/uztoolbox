@@ -17,6 +17,7 @@ class Arena {
 public:
     explicit Arena(Renderer& renderer);
     void set_body(const Skeleton& skeleton, const BodyMesh& body, const std::map<std::string, Picture>& maps);
+    void show_body(const std::vector<std::uint32_t>& indices);   // only these triangles of it: the rest is under armour
     void set_world(const Blockout& world);
     void set_figure(const std::string& name, const FigureMesh& mesh, std::size_t bones);   // throws what the card says
     void wear(const std::string& name, const std::map<std::string, std::string>& worn);   // "saddle" -> "Pack"; what the figure does not have stays with its own

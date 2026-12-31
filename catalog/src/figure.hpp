@@ -38,6 +38,7 @@ struct FigureMesh {   // what goes to the card
 };
 struct FigureFile { std::shared_ptr<FigureModel> model; FigureMesh mesh; };
 FigureMesh::Part part_of(const Material& look);   // how it is shown; not yet which triangles
+FigureMesh mesh_of(const Model& m, std::vector<FigureModel::Bone>& bones, const std::string& name);   // without its pictures; the bones of all its skins in one row
 FigureFile load_figure(const std::filesystem::path& glb);   // throws std::runtime_error
 
 // What it plays, and where it stands. From one clip into the next like Animator: the difference to what was shown fades.

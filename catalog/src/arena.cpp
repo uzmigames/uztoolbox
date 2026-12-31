@@ -94,6 +94,11 @@ void Arena::set_body(const Skeleton& skeleton, const BodyMesh& body, const std::
     orm_ = renderer_->upload(maps.at("orm"), Texel::Data, true);
 }
 
+void Arena::show_body(const std::vector<std::uint32_t>& indices) {
+    body_count_ = static_cast<unsigned>(indices.size());
+    if (body_count_) body_indices_ = renderer_->device()->buffer(indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, indices.data());
+}
+
 void Arena::set_figure(const std::string& name, const FigureMesh& mesh, std::size_t bones) {
     auto* d = renderer_->device();
     OnCard f;

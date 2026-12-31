@@ -1,0 +1,76 @@
+// A finished set of armour on the body of the room of the animations: Outfits/outfits.json lists them, Project/outfit.py of the animations makes each out of the folder of a set.
+// Every slot brings only the bones that move it, and they are looked up by name. What no clip knows is worked out here: plates that follow a joint by a share, a cape that is cloth, a chain that hangs.
+#pragma once
+#include "cloth.hpp"
+#include "figure.hpp"
+#include "motion.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace catalog {
+
+struct OutfitRow { std::string id, name, body, file, picture; };
+std::vector<OutfitRow> read_outfits(const std::filesystem::path& table);   // none: empty; throws std::runtime_error
+
+struct Rigid {   // where something is taken: turned, then moved
+    Quat turn{0, 0, 0, 1};
+    Vec3 at;
+    Vec3 operator*(const Vec3& p) const { return turn * p + at; }
+    Rigid operator*(const Rigid& first) const { return {turn * first.turn, turn * first.at + at}; }
+    Rigid back() const { const Quat q = turns::back(turn); return {q, q * at * -1.f}; }
+};
+
+struct ArmourSet {
+    struct Bone { std::string name; Rigid from_rest; };        // from the pose it is bound in into its own axes
+    struct Helper { int bone = 0, parent = 0, of = 0; Vec3 at, along; bool roll = true; float share[3]{}, least[3]{}, most[3]{}; };   // a share of the turn of `of` against `parent`; without roll only its swing
+    struct Hang { int bone = 0, parent = 0; Vec3 at; float share = 1, most = 1; };                                                  // goes back to upright by a share
+    struct Column { std::vector<int> bones; std::vector<Vec3> points; };   // one point more than bones: the hem
+    struct Flap { int parent = 0; std::vector<Column> columns; };          // a sheet of cloth between chains that hang side by side
+    struct Round { std::string bone; Vec3 from, to; float radius = 0; };   // in the axes of the bone
+    std::vector<Bone> bones;
+    std::vector<Helper> helpers;
+    std::vector<Hang> hangs;
+    std::vector<Flap> flaps;
+    std::vector<Round> rounds, mount_rounds;                   // what the cloth lies on: the body, and the animal under it
+    float mass = .45f, friction = .4f, thickness = .006f, damping = .02f, along = 0;   // along: share of the body's own way that the cloth is simply taken with
+    int substeps = 4;
+    std::vector<std::pair<unsigned, unsigned>> skin;           // triangles of the body that are still seen: first, count
+    unsigned skin_of = 0;                                      // of so many
+    FigureMesh mesh;                                           // until it is on the card
+    std::vector<int> drawn;                                    // the bones as its vertices count them, into `bones`
+};
+std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb);   // with the .json beside it; throws std::runtime_error
+std::vector<std::uint32_t> skin_left(const ArmourSet& outfit, const std::vector<std::uint32_t>& body);   // indices; throws when it was made for another body
+
+class Dressed {   // one that wears it
+public:
+    Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skeleton);   // throws when a bone is neither the skeleton's nor worked out here
+    struct Place { Vec3 at; Quat turn; };
+    // The body stands so now, `seconds` after the last time. mount: where the bones of mount_rounds are, empty: none. wind: metres a second.
+    void pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);
+    void start_again() { fresh_ = true; }
+    const std::vector<Matrix34>& matrices() const { return matrices_; }
+    const Rigid& worn(int bone) const { return worn_[bone]; }
+    const ArmourSet& outfit() const { return *outfit_; }
+
+private:
+    struct State { std::vector<Rigid> parents; std::vector<std::pair<Vec3, Vec3>> rounds; };
+    void aim(const State& state, std::size_t flap, Cloth::Pose& pose) const;
+    void step(const State& to, const Vec3& wind);
+    void fall(const State& now, float seconds, const Vec3& wind);
+    std::shared_ptr<const ArmourSet> outfit_;
+    std::vector<int> of_body_, round_of_;                      // into the skeleton, -1: worked out here
+    std::vector<Rigid> worn_;
+    std::vector<Matrix34> matrices_;
+    std::vector<std::vector<Vec3>> rest_;                      // the points of each cloth, a fine net between those of the chains
+    std::vector<Cloth> cloths_;
+    std::vector<Cloth::Pose> aimed_;
+    State last_, held_;                                        // as shown last, and at the last step of the cloth
+    bool fresh_ = true, mounted_ = false;
+    float left_ = 0, clock_ = 0;
+};
+
+}  // namespace catalog

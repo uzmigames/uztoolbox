@@ -30,7 +30,7 @@ FigureMesh load_arm(const std::filesystem::path& glb);           // all of it on
 Picture arm_tile(const FigureMesh& mesh, int side);              // small, on nothing; without the card, for the thread of the files
 
 struct Hands {   // what was chosen: the body and the ids
-    std::string body = "Male", weapon, offhand;
+    std::string body = "Male", weapon, offhand, outfit;
     bool operator==(const Hands&) const = default;
 };
 

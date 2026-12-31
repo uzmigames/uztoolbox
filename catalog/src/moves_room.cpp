@@ -158,12 +158,25 @@ std::vector<TileRow> MovesRoom::rows() const {
     return out;
 }
 
+static std::vector<Option> tiles_of(const std::vector<OutfitRow>& rows, const std::string& body, const std::filesystem::path& folder) {
+    std::vector<Option> out;
+    for (const auto& r : rows) if (r.body == body) {
+        const auto picture = (folder / "Outfits" / std::filesystem::path(std::u8string(r.picture.begin(), r.picture.end()))).u8string();
+        out.push_back({r.name, r.picture.empty() ? "" : std::string(picture.begin(), picture.end())});
+    }
+    return out;
+}
+
 std::vector<TileRow> MovesRoom::hand_rows() const {
     std::vector<TileRow> out;
     if (!ready() || (mode_ == Mode::Game && held_)) return out;
     if (body_tiles_.size() > 1) out.push_back({"Body", &body_tiles_, hands_.body, false});
     const auto* weapon = arm(false);
     const auto* other = arm(true);
+    if (!outfit_tiles_.empty()) {
+        const auto it = std::ranges::find(outfits_, hands_.outfit, &OutfitRow::id);
+        out.push_back({"Armour", &outfit_tiles_, it == outfits_.end() ? "" : it->name});
+    }
     if (!weapon_tiles_.empty()) out.push_back({"Weapon", &weapon_tiles_, weapon ? weapon->name : ""});
     if (!offhand_tiles_.empty() && !(weapon && weapon->hands > 1)) out.push_back({"Off hand", &offhand_tiles_, other ? other->name : ""});
     if (mode_ == Mode::Clip && !out.empty() && !legs_tiles_.empty()) {
@@ -177,6 +190,12 @@ void MovesRoom::pick(const std::string& row, const std::string& label) {
     if (row == "Legs") {
         const auto it = std::ranges::find(legs_tiles_, label, &Option::label);
         return set_legs(it == legs_tiles_.end() ? "" : legs_ids_[it - legs_tiles_.begin()]);
+    }
+    if (row == "Armour") {
+        auto next = hands_;
+        const auto found = std::ranges::find(outfits_, label, &OutfitRow::name);
+        next.outfit = found == outfits_.end() ? "" : found->id;
+        return arm_with(std::move(next));
     }
     if (row == "Body" || row == "Weapon" || row == "Off hand") {
         auto next = hands_;
@@ -263,6 +282,14 @@ void MovesRoom::arm_with(Hands next, bool at_once) {
         }
         if (next.body == "Female" && body_file(next.body) == "body.bin") throw std::runtime_error("there is no body of the woman: Pack/body_female.bin");
     }
+    if (at_once) {
+        auto got = read_wardrobe(next.outfit);
+        if (!got.wrong.empty()) throw std::runtime_error(got.wrong);
+        next.outfit = got.id;
+        take_wardrobe(got);
+    }
+    if (const auto it = std::ranges::find(outfits_, next.outfit, &OutfitRow::id); it != outfits_.end() && it->body != next.body) next.outfit.clear();   // it does not fit the other body
+    outfit_tiles_ = tiles_of(outfits_, next.body, folder_);
     const bool other = next.body != body_shown_;
     hands_ = chosen = std::move(next);
     to_the_hold();
@@ -334,6 +361,104 @@ void MovesRoom::watch_arms() {
         auto got = std::make_shared<Armory>(read_armory(folder, tiles));
         return [this, got] { arming_ = false; take_armory(*got); };
     });
+}
+
+
+MovesRoom::Wardrobe MovesRoom::read_wardrobe(const std::string& id) const {
+    Wardrobe got;
+    try {
+        got.rows = read_outfits(folder_ / "Outfits/outfits.json");
+        if (id.empty()) return got;
+        const auto it = std::ranges::find_if(got.rows, [&](const OutfitRow& r) { return same_piece(r.id, id) || same_piece(r.name, id); });
+        if (it == got.rows.end()) throw std::runtime_error("no set of armour is called " + id);
+        got.id = it->id;
+        got.outfit = load_armour_set(folder_ / "Outfits" / std::filesystem::path(std::u8string(it->file.begin(), it->file.end())));
+    } catch (const std::exception& e) { got.wrong = e.what(); }
+    return got;
+}
+
+void MovesRoom::take_wardrobe(Wardrobe& got) {
+    outfits_wrong_ = got.wrong;
+    if (!got.rows.empty() || got.wrong.empty()) outfits_ = std::move(got.rows);
+    outfit_tiles_ = tiles_of(outfits_, hands_.body, folder_);
+    if (!got.outfit) return;                   // of a broken file the last good one stays
+    try {
+        auto fresh = std::make_unique<Dressed>(got.outfit, library_->skeleton);
+        arena_->set_figure("outfit", got.outfit->mesh, got.outfit->drawn.size());
+        got.outfit->mesh = {};
+        outfit_ = std::move(got.outfit), outfit_id_ = got.id, dressed_ = std::move(fresh), cut_ = false, dressed_clip_ = -1;
+        if (!body_triangles_.empty()) arena_->show_body(body_triangles_);
+    } catch (const std::exception& e) { outfits_wrong_ = e.what(); }
+}
+
+void MovesRoom::watch_outfits() {
+    if (dressing_ || !ready()) return;
+    std::vector<std::filesystem::path> files;
+    std::error_code gone;
+    for (const auto& one : std::filesystem::directory_iterator(folder_ / "Outfits", gone)) if (const auto end = one.path().extension(); end == ".glb" || end == ".json") files.push_back(one.path());
+    std::sort(files.begin(), files.end());
+    auto seen = stamps_of(std::move(files));
+    if (outfits_known_ && seen == outfits_read_ && (hands_.outfit == outfit_asked_ || hands_.outfit.empty())) return;
+    if (outfits_known_ && seen != outfits_read_ && seen != outfits_seen_) { outfits_seen_ = std::move(seen); return; }   // it may still be written: the next look tells
+    outfits_known_ = dressing_ = true;
+    outfits_seen_ = outfits_read_ = std::move(seen);
+    outfit_asked_ = hands_.outfit;
+    worker_->post([this, id = hands_.outfit]() -> Worker::Apply {
+        auto got = std::make_shared<Wardrobe>(read_wardrobe(id));
+        return [this, got] { dressing_ = false; take_wardrobe(*got); };
+    });
+}
+
+bool MovesRoom::armoured() {
+    const bool on = dressed_ && !hands_.outfit.empty() && hands_.outfit == outfit_id_ && hands_.body == body_shown_;
+    if (on != cut_ && !body_triangles_.empty()) {
+        cut_ = on;
+        if (!on) arena_->show_body(body_triangles_);
+        else try { arena_->show_body(skin_left(*outfit_, body_triangles_)); } catch (const std::exception& e) { outfits_wrong_ = e.what(); }
+        if (on) dressed_->start_again(), dressed_clip_ = -1;
+    }
+    return on;
+}
+
+void MovesRoom::wear(const Vec3& wind) {
+    std::vector<Dressed::Place> under;
+    if (mode_ == Mode::Game) if (const auto it = game_->figures().find(kMount); it != game_->figures().end() && it->second.placed() && game_->asked().contains(kMount))
+        for (const auto& r : outfit_->mount_rounds) {
+            Dressed::Place at{{0, -1e3f, 0}, {0, 0, 0, 1}};   // an animal without this bone
+            if (const int node = it->second.model().node(r.bone); node >= 0) it->second.bone(node, at.at, at.turn);
+            under.push_back(at);
+        }
+    dressed_->pose(places_, turns_, under, std::exchange(since_, 0.f), wind, places_[0].y);
+}
+
+Vec3 MovesRoom::wind_of_clip() const {
+    if (on_its_way_) return {};
+    const auto* led = legs();
+    const auto& clip = led ? *led : library_->moves.clips[clip_];
+    const float at = led ? legs_at_ : at_;
+    const float to = clip.loop ? at + 1 : std::min(at + 1, clip.frames - 1.f);
+    const Root a = library_->moves.way(clip, at), b = library_->moves.way(clip, to);
+    return back(looking(a.look)) * Vec3{b.x - a.x, 0, b.z - a.z} * (-kMotionRate * outfit_->along);
+}
+
+void MovesRoom::run_up() {
+    const float at = at_, legs_at = legs_at_;
+    const auto& clip = library_->moves.clips[clip_];
+    const auto* led = legs();
+    const auto before = [&](const ClipInfo& c, float now, int frames) {
+        const float then = now - frames;
+        return then >= 0 ? then : !c.loop || on_its_way_ ? 0 : c.frames - 1 - std::fmod(-then - 1, static_cast<float>(c.frames));
+    };
+    dressed_->start_again();
+    for (int frames = 90; frames > 0; --frames) {
+        at_ = before(clip, at, frames);
+        if (led) legs_at_ = before(*led, legs_at, frames);
+        const Root way = on_its_way_ ? library_->moves.way(led ? *led : clip, led ? legs_at_ : at_) : Root{};
+        stand_body(library_->skeleton, {way.x, 0, way.z}, looking(way.look), pose_now(), places_, turns_);
+        since_ = 1 / kMotionRate;
+        wear(wind_of_clip());
+    }
+    at_ = at, legs_at_ = legs_at, since_ = 1 / kMotionRate;
 }
 
 void MovesRoom::hold_arms(std::vector<Arena::Shown>& shown) {
@@ -461,7 +586,7 @@ bool MovesRoom::watch() {
     const auto now = GetTickCount64();
     if (!worker_ || reading_ || now < next_look_) return false;
     next_look_ = now + 500;
-    if (ready()) watch_arms();
+    if (ready()) watch_arms(), watch_outfits();
     const bool news = ready() && watch_mounts();
     if (reading_ || (ready() && watch_figures())) return news;
     auto seen = stamps(hands_.body);
@@ -514,6 +639,8 @@ void MovesRoom::take_over(Loaded& got) {
         arena->set_body(next.skeleton, next.body, got.maps);
         if (arena_) arena->take_figures(*arena_);
     }
+    body_triangles_ = std::move(next.body.indices);
+    cut_ = false;
     next.body = {};   // it is on the card now
     if (!ready()) {
         game_ = std::make_unique<Game>(next.skeleton, next.moves, folder_ / "Play", folder_ / "Play/tuning.json");
@@ -704,6 +831,7 @@ void MovesRoom::advance(float seconds) {
         if (const auto now = GetTickCount64(); now - looked_ > 300) { looked_ = now; game_->refresh(); }
         game_->set_held(held());
         game_->tick(keys_now(), seconds);
+        since_ += seconds;
         return;
     }
     const auto& clip = library_->moves.clips[clip_];
@@ -714,6 +842,7 @@ void MovesRoom::advance(float seconds) {
         if (at >= rounds * c.frames) at = std::fmod(at, rounds * c.frames);
     };
     at_ += seconds * speed_ * kMotionRate;
+    since_ += seconds * speed_;
     if (const auto* led = legs()) { legs_at_ += seconds * speed_ * kMotionRate; round(*led, legs_at_); }
     if (clip.loop) round(clip, at_);
     else if (at_ > clip.frames - 1) {
@@ -869,12 +998,16 @@ void MovesRoom::clip_scene(int width, int height) {
     const auto* led = legs();
     const Root way = on_its_way_ ? m.way(led ? *led : clip, led ? legs_at_ : at_) : Root{};
     root_ = {way.x, 0, way.z};
+    const bool worn = armoured();
+    if (worn && since_ <= 0 && (dressed_clip_ != clip_ || dressed_at_ != at_)) run_up();
+    dressed_clip_ = clip_, dressed_at_ = at_;
     stand_body(library_->skeleton, root_, looking(way.look), pose_now(), places_, turns_);
     const Vec3 to = (on_its_way_ && follow_ ? root_ : Vec3{}) + Vec3{0, .92f, 0};
     eye_ = {to + Vec3{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), std::cos(yaw_) * std::cos(pitch_)} * away_, to, 32};
     eye_.at.y = std::max(eye_.at.y, .06f);
     std::vector<Arena::Shown> held;
     hold_arms(held);
+    if (worn) wear(wind_of_clip()), held.push_back({"outfit", &dressed_->matrices(), true});
     skin(library_->skeleton, places_, turns_, skin_);
     picture_ = arena_->draw({eye_, root_, true, true, std::move(held)}, skin_, width, height);
 }
@@ -887,6 +1020,7 @@ void MovesRoom::game_scene(int width, int height) {
     root_ = game_->at();
     std::vector<Arena::Shown> figures;
     hold_arms(figures);
+    if (armoured()) wear({}), figures.push_back({"outfit", &dressed_->matrices(), true});
     skin(library_->skeleton, places_, turns_, skin_);
     for (auto& [name, figure] : game_->figures()) if (figure.placed() && game_->asked().contains(name)) figures.push_back({name, &figure.matrices()});
     picture_ = arena_->draw({eye_, root_, false, true, std::move(figures)}, skin_, width, height);
@@ -983,6 +1117,7 @@ void MovesRoom::middle(ImVec2 at, ImVec2 size, float bar) {
     if (!refused_.empty()) say(refused_, lo.y + px(20), kWarn);
     else if (!mounts_wrong_.empty() && mode_ == Mode::Game && game_->ground() == kRiding) say(mounts_wrong_, lo.y + px(56), kWarn);
     else if (!arms_wrong_.empty()) say(arms_wrong_, lo.y + px(56), kWarn);
+    else if (!outfits_wrong_.empty()) say(outfits_wrong_, lo.y + px(56), kWarn);
     if (mode_ == Mode::Game) {
         if (refused_.empty() && !game_->error().empty()) say(game_->error(), lo.y + px(20), kWarn);
         if (const auto keys = game_->help(); game_->ground() == kRiding && !keys.empty()) {   // a ride has more keys than one guesses: they stay on the picture
@@ -1254,6 +1389,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
         for (int i = 0; i < static_cast<int>(p.seconds * kMotionRate); ++i, ++tick) {
             input.turn_x = p.mouse / 57.29578f / kMotionRate / .0022f;
             game_->tick(input, 1 / kMotionRate);
+            since_ += 1 / kMotionRate;
             if (!game_->error().empty()) throw std::runtime_error(game_->error());
             slow = std::max(slow, game_->lua_ms());
             whole += game_->lua_ms();

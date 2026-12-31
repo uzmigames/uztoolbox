@@ -4,6 +4,7 @@
 #include "arms.hpp"
 #include "background.hpp"
 #include "mounts.hpp"
+#include "wardrobe.hpp"
 #include "pieces.hpp"
 #include "play.hpp"
 
@@ -99,6 +100,14 @@ private:
     std::string body_file(const std::string& body) const;   // in Pack/; the man's when there is no other
     struct Armory;
     void watch_arms();
+    struct Wardrobe { std::vector<OutfitRow> rows; std::string id, wrong; std::shared_ptr<ArmourSet> outfit; };                           // the list of the sets, and the chosen one when it was read
+    Wardrobe read_wardrobe(const std::string& id) const;
+    void take_wardrobe(Wardrobe& got);
+    void watch_outfits();
+    bool armoured();                            // the chosen set is on the body, and the skin under it away
+    void wear(const Vec3& wind);               // the set over places_ and turns_
+    void run_up();                             // a clip that is shown from the middle: what hangs has come there with it
+    Vec3 wind_of_clip() const;                 // on the spot the air comes to him
     static Armory read_armory(const std::filesystem::path& folder, const std::filesystem::path& tiles);
     void take_armory(Armory& got);
     void hold_arms(std::vector<Arena::Shown>& shown);   // the fingers over places_ and turns_, and the pieces
@@ -163,6 +172,17 @@ private:
     std::vector<Stamp> arms_seen_, arms_read_;
     bool arms_known_ = false, arming_ = false;
     int arms_tries_ = 0;                       // of files that were refused
+    std::vector<OutfitRow> outfits_;
+    std::vector<Option> outfit_tiles_;         // those for this body
+    std::shared_ptr<ArmourSet> outfit_;           // on the card
+    std::string outfit_id_;                    // which one it is
+    std::unique_ptr<Dressed> dressed_;
+    std::vector<std::uint32_t> body_triangles_;
+    bool cut_ = false, dressing_ = false, outfits_known_ = false;
+    std::vector<Stamp> outfits_seen_, outfits_read_;
+    std::string outfits_wrong_, outfit_asked_;
+    float since_ = 0, dressed_at_ = -1;        // seconds since the set was moved, and where the clip was
+    int dressed_clip_ = -1;
     std::string arms_wrong_;                   // why the newest table or a piece is not in use
     std::array<std::vector<Matrix34>, 2> held_at_;
     std::vector<Option> mount_tiles_, coat_tiles_, only_;   // only: the saddle of a full skin

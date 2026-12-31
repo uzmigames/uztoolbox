@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
+    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -170,7 +170,7 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
     if (a.has("hue")) if (const auto wrong = app.set_hues(a.get("hue")); !wrong.empty()) throw std::runtime_error(wrong);   // laid as soon as the mount is there
     if (a.has("mount")) room.ride_with(ride_of(a.get("mount").substr(0, a.get("mount").find(','))));
     if (a.has("ground")) room.set_ground(a.get("ground"));
-    if (a.has("weapon") || a.has("offhand") || a.has("body")) room.arm_with({a.get("body", "Male"), a.get("weapon"), a.get("offhand")}, true);
+    if (a.has("weapon") || a.has("offhand") || a.has("body") || a.has("outfit")) room.arm_with({a.get("body", "Male"), a.get("weapon"), a.get("offhand"), a.get("outfit")}, true);
     if (a.has("live")) {
         if (a.get("moves") == "game") room.show_game();
         else room.start_with(a.get("moves"));

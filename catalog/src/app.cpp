@@ -296,7 +296,7 @@ void App::keep() const {
     const auto& ride = moves_ ? moves_->ride() : ride_;
     nlohmann::json all{{"folded", folded_}, {"list", sides_.list}, {"panel", sides_.panel}, {"below", sides_.below}, {"list wide", sides_.list_wide}, {"panel wide", sides_.panel_wide}, {"below high", sides_.below_high}, {"work", side_ == Beside::Work}, {"to see", side_ == Beside::ToSee}, {"worn", worn_}, {"ride", {{"mount", ride.mount}, {"coat", ride.coat}, {"worn", ride.worn}}}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}, {"follow", work_.on}, {"mode", kModes[static_cast<int>(view_.mode == Mode::Cinematic ? Mode::Cinematic : Mode::Textured)]}};   // the others are for a look in between
     all["hues"] = hues_;
-    all["hands"] = {{"body", MovesRoom::chosen.body}, {"weapon", MovesRoom::chosen.weapon}, {"offhand", MovesRoom::chosen.offhand}, {"all", MovesRoom::everything}};
+    all["hands"] = {{"body", MovesRoom::chosen.body}, {"weapon", MovesRoom::chosen.weapon}, {"offhand", MovesRoom::chosen.offhand}, {"outfit", MovesRoom::chosen.outfit}, {"all", MovesRoom::everything}};
     all["last hues"] = last_hues_;
     all["step aside"] = steps_aside_;
     all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
@@ -430,7 +430,7 @@ void App::remember(const std::filesystem::path& file, bool keep) {
             outfit_ = {tried.value("body", "Male") == "Female" ? "Female" : "Male", tried.value("worn", outfit_.worn)};
         }
         if (const auto ride = kept.value("ride", nlohmann::json::object()); ride.is_object()) ride_ = {ride.value("mount", ""), ride.value("coat", ""), ride.value("worn", ride_.worn)};
-        if (const auto held = kept.value("hands", nlohmann::json::object()); held.is_object()) MovesRoom::chosen = {held.value("body", "Male"), held.value("weapon", ""), held.value("offhand", "")}, MovesRoom::everything = held.value("all", false);
+        if (const auto held = kept.value("hands", nlohmann::json::object()); held.is_object()) MovesRoom::chosen = {held.value("body", "Male"), held.value("weapon", ""), held.value("offhand", ""), held.value("outfit", "")}, MovesRoom::everything = held.value("all", false);
         set_volume(kept.value("volume", sounds_.volume()));
         work_.on = kept.value("follow", work_.on);
         if (kept.value("mode", kept.value("portrait", false) ? "cinematic" : "") == std::string("cinematic")) view_.mode = Mode::Cinematic;   // "portrait": the switch it was until 2026-12-26
