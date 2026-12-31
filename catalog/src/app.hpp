@@ -4,6 +4,7 @@
 #include "background.hpp"
 #include "fall.hpp"
 #include "hologram.hpp"
+#include "hues.hpp"
 #include "making.hpp"
 #include "library.hpp"
 #include "outfit.hpp"
@@ -268,6 +269,11 @@ public:
     // What is worn one at a time (the saddles of a horse): tiles with their pictures at the foot of the view, on the left.
     const std::vector<WornOne>& wardrobe() const { return wardrobe_; }
     std::string worn(const std::string& choice) const;                                     // its label; empty: none of them
+    // ---- the hues (app_hues.cpp)
+    std::string set_hues(const std::string& told);                                         // "Saddle.leather=214,Coat=37", 0: as painted; empty: they are on
+    void use_areas(const std::filesystem::path& folder);                                   // for the checks: its dye.json, and its hues.json when it has one
+    void pick_hue(const std::string& area);                                                // for the checks: as a click on its row
+    const std::string& hues_wrong() const { return hues_wrong_; }
     std::string wear(const std::string& choice, const std::string& label);                 // the empty label takes it off. Nothing is loaded; empty: it is there and it is worn
     const std::vector<std::pair<ImVec2, ImVec2>>& tiles() const { return tile_at_; }       // the corners of each, choice after choice, the one for none after the others
     void pretend(std::vector<Job> jobs) { pretended_ = std::move(jobs); look_at_ = 0; }   // these are at work, whatever the notes say: to measure it
@@ -483,6 +489,37 @@ private:
     std::vector<WornOne> wardrobe_;
     std::map<std::string, std::string> worn_;      // by entry and choice, kept: all coats of a horse wear the same saddle
     std::vector<std::pair<ImVec2, ImVec2>> tile_at_;
+    struct Hued {   // what takes hues: the open model, the mount of the riding ground
+        std::string id, variant;                   // id: under which its hues are kept, a coat with its own
+        std::filesystem::path file;                // of its areas
+        std::filesystem::file_time_type time{};
+        DyeSheet sheet;
+        std::vector<DyeRow> rows;
+        std::optional<std::map<std::string, int>> laid;   // on the card now
+        std::string wrong;
+    };
+    const HueTable& hue_table();                   // read once; empty when it cannot be read
+    void read_areas(Hued& thing, const std::filesystem::path& folder);
+    void hue_model();
+    void hue_mount();
+    void lay_hues(Hued& thing);
+    int hue_of(const Hued& thing, const DyeRow& row) const;
+    void set_hue(Hued& thing, const std::vector<std::string>& rows, int number);
+    std::string take_hues(Hued& thing, const std::string& told);
+    void tend_hues();
+    void hue_section(Hued& thing);
+    void hue_palette(Hued& thing, const HueTable& table);
+    std::map<std::string, std::map<std::string, int>> hues_;   // by Hued::id and DyeRow::kept(), kept
+    std::vector<int> last_hues_;                   // the newest first, kept
+    std::unique_ptr<HueTable> hue_table_;
+    std::string hues_wrong_, hues_told_;           // told: for a mount that is still read
+    std::filesystem::path dye_instead_;
+    Hued hued_, ridden_;
+    Hued* picking_ = nullptr;                      // whose palette is open
+    std::vector<std::string> picked_;              // for these rows
+    std::string picked_name_, hue_find_, hue_family_;
+    int hover_ = 0;                                // the hue under the mouse
+    bool hues_seen_ = false;                       // the section was drawn in this picture
     float tiles_high_ = 0;                         // what they take of the view: the list of the pieces ends above them
     ImVec2 all_at_{};
     bool pieces_open_ = true;

@@ -257,7 +257,7 @@ void App::show_area(const std::string& area) {
 }
 
 MovesRoom& App::moves() {
-    if (!moves_) moves_ = std::make_unique<MovesRoom>(renderer_, MovesRoom::instead.empty() ? root_ / "Races/Animations" : MovesRoom::instead, window_), moves_->ride_with(ride_), moves_->tiles = [this](ImVec2 at, ImVec2 size) { ride_tiles(at, size); };
+    if (!moves_) moves_ = std::make_unique<MovesRoom>(renderer_, MovesRoom::instead.empty() ? root_ / "Races/Animations" : MovesRoom::instead, window_), moves_->ride_with(ride_), moves_->dressed = [this] { hue_mount(); }, moves_->tiles = [this](ImVec2 at, ImVec2 size) { ride_tiles(at, size); };
     moves_->set_scale(scale_);
     moves_->load(*loads_);
     return *moves_;
@@ -290,6 +290,8 @@ void App::keep() const {
     if (kept_.empty()) return;
     const auto& ride = moves_ ? moves_->ride() : ride_;
     nlohmann::json all{{"folded", folded_}, {"list", sides_.list}, {"panel", sides_.panel}, {"below", sides_.below}, {"list wide", sides_.list_wide}, {"panel wide", sides_.panel_wide}, {"below high", sides_.below_high}, {"work", side_ == Beside::Work}, {"to see", side_ == Beside::ToSee}, {"worn", worn_}, {"ride", {{"mount", ride.mount}, {"coat", ride.coat}, {"worn", ride.worn}}}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}, {"follow", work_.on}, {"mode", kModes[static_cast<int>(view_.mode == Mode::Cinematic ? Mode::Cinematic : Mode::Textured)]}};   // the others are for a look in between
+    all["hues"] = hues_;
+    all["last hues"] = last_hues_;
     all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
     if (IsWindowVisible(window_)) {
         const auto [frame, maximised] = stand();
@@ -414,6 +416,8 @@ void App::remember(const std::filesystem::path& file, bool keep) {
                   std::clamp(kept.value("panel wide", sides_.panel_wide), kNarrowest, kWidest), std::clamp(kept.value("below high", sides_.below_high), 0.f, kHighest)};
         side_ = kept.value("to see", false) ? Beside::ToSee : kept.value("work", false) ? Beside::Work : Beside::Area;
         worn_ = kept.value("worn", worn_);
+        hues_ = kept.value("hues", hues_);
+        last_hues_ = kept.value("last hues", last_hues_);
         if (const auto tried = kept.value("try", nlohmann::json::object()); tried.is_object()) {
             try_on_ = tried.value("on", false);
             outfit_ = {tried.value("body", "Male") == "Female" ? "Female" : "Male", tried.value("worn", outfit_.worn)};

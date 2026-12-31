@@ -1093,6 +1093,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
 
     const auto* model = arriving() ? nullptr : renderer_.model();   // the numbers of the last one do not belong to this name
     if (model) {
+        hue_section(hued_);
         const bool scene = in_scene(), alone = view_.only >= 0, own = alone && on_own_file();
         const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices, {}};
         const std::size_t here = alone ? model->objects[view_.only].triangles : model->triangles();

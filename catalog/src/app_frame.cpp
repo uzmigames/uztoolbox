@@ -198,6 +198,7 @@ void App::ui() {
     const auto screen = GetIO().DisplaySize;
     side_keys();
     tend_film();
+    tend_hues();
     counted_.clear();
     said_.clear();
     over_picture_.clear();
@@ -231,7 +232,7 @@ void App::ui() {
     badge_room_ = {{f.model.at.x, f.model.at.y + bar + px(8)}, f.model.end()};
     if (in_moves()) {
         moves().middle(f.model.at, f.model.size, bar);
-        if (f.panel.there()) moves().data(f.panel.at, f.panel.size);
+        if (f.panel.there()) moves().data(f.panel.at, f.panel.size, [this] { hue_section(ridden_); });
     } else if (!in_area()) {
         nothing_here(f.model.at, f.model.size);
     } else {
@@ -442,6 +443,7 @@ std::vector<Cell> App::messages() {
         c.buttons = {{"open the log", [this] { open_file(fell_->log); }},
                      {"ok", [this] { fall::seen(fell_->log); fell_.reset(); wake(); }}};
     }
+    if (!hues_wrong_.empty()) add(hues_wrong_, kWarn);
     if (!status_.empty()) add(status_, opening_ ? kText : kWarn);
     if (full_ && packages_->step() != PackageDesk::Step::Closed && !package_shown_) out.push_back(package_cell());
     if (!film_note_.empty()) {

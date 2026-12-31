@@ -1,4 +1,5 @@
 #include "renderer_tools.hpp"
+#include "hues.hpp"
 
 #include "shaders/PSBlur.hpp"
 #include "shaders/PSContact.hpp"
@@ -104,6 +105,7 @@ void XM_CALLCONV Camera::ray(float x, float y, float aspect, XMVECTOR& from, XMV
 }
 
 Renderer::Renderer() {
+    hues_ = std::make_unique<HueCard>();
     auto card = wanted;
     card.onError = fall::card;
     try {
@@ -191,6 +193,11 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool
     return out;
 }
 
+void Renderer::dye(const std::vector<Dyeing>& materials) {
+    dyed_.clear();
+    dyed_ = hues_->lay(*this, materials);
+}
+
 Renderer::~Renderer() { fall::card_of(nullptr); }
 
 void Renderer::close() {
@@ -201,6 +208,7 @@ void Renderer::close() {
     model_ = {};
     whole_mesh_.reset();
     maps_.clear();
+    dyed_.clear();
     vertices_.reset(); indices_.reset(); bones_.reset(); bones_view_.reset(); lines_.reset(); uv_edges_.reset();
     uv_edge_count_ = 0;
     forget_mesh();
@@ -466,6 +474,13 @@ void Renderer::draw_model(unsigned pass, const View& view) {
                 o.line = {t.repeat, t.fine, t.normal_strength, t.fine_strength};
                 gpu::View* stone[] = {maps_[t.colour].view, maps_[t.normal].view, maps_[t.orm].view};
                 context_->resources(20, stone);
+            }
+            if (static_cast<std::size_t>(d.material) < dyed_.size() && dyed_[d.material].mask && painted_ && view.maps & MapColor && !(o.maps & kEye)) {
+                const auto& dye = dyed_[d.material];
+                o.maps |= kDye;
+                std::copy(dye.hues.begin(), dye.hues.end(), o.hues);
+                std::copy(dye.middles.begin(), dye.middles.end(), o.middles);
+                context_->resources(25, {dye.mask, hues_->strips()});
             }
         }
         if (pass == PassLit && in_portrait_ && !(o.maps & (kSkin | kTiled | kEye | kHair)))

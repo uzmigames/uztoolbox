@@ -79,6 +79,7 @@ struct Material {
     float through_by = 1;   // {"through": [texture, times]}: so many times the colour in Material::through
     int base = -1, normal = -1, orm = -1, ao = -1, glow = -1, through = -1;   // into Model::images; through: the colour of the light that has gone through a leaf (photo.hlsl)
     Tiling tiling;
+    float middle = 0;   // the light in the middle of its paint, for a hue on all of it (hues.hpp); 0: an eye, or what is laid over the rest
 };
 
 struct Box { DirectX::XMFLOAT3 lo{0, 0, 0}, hi{0, 0, 0}; };

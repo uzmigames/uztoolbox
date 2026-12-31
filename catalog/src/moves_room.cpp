@@ -116,7 +116,15 @@ void MovesRoom::dress() {   // in the picture, and for the scripts
     const auto on = worn();
     arena_->wear(kMount, on);
     game_->figures().at(kMount).worn = on;
+    if (dressed) dressed();
 }
+
+const std::vector<FigureMesh::Part>* MovesRoom::mount_parts() const { return mounted_ && arena_ ? arena_->parts(kMount) : nullptr; }
+std::pair<std::string, std::string> MovesRoom::mount_name() const {
+    const auto* c = coat();
+    return {mount() ? mount()->name : kMount, c && c != &mount()->coats.front() ? c->name : std::string()};
+}
+void MovesRoom::dye(const std::vector<Dyeing>& parts) { if (mounted_ && arena_) arena_->dye(kMount, parts); }
 
 void MovesRoom::know_mount() {
     mount_tiles_.clear(), coat_tiles_.clear(), only_.clear();
@@ -887,9 +895,10 @@ void MovesRoom::game_data() {
     ImGui::TextDisabled("%s", g.help().c_str());
 }
 
-void MovesRoom::data(ImVec2 at, ImVec2 size) {
+void MovesRoom::data(ImVec2 at, ImVec2 size, const std::function<void()>& hues) {
     column("moves data", at, size);
     GetWindowDrawList()->AddLine(at, {at.x, at.y + size.y}, kLine);
+    if (ready() && mode_ == Mode::Game && hues && game_->figures().contains(kMount)) hues();
     if (ready()) mode_ == Mode::Clip ? clip_data() : game_data();
     ImGui::End();
 }

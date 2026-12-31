@@ -1,3 +1,4 @@
+#include "hues.hpp"
 #include "model.hpp"
 
 #pragma warning(push, 0)
@@ -814,6 +815,29 @@ Mesh fit_level(Model&& level, const Model& model) {
     return std::move(level);
 }
 
+static void find_middles(Model& model) {   // of the paint where the mesh lies on it: the gutters of a sheet do not count
+    std::vector<std::vector<float>> light(model.materials.size());
+    for (const auto& d : model.draws) {
+        const auto& m = model.materials[d.material];
+        if (m.eye > 0 || m.blended || d.index_count == 0) continue;
+        const int image = m.tiling.repeat > 0 ? m.tiling.colour : m.base;
+        const Picture* picture = image >= 0 ? &model.images[image].picture : nullptr;
+        if (picture && picture->rgba.empty()) continue;
+        for (std::uint32_t i = 0, step = std::max(1u, d.index_count / 6000); i < d.index_count; i += step) {
+            float seen[3] = {1, 1, 1};
+            if (picture) {
+                const auto uv = model.vertices[d.base_vertex + model.indices[d.first_index + i]].uv;
+                const int x = std::clamp(static_cast<int>((uv.x - std::floor(uv.x)) * picture->width), 0, picture->width - 1), y = std::clamp(static_cast<int>((uv.y - std::floor(uv.y)) * picture->height), 0, picture->height - 1);
+                const auto* at = &picture->rgba[(std::size_t(y) * picture->width + x) * 4];
+                if (at[3] / 255.f * m.color.w < m.cutoff) continue;
+                for (int k = 0; k < 3; ++k) seen[k] = linear_colour(at[k]);
+            }
+            light[d.material].push_back(.2126f * seen[0] * m.color.x + .7152f * seen[1] * m.color.y + .0722f * seen[2] * m.color.z);
+        }
+    }
+    for (std::size_t i = 0; i < light.size(); ++i) model.materials[i].middle = middle_light(std::move(light[i]));
+}
+
 void measure(Model& model) {
     model.unworn = unworn_of(model);
     if (!model.unworn.empty()) count_points(model);
@@ -968,6 +992,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     measure(model);
     for (std::size_t i = 0; i < pictures.size(); ++i)
         if (pictures[i].valid()) model.images[i].picture = pictures[i].get();
+    find_middles(model);
     return model;
 }
 

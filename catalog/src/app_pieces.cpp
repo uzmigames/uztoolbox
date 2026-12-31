@@ -24,9 +24,10 @@ void App::list_pieces() {
     view_.hidden = {};
     for (const auto& p : pieces_) if (!shows_piece(p)) for (const auto d : p.draws) view_.hidden.set(d);
     wardrobe_.clear();
-    if (!renderer_.model()) return;
+    if (!renderer_.model()) return hue_model();
     wardrobe_ = choices_of(*renderer_.model());
     if (renderer_.wear(worn_here())) ++view_.worn;
+    hue_model();
 }
 
 Worn App::worn_here() const {
@@ -46,6 +47,7 @@ std::string App::wear(const std::string& choice, const std::string& label) {
     if (!label.empty() && found == at->options.end()) return "There is no " + choice + " " + label + " here. There is: " + all + "none.";
     worn_[entry_id_ + "/" + at->name] = label.empty() ? std::string() : found->label;
     if (renderer_.wear(worn_here())) ++view_.worn;   // another picture of the same model: neither the camera nor the clip hears of it
+    hue_model();
     keep();
     wake();
     return {};

@@ -58,6 +58,7 @@ FigureFile load_figure(const std::filesystem::path& glb) {
         const auto& look = m.materials[d.material];
         FigureMesh::Part part;
         part.material = look.name;
+        part.middle = look.middle;
         if (d.object >= 0 && static_cast<std::size_t>(d.object) < m.objects.size()) part.choice = m.objects[d.object].choice, part.label = m.objects[d.object].label;
         part.by_default = k >= unworn.size() || !unworn[k];
         part.first = static_cast<unsigned>(mesh.indices.size());

@@ -120,6 +120,13 @@ void Arena::paint(const std::string& name, const std::map<std::string, std::arra
     dress(it->second);
 }
 
+void Arena::dye(const std::string& name, const std::vector<Dyeing>& parts) {
+    const auto it = figures_.find(name);
+    if (it == figures_.end()) return;
+    it->second.dyed.clear();
+    it->second.dyed = renderer_->hues().lay(*renderer_, parts);
+}
+
 void Arena::dress(OnCard& card) {
     card.drawn.clear();
     for (std::size_t i = 0; i < card.parts.size(); ++i) {
@@ -253,6 +260,13 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
             for (const auto& d : card.drawn) {
                 const auto& p = card.parts[d.part];
                 ArenaPart set{{p.tint[0], p.tint[1], p.tint[2], p.tint[3]}, p.cutoff, p.strands, p.metal, p.rough, p.normal >= 0 ? 1.f : 0.f, p.orm >= 0 ? 1.f : 0.f};
+                if (d.part < card.dyed.size() && card.dyed[d.part].mask) {
+                    const auto& dye = card.dyed[d.part];
+                    set.dyed = 1;
+                    std::copy(dye.hues.begin(), dye.hues.end(), set.hues);
+                    std::copy(dye.middles.begin(), dye.middles.end(), set.middles);
+                    c->resources(25, {dye.mask, renderer_->hues().strips()});
+                }
                 c->write(part_, &set, sizeof set);
                 c->resources(1, d.maps);
                 c->pixel_shader(shadow ? p.cutoff > 0 ? static_cast<gpu::Shader*>(ps_figure_shadow_) : nullptr : static_cast<gpu::Shader*>(ps_figure_));

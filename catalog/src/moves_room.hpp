@@ -35,12 +35,17 @@ public:
     void start_with(const std::string& id);    // a clip, or "game"; it may still have to be read: then it plays as soon as it is there
     void list(float width);                    // inside the left column
     void middle(ImVec2 at, ImVec2 size, float bar);
-    void data(ImVec2 at, ImVec2 size);
+    void data(ImVec2 at, ImVec2 size, const std::function<void()>& hues = {});   // hues: draws the colours of the mount
     // ---- the mount of the riding ground, its colour and what it wears
     std::vector<TileRow> rows() const;         // what can be chosen now: nothing outside of the riding ground and while one rides
     void pick(const std::string& row, const std::string& label);
     const Ride& ride() const { return ride_; }
     void ride_with(Ride next);                 // also before anything is read
+    std::function<void()> dressed;             // another mount, coat or saddle is on the card
+    const std::vector<FigureMesh::Part>* mount_parts() const;   // null: none is there
+    std::pair<std::string, std::string> mount_name() const;     // and its coat; empty: the one that it was made with
+    std::map<std::string, std::string> mount_worn() const { return worn(); }
+    void dye(const std::vector<Dyeing>& parts);
     bool changing() const { return laying_ || reading_; }
     std::function<void(ImVec2 at, ImVec2 size)> tiles;   // draws the rows over the picture
     std::size_t clips() const { return library_ ? library_->moves.clips.size() : 0; }
