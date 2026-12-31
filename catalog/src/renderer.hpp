@@ -132,6 +132,7 @@ public:
     void close();
     static std::uint64_t weight(const Model& model);   // the bytes bring() puts on the card
     void give_way();                  // the open model leaves the card, for one that is on its way: nothing is drawn of it any more, all else that is known of it stays
+    void rest();                      // everything of the open model and of its pictures leaves the card, for somebody else who needs it; what is known of it stays, and open() brings it back
     bool away() const { return away_; }
     const Model* model() const { return loaded_ ? &model_ : nullptr; }
     void show_level(Model&& level);   // a level of detail in place of the open model's mesh: its bones, clips, maps and framing stay

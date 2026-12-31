@@ -171,7 +171,7 @@ else()
     target_link_libraries(catalog_package PUBLIC Threads::Threads)
 endif()
 
-add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
+add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
 target_include_directories(catalog_app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui catalog_package)
 if(WIN32)

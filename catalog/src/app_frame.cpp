@@ -207,7 +207,9 @@ void App::ui() {
         if (sides_.panel) {
             const float wide = std::round(px(sides_.panel_wide));
             PushStyleColor(ImGuiCol_WindowBg, (kBack & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 205));
+            BeginDisabled(aside_.on);
             data_column({screen.x - wide, 0}, {wide, screen.y});
+            EndDisabled();
             PopStyleColor();
         }
         middle({0, 0}, screen);
@@ -227,10 +229,14 @@ void App::ui() {
     Frame f = divided();
     activity_bar(f.activity.at, f.activity.size);
     if (f.list.there()) side_bar(f.list.at, f.list.size, bar);
+    BeginDisabled(aside_.on);   // it can be read; what it does needs the card
     if (f.panel.there() && !in_moves() && in_area()) data_column(f.panel.at, f.panel.size);
+    EndDisabled();
     f = divided();   // a click there may have taken the model away
     badge_room_ = {{f.model.at.x, f.model.at.y + bar + px(8)}, f.model.end()};
-    if (in_moves()) {
+    if (aside_.on && in_moves()) {
+        middle(f.model.at, f.model.size);
+    } else if (in_moves()) {
         moves().middle(f.model.at, f.model.size, bar);
         if (f.panel.there()) moves().data(f.panel.at, f.panel.size, [this] { hue_section(ridden_); });
     } else if (!in_area()) {
@@ -240,13 +246,17 @@ void App::ui() {
         column("end of the toolbar", end.at, end.size, ImGuiWindowFlags_NoScrollWithMouse);   // under the three buttons
         GetWindowDrawList()->AddLine({end.at.x, end.end().y - 1}, {end.end().x, end.end().y - 1}, kLine);
         End();
+        BeginDisabled(aside_.on);
         toolbar(tools.at, tools.size.x, bar);
+        EndDisabled();
         if (!covered()) bar_ends("toolbar", tools);
         middle({f.model.at.x, f.model.at.y + bar}, {f.model.size.x, f.model.size.y - bar});
         clips = clips && renderer_.model();
         clips = clips && !arriving();   // the clips of the last model
+        BeginDisabled(aside_.on);
         if (f.below.there() && (clips || in_effect())) clips ? clip_bar(f.below.at, f.below.size.x, bar) : effect_bar(f.below.at, f.below.size.x, bar);
         if (clips && f.below.size.y > bar) clip_names({f.below.at.x, f.below.at.y + bar}, {f.below.size.x, f.below.size.y - bar});
+        EndDisabled();
     }
     status_bar(f.status.at, f.status.size);
     if (covered()) {

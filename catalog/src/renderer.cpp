@@ -239,6 +239,26 @@ void Renderer::give_way() {
     context_->finish();
 }
 
+void Renderer::rest() {
+    leave_day();
+    away_ = true;
+    vertices_.reset(); indices_.reset(); bones_.reset(); bones_view_.reset(); lines_.reset(); uv_edges_.reset();
+    for (auto& map : maps_) map = {};
+    wardrobe_.reset();
+    dressed_.reset();
+    dyed_.clear();
+    uv_edge_count_ = 0;
+    posed_clip_ = -2;
+    full_ = small_ = {};
+    enlarged_ = large_ = {};
+    large_width_ = large_height_ = 0;
+    in_portrait_ = false;
+    portrait_.reset(); swift_.reset();
+    shown_.reset();
+    context_->reset();
+    context_->finish();
+}
+
 std::optional<Renderer::Brought> Renderer::bring(Model& model) {
     try {
         Brought out;

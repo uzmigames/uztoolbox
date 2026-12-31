@@ -185,7 +185,7 @@ public:
     const std::vector<Job>& jobs() const { return jobs_; }   // everything at work now, over all creatures and maps
     const std::deque<Change>& changes() const { return changes_; }   // the last ones, the newest first
     bool turning() const { return bringing() || (!jobs_.empty() && !jobs_.front().waiting); }   // something is at work: its sign turns
-    bool signs() const { return ((turning() || ordered_seen_) && !window_open_ && !(full_ && in_render())) || control_shown_ > 0 || controlled(); }   // and is seen: the interface is drawn again and again, the picture of the model is not
+    bool signs() const { return !aside_.on && (((turning() || ordered_seen_) && !window_open_ && !(full_ && in_render())) || control_shown_ > 0 || controlled()); }   // and is seen: the interface is drawn again and again, the picture of the model is not
     void go_to_job(Job job);                     // to its piece in a scene, else to its step
     bool idle() const { return !refresh_at_ && !build_after_; }   // no helper program is due
     bool helping() const { return lister_.running() || builder_.running() || reading_ || !refreshed_; }   // a helper program works, or the first one is due
@@ -230,6 +230,13 @@ public:
     bool arriving() const { return opening_ && another_ && GetTickCount64() - asked_ >= loading_after; }   // another model is on its way: the last one is not shown under its name
     bool animating() const;
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
+    // ---- a high is generated: the card belongs to the generator
+    bool aside() const { return aside_.on; }                // nothing is drawn but the message, once a second
+    bool steps_aside() const { return steps_aside_; }       // the setting
+    void let_aside(bool on);
+    void allow_aside(bool on) { may_step_aside_ = on; }     // for the checks: without a window that somebody uses
+    void use_now();                                         // it takes the card again, until ten minutes have passed without a hand in it
+    void write_aside() const;                               // cache/aside.json, for gpu_turn.py
     void set_scale(float scale);
     void tell_fall(std::optional<fall::Told> fell) { fell_ = std::move(fell); wake(); }   // the last time: a line until it was read
     void crash_test(const std::string& kind);    // as fall::test; "worker": in the thread that loads
@@ -637,6 +644,28 @@ private:
 
     std::optional<fall::Told> fell_;
     ULONGLONG card_asked_ = 0;                   // when the log of a fall gets the memory on the card again
+    struct Aside {
+        bool on = false, back = false;           // back: with the next picture
+        Texture still;                           // the last picture
+        Job job;                                 // the high that is made, and its name when its note tells no piece
+        std::string name;
+        ULONGLONG seen = 0;                      // when it was still made
+        std::string open, set;                   // what stood here
+        int level = 0;
+        Lens lens;
+        double effect = -1;                      // its time
+        Camera eye;
+        std::optional<MovesRoom::Look> moves;
+    } aside_;
+    bool steps_aside_ = true, may_step_aside_ = false;
+    ULONGLONG used_at_ = 0;                      // the last touch since the owner asked for the catalogue; 0: nobody did
+    void tend_aside();
+    void step_aside();
+    void come_back();
+    void after_aside();
+    void tell_aside() const;
+    bool still_view(ImVec2 at, ImVec2 size);
+    void aside_view(ImVec2 at, ImVec2 size);
     std::vector<Job> jobs_;                      // what is worked on first, then what waits
     std::deque<Change> changes_;
     std::vector<ToSee> to_see_;

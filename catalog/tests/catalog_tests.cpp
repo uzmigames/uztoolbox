@@ -3293,6 +3293,90 @@ void test_one_row(const fs::path& work) {   // what was open as a live state of 
     CHECK(find(app.library(), "Races/Humans/Male@live").model->piece == "Male" && !find(app.library(), "Races/Nobody/@live").model && find(app.library(), "Demons/First/@live").model->piece == "00-Body");
 }
 
+void test_aside(const fs::path& work) {   // while a high is generated the card is the generator's; afterwards everything is as it was
+    const auto root = work / "aside", cache = root / "Pipeline/panel/cache";
+    fs::create_directories(cache / "glb");
+    fs::copy_file(work / "red.glb", cache / "glb/red.glb", fs::copy_options::overwrite_existing);
+    fs::copy_file(work / "blue.glb", cache / "glb/blue.glb", fs::copy_options::overwrite_existing);
+    write(cache / "catalog.json", index_of({entry("Creatures/Demons/First", "First", 9, {listed("00-Body", glb_of("red"), 12, 0)}), entry("Creatures/Demons/Second", "Second", 8, {listed("00-Body", glb_of("blue"), 12, 0)})}));
+    const auto clock = static_cast<double>(std::time(nullptr));
+    const Job high{"Creatures/Demons/Second", "high", "the high is generated from its picture", {"Shoulder-Plate"}, 850, clock - 312, false, {}};
+    {
+        App app(root, nullptr, 1);
+        app.read_index();
+        app.open("Demons/First");
+        Hand hand(app);
+        hand.settle();
+        app.playing = false;
+        app.view().camera.yaw += .4f;
+        app.view().camera.zoom = 1.3f;
+        hand.settle();
+        const auto works = [&](std::vector<Job> jobs) { app.pretend(jobs); for (int i = 0; i < 300 && app.jobs().size() != jobs.size(); ++i) { Sleep(5); app.poll(); } hand.settle(); };
+        const auto camera = app.view().camera;
+        const auto open = app.open_id();
+        const auto middle = [&] {   // the model without the lines of what is at work round it
+            const auto all = hand.read();
+            std::vector<std::uint8_t> out;
+            for (int y = all.height * 2 / 5; y < all.height * 3 / 5; ++y) out.insert(out.end(), all.rgba.begin() + (std::ptrdiff_t(y) * all.width + all.width * 2 / 5) * 4, all.rgba.begin() + (std::ptrdiff_t(y) * all.width + all.width * 3 / 5) * 4);
+            return out;
+        };
+        const auto before = middle();
+        works({high});
+        CHECK(!app.aside() && app.renderer().drawn());   // a run without a window, for a picture: never by itself
+        app.allow_aside(true);
+        auto other = high;
+        other.step = "bake", other.what = "the maps are baked";
+        works({other});
+        CHECK(!app.aside());
+        other = high;
+        other.waiting = true;
+        works({other});
+        CHECK(!app.aside());
+        other = high;
+        other.what = "its hands are being repaired";
+        works({other});
+        CHECK(!app.aside() && !app.renderer().away());
+
+        works({high});
+        CHECK(app.aside() && app.renderer().away() && !app.animating() && !app.signs());
+        CHECK(middle() != before && app.open_id() == open);
+        app.write_aside();
+        auto said = json::parse(std::ifstream(cache / "aside.json"));
+        CHECK(said["format"] == "uz.aside/1" && said["aside"] == true && said["pid"] == GetCurrentProcessId() && std::abs(said["time"].get<double>() - clock) < 600);
+        works({});
+        CHECK(!app.aside() && !app.renderer().away() && app.renderer().model() && app.open_id() == open && app.view().camera == camera);
+        CHECK(middle() == before);
+        app.write_aside();
+        said = json::parse(std::ifstream(cache / "aside.json"));
+        CHECK(said["aside"] == false);
+
+        works({high});   // the owner needs it now: it is theirs, also when the note is read again
+        CHECK(app.aside());
+        app.use_now();
+        hand.settle();
+        works({high, other});
+        CHECK(!app.aside() && !app.renderer().away() && middle() == before);
+        app.let_aside(false);
+        CHECK(!app.steps_aside());
+    }
+
+    App second(root, nullptr, 1);   // what is clicked in the list comes by itself
+    second.read_index();
+    second.open("Demons/First");
+    second.allow_aside(true);
+    Hand on(second);
+    on.settle();
+    const auto open = second.open_id();
+    second.let_aside(true);
+    second.pretend({high});
+    for (int i = 0; i < 300 && !second.aside(); ++i) { Sleep(5); second.poll(); }
+    on.settle();
+    CHECK(second.aside());
+    second.open("Demons/Second");
+    on.settle();
+    CHECK(!second.aside() && !second.renderer().away() && second.open_id() != open);
+}
+
 void test_foot(const fs::path& work) {   // every message of the window is in the line at its foot; nothing lies on anything else, however narrow the window is
     for (int room = 0; room < 1400; room += 7) {
         std::vector<Cell> cells;
@@ -5448,7 +5532,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }

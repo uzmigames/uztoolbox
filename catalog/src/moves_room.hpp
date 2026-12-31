@@ -19,6 +19,15 @@ namespace catalog {
 
 class MovesRoom {
 public:
+    enum class Mode { Clip, Game };
+    struct Look {                              // what is played and seen, for a room that is made again
+        std::string clip, legs;
+        Mode mode = Mode::Clip;
+        Hands hands;
+        float at = 0, speed = 1, yaw = 0, pitch = 0, away = 0;
+        bool playing = true, follow = true, bones = false, feet = true, way = true;
+        std::set<std::string> closed;
+    };
     MovesRoom(Renderer& renderer, std::filesystem::path folder, HWND window);   // Races/Animations; window null: windowless
     ~MovesRoom();
     void load(Worker& worker);                 // the files, once; until then a line says so
@@ -66,6 +75,9 @@ public:
     std::vector<std::string> list_now() const; // the ids in the list, in its order
     const ClipInfo& shown_clip() const { return library_->moves.clips[clip_]; }
     void show_game();
+    Look look() const;
+    void put_on(Look look);                    // as soon as everything is read
+    gpu::Texture* drawn() const { return arena_ ? arena_->drawn() : nullptr; }
     void set_ground(const std::string& name);
     void set_value(const std::string& name, double value);   // one of the game; of a choice: its number
     void turn_eye(float yaw, float pitch, float away) { yaw_ = yaw; pitch_ = pitch; away_ = away; }
@@ -104,7 +116,6 @@ private:
     void change_mount();
     static Coat maps_of(const std::filesystem::path& folder, const Mount::Coat* coat);
     void lay_coat(bool at_once = false);
-    enum class Mode { Clip, Game };
     void choose(const ClipInfo& clip);
     bool listed(const ClipInfo& clip) const;
     const ClipInfo* legs() const;              // the clip of the legs while they go apart
@@ -170,6 +181,7 @@ private:
     std::vector<Option> legs_tiles_;
     std::vector<std::string> legs_ids_;        // of the tiles
     std::string legs_;
+    std::optional<Look> look_;                 // still to be put on
     float legs_at_ = 0, fade_ = 0;
     BodyPose shown_, before_;
     bool has_shown_ = false, fade_all_ = false, let_go_ = false;   // let go: the click that caught the mouse is over

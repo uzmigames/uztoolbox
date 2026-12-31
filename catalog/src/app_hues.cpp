@@ -97,6 +97,7 @@ void App::hue_mount() {
 }
 
 void App::lay_hues(Hued& thing) {
+    if (aside_.on) return;   // laid when the model is on the card again
     const bool ride = &thing == &ridden_;
     std::map<std::string, int> hues;
     if (const auto at = hues_.find(thing.id); at != hues_.end() && !thing.rows.empty()) hues = at->second;

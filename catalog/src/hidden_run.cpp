@@ -12,6 +12,10 @@ namespace catalog {
 HiddenRun::HiddenRun(App& app, double seconds, bool tour, std::string clip, std::vector<float> eye, Filming film)
     : app_(app), seconds_(seconds), tour_(tour), clip_(std::move(clip)), eye_(std::move(eye)), film_(std::move(film)), films_(!film_.file.empty()) {
     if (tour_) names_.insert(names_.end(), {"sign", "list", "models", "steps"});   // and with a sign that turns; then also the list read again, another model, the pictures of another step, every two seconds
+    if (aside) {
+        names_ = {"playing", "aside", "back"};
+        app_.allow_aside(true);
+    }
     if (films_) {
         names_ = {"playing", "filming"};
         seconds_ = std::max(seconds_, (film_.seconds + 1) * 2);
@@ -22,7 +26,8 @@ HiddenRun::HiddenRun(App& app, double seconds, bool tour, std::string clip, std:
 void HiddenRun::begin_phase(const std::string& kind) {
     app_.playing = kind != "idle" && kind != "sign" && kind != "list";
     unseen_ = kind == "minimised";
-    if (tour_ && phase_ < 3) app_.pretend({});
+    if ((tour_ || aside) && phase_ < 3) app_.pretend({});
+    if (kind == "aside") app_.pretend({{"", "high", "the high is generated from its picture", {"Shoulder-Plate"}, 850, static_cast<double>(std::time(nullptr)) - 100, false, {}}});
     if (films_ && kind == "playing") yaw_ = app_.view().camera.yaw;
     if (kind == "filming") {
         app_.start_film(film_.file, film_.seconds);

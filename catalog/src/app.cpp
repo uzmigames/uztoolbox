@@ -146,7 +146,7 @@ void App::read_index(bool beside) {
                 for (const auto& file : old) read_again(file);
                 bring();
                 renew_set();
-                if (entry_id_ == kTryOn && try_state() != try_state_) dress(true);
+                if (!aside_.on && entry_id_ == kTryOn && try_state() != try_state_) dress(true);
                 build_after_ = 0;
                 if (!old.empty()) wake();
                 return;
@@ -177,14 +177,16 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
     for (const auto& file : old) read_again(file);
     if (entry_id_.empty()) return;
     if (entry_id_ == kTryOn) {
-        if (try_state() != try_state_) dress(true);
+        if (!aside_.on && try_state() != try_state_) dress(true);
         return;
     }
     const auto now = find(*library_, piece_.empty() ? entry_id_ : entry_id_ + '/' + piece_);
     if (!now.model) return;
     const auto& file = now.model->glb.empty() ? now.model->picture : now.model->glb;
     const bool picture = now.model->glb.empty();
-    if (own_piece_ >= 0 && !opening_ && !picture) {   // a piece alone stays: the newer scene is read when it is left
+    if (aside_.on) {   // read when the card is there again
+        follow(*now.entry, *now.model);
+    } else if (own_piece_ >= 0 && !opening_ && !picture) {   // a piece alone stays: the newer scene is read when it is left
         follow(*now.entry, *now.model);
         shown_file_ = file;
         shown_time_ = now.model->time;
@@ -266,6 +268,7 @@ MovesRoom& App::moves() {
 void App::show_moves(bool on) {
     fall::note(on ? "the animations of the players" : "the players");
     moves_on_ = on;
+    if (aside_.on) use_now();
     if (on) moves();
     else if (moves_) moves_->leave();
     wake();
@@ -293,6 +296,7 @@ void App::keep() const {
     all["hues"] = hues_;
     all["hands"] = {{"body", MovesRoom::chosen.body}, {"weapon", MovesRoom::chosen.weapon}, {"offhand", MovesRoom::chosen.offhand}, {"all", MovesRoom::everything}};
     all["last hues"] = last_hues_;
+    all["step aside"] = steps_aside_;
     all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
     if (IsWindowVisible(window_)) {
         const auto [frame, maximised] = stand();
@@ -428,6 +432,7 @@ void App::remember(const std::filesystem::path& file, bool keep) {
         set_volume(kept.value("volume", sounds_.volume()));
         work_.on = kept.value("follow", work_.on);
         if (kept.value("mode", kept.value("portrait", false) ? "cinematic" : "") == std::string("cinematic")) view_.mode = Mode::Cinematic;   // "portrait": the switch it was until 2026-12-26
+        steps_aside_ = kept.value("step aside", true);
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
     } catch (const nlohmann::json::exception&) {}   // no file yet: all open
@@ -486,6 +491,7 @@ void App::show_step(int step) {
 }
 
 void App::show(const Entry& entry, const Listed& model, bool keep) {
+    if (aside_.on) use_now();   // somebody clicked
     if (stage_) leave_set();
     follow(entry, model);
     fall::note("%s %s: %s", keep ? "a newer" : "opens", open_id().c_str(), (model.glb.empty() ? model.picture : model.glb).c_str());
@@ -784,7 +790,7 @@ void App::make_look(const Look& look) {
 }
 
 void App::bring() {
-    if (opening_ || !in_scene()) return;   // apply() asks again
+    if (opening_ || aside_.on || !in_scene()) return;   // apply() asks again
     std::error_code none;
     const auto* wanted = look();
     const bool there = wanted && std::filesystem::exists(root_ / wide(wanted->glb), none);
@@ -849,7 +855,7 @@ void App::bring() {
 }
 
 void App::show_level(int level) {
-    if (!renderer_.model() || level == level_ || level < 0 || level > static_cast<int>(shown_.lods.size())) return;
+    if (aside_.on || !renderer_.model() || level == level_ || level < 0 || level > static_cast<int>(shown_.lods.size())) return;
     fall::note("level of detail %d", level);
     level_ = level;
     const int request = ++level_load_;
@@ -962,7 +968,7 @@ void App::look_for_work(bool beside) {
             if (other) take_making(id, written, std::move(made));
             take_jobs(std::move(found));
             take_to_see(std::move(waits));
-            if (window_ && !kept_.empty() && !film_) {   // a run that is not seen shows what it was asked for; a film is not cut off
+            if (window_ && !kept_.empty() && !film_ && !aside_.on) {   // a run that is not seen shows what it was asked for; a film is not cut off
                 take_pointed(std::move(pointed));
                 take_hold(hold);
             }
@@ -1036,6 +1042,7 @@ void App::take_jobs(std::vector<Job> found) {
     const bool fresh = !changes_.empty() && now - changes_.front().time <= kFresh + 1;
     if (found != jobs_ || !found.empty() || fresh) wake(1);   // its time goes on
     jobs_ = std::move(found);
+    tend_aside();
 }
 
 std::vector<const Job*> App::jobs_of(const Entry& entry) const {
@@ -1076,7 +1083,7 @@ void App::go_to_job(Job job) {
 }
 
 bool App::settled() const { return !loads_->busy() && !pictures_->busy() && !notes_->busy() && !packages_->busy(); }
-bool App::animating() const { if (in_hologram()) return !window_open_; if (in_moves()) return moves_ && moves_->running(); if (in_effect()) return playing && !window_open_; return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
+bool App::animating() const { if (aside_.on) return false; if (in_hologram()) return !window_open_; if (in_moves()) return moves_ && moves_->running(); if (in_effect()) return playing && !window_open_; return playing && view_.clip >= 0 && view_.mode != Mode::Uv && renderer_.model() && !window_open_ && !in_process() && !in_screenshots() && in_area(); }
 
 // ---- work beside the drawing
 
@@ -1092,7 +1099,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
-    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due()}) if (due) at = at ? std::min(at, due) : due;
+    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due()}) if (due && !aside_.on) at = at ? std::min(at, due) : due;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -1105,18 +1112,18 @@ void App::poll() {
     {
         const Tempo::In loads(tempo_, Tempo::Loads);
         if (loads_->run_finished() | pictures_->run_finished(kRoom)) wake();
-        if (in_moves() && moves_ && moves_->watch()) wake();
+        if (!aside_.on && in_moves() && moves_ && moves_->watch()) wake();
         tend_package();
         notes_->run_finished();   // what comes of it wakes the drawing where there is something new
     }
     if (GetTickCount64() >= look_at_) look_for_work(true);
     tend_making();
-    if (const auto due = reel_due(); due && GetTickCount64() >= due) wake();
-    if (work_.resume && GetTickCount64() >= work_.resume) {
+    if (const auto due = reel_due(); due && !aside_.on && GetTickCount64() >= due) wake();
+    if (work_.resume && !aside_.on && GetTickCount64() >= work_.resume) {
         work_.resume = 0;
         aim_work(false);
     }
-    if (work_.turn && GetTickCount64() >= work_.turn) {
+    if (work_.turn && !aside_.on && GetTickCount64() >= work_.turn) {
         if (in_screenshots() || (in_process() && !on_model())) work_.turn = GetTickCount64() + work_turn;   // nobody sees it now
         else aim_work(false, true), wake();
     }
@@ -1323,6 +1330,7 @@ void App::crash_test(const std::string& kind) {
 void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     const Tempo::In part(tempo_, Tempo::Interface);
     if (const auto item = std::exchange(to_open_, {})) show_item(*item);   // before anything is drawn: opening lets go of the pictures that the frame of the click still holds
+    come_back();
     say_what_is_open();
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<float> counted = now - pace_from_;
@@ -1339,12 +1347,12 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     passed_ = seconds;
     ordered_seen_ = false;
     if (film_clock_) *film_clock_ += seconds * 1000.;
-    if (work_.way < 1) {   // about a second; a frame that took long does not make it jump
+    if (work_.way < 1 && !aside_.on) {   // about a second; a frame that took long does not make it jump
         work_.way = std::min(1.f, work_.way + std::min(seconds, .05f));
         view_.camera = work::between(work_.from, work_.to, work_.way);
         wake();
     }
-    if (in_hologram()) {
+    if (in_hologram() || aside_.on) {
         sounds_.hush();
     } else if (in_moves()) {
         sounds_.hush();
@@ -1365,6 +1373,7 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     else { io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)}; io.DeltaTime = 1 / 60.f; }
     ImGui::NewFrame();
     feel_hand();
+    after_aside();
     ui();
     control_sign(seconds);
     ImGui::Render();

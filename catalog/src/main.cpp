@@ -69,7 +69,7 @@ struct Arguments {
 
 Arguments parse(const std::vector<std::string>& list) {
     static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
-        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
+        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
         std::string name = list[i];
@@ -421,6 +421,13 @@ int screenshot(App& app, const Arguments& a) {
         Sides sides{has("list") || has("work") || has("to-see"), open.find(",below") != std::string::npos, has("details")};
         if (const auto high = open.find(",below="); high != std::string::npos) sides.below_high = std::clamp(std::stof(open.substr(high + 7)), 0.f, kHighest);
         app.set_blocks(sides, has("to-see") ? Beside::ToSee : has("work") ? Beside::Work : Beside::Area);
+    }
+    if (a.has("aside")) {   // the window has stepped aside for a high that is pretended
+        settle(app);
+        picture_of(app, width, height);
+        app.allow_aside(true);
+        app.pretend({{"", "high", "the high is generated from its picture", {"Shoulder-Plate"}, 850, static_cast<double>(std::time(nullptr)) - 312, false, {}}});
+        settle(app);
     }
     if (a.has("at-work")) {
         const auto now = static_cast<double>(std::time(nullptr));

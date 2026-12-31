@@ -316,6 +316,13 @@ void App::list_column(ImVec2 at, ImVec2 size) {
         static const char* const kinds[] = {"characters", "animations"};
         if (const int to = segments("kind", kinds, 2, moves_on_); to >= 0) show_moves(to == 1);
         ImGui::Spacing();
+        if (moves_on_ && aside_.on) {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", "The clips are here again when the catalogue takes the card back.");
+            ImGui::PopTextWrapPos();
+            ImGui::End();
+            return;
+        }
         if (moves_on_) {
             const auto was = std::pair{MovesRoom::chosen, MovesRoom::everything};
             moves().list(size.x);
@@ -504,6 +511,9 @@ void App::toolbar(ImVec2 at, float width, float height) {
             ImGui::SameLine(px(130));
             ImGui::TextDisabled("%s", percent.c_str());
         }
+        ImGui::Separator();
+        if (bool on = steps_aside_; ImGui::Checkbox("step aside for a high", &on)) let_aside(on);
+        ImGui::SetItemTooltip("While a high is generated nothing is drawn here, and the memory of the card is given to it.");
         ImGui::EndCombo();
     } else ImGui::SetItemTooltip("AMD FSR 1: what moves is drawn smaller and brought to full size, which is lighter for the video card.\nAt rest the model is drawn once in full resolution.");
     ImGui::End();
@@ -577,6 +587,11 @@ void App::middle(ImVec2 at, ImVec2 size) {
     column("view", at, size, ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+    if (aside_.on) {
+        aside_view(at, size);
+        ImGui::End();
+        return;
+    }
     if (in_hologram()) {
         hologram_view(at, size);
         if (reel_shown()) reel(at, size);
@@ -683,9 +698,11 @@ void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     const ImVec2 drawn = film_size(size), to{at.x + std::floor(size.x), at.y + std::floor(size.y)};
     const int w = static_cast<int>(drawn.x), h = static_cast<int>(drawn.y);
     if (renderer_.away()) {   // the next model is on its way to the card
+        if (still_view(at, size)) return;
         if (drawn_ && !model_changed_) GetWindowDrawList()->AddImage(texture_of_frame(drawn_), at, to);
         return;
     }
+    aside_.still = {};
     const bool swings = [&] { const Tempo::In part(tempo_, Tempo::Cloth); return renderer_.move_cloth(now, passed_, animating() ? speed : 0); }();
     const bool moved = !(now == drawn_view_), resized = w != drawn_width_ || h != drawn_height_;
     const bool solid = now.mode != Mode::Wire && now.mode != Mode::Uv;   // lines one pixel wide are not worth enlarging

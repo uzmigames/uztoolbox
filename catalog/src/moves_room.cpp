@@ -538,6 +538,7 @@ void MovesRoom::take_over(Loaded& got) {
     for (const auto& [label, ids] : {std::pair<const char*, std::vector<const char*>>{"idle", {"idle"}}, {"walk", {"walk_f", "walk"}}, {"run", {"run_f"}}, {"left", {"walk_l"}}, {"right", {"walk_r"}}, {"back", {"walk_b"}}})
         for (const char* id : ids) if (library_->moves.clip(id)) { legs_tiles_.push_back({label, {}}); legs_ids_.push_back(id); break; }
     if (const auto* clip = library_->moves.clip(wanted_)) { choose(*clip); wanted_.clear(); }
+    if (look_) put_on(*std::exchange(look_, {}));
 }
 
 // ---- time
@@ -659,6 +660,26 @@ void MovesRoom::set_ground(const std::string& name) {
     if (!ready()) throw std::runtime_error(status_);
     game_->set_ground(name);
     if (game_->ground() != name) throw std::runtime_error(game_->error());
+}
+
+MovesRoom::Look MovesRoom::look() const {
+    if (look_) return *look_;
+    return {ready() && clip_ >= 0 && clip_ < static_cast<int>(library_->moves.clips.size()) ? library_->moves.clips[clip_].id : wanted_, legs_, mode_, hands_, at_, speed_, yaw_, pitch_, away_, playing_, follow_, bones_, feet_, way_, closed_};
+}
+
+void MovesRoom::put_on(Look look) {
+    if (!ready()) { look_ = std::move(look); return; }
+    if (const auto* clip = library_->moves.clip(look.clip)) {
+        choose(*clip);
+        at_ = look.at;
+    }
+    legs_ = look.legs;
+    mode_ = look.mode;
+    hands_ = chosen = look.hands;
+    speed_ = look.speed;
+    yaw_ = look.yaw, pitch_ = look.pitch, away_ = look.away;
+    playing_ = look.playing, follow_ = look.follow, bones_ = look.bones, feet_ = look.feet, way_ = look.way;
+    closed_ = std::move(look.closed);
 }
 
 void MovesRoom::start_with(const std::string& id) {

@@ -13,6 +13,8 @@ public:
     bool unseen() const { return unseen_; }                 // as if the window was minimised
     void end_film(const std::function<void()>& frame);      // waits until it is kept
 
+    static inline bool aside = false;                       // the phases are: playing, stepped aside, playing again
+
     double model_ready = 0, measured_from = 0;              // seconds since the program was started
     nlohmann::json phases = nlohmann::json::array();
 
