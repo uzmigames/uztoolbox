@@ -27,7 +27,7 @@ struct ArmourSet {
     struct Bone { std::string name; Rigid from_rest; };        // from the pose it is bound in into its own axes
     struct Helper { int bone = 0, parent = 0, of = 0; Vec3 at, along; bool roll = true; float share[3]{}, least[3]{}, most[3]{}; };   // a share of the turn of `of` against `parent`; without roll only its swing
     struct Hang { int bone = 0, parent = 0; Vec3 at; float share = 1, most = 1; };                                                  // goes back to upright by a share
-    struct Column { std::vector<int> bones; std::vector<Vec3> points; };   // one point more than bones: the hem
+    struct Column { std::vector<int> bones; std::vector<Vec3> points; std::vector<float> free; };   // one point more than bones: the hem. free: how far each point may go from its place on the parent, metres; empty: any way
     struct Flap { int parent = 0; std::vector<Column> columns; };          // a sheet of cloth between chains that hang side by side
     struct Round { std::string bone; Vec3 from, to; float radius = 0; };   // in the axes of the bone
     std::vector<Bone> bones;
@@ -36,6 +36,7 @@ struct ArmourSet {
     std::vector<Flap> flaps;
     std::vector<Round> rounds, mount_rounds;                   // what the cloth lies on: the body, and the animal under it
     float mass = .45f, friction = .4f, thickness = .006f, damping = .02f, along = 0;   // along: share of the body's own way that the cloth is simply taken with
+    bool carries = false;   // something is worn over the cloth
     int substeps = 4;
     std::vector<std::pair<unsigned, unsigned>> skin;           // triangles of the body that are still seen: first, count
     unsigned skin_of = 0;                                      // of so many

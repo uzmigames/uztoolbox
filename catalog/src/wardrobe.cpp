@@ -15,6 +15,7 @@ namespace {
 using Json = nlohmann::json;
 constexpr float kDegree = XM_PI / 180, kStep = 1 / 60.f;
 constexpr int kFine = 2, kAtOnce = 6, kSettle = 90;   // points of the cloth for each of a chain; steps in one picture at most; and until it hangs
+constexpr float kFree = 1e3f;   // metres: nothing holds the cloth
 constexpr float kThrownBack = 6.5f, kThrownUp = 3, kThrown = 1.6f, kOnAnimal = .9f;   // the air under a cape that is thrown back, metres a second; and for how long
 constexpr float kRides = 3, kHalts = 2;   // metres a second: faster than this he rides; slower than that again he has come to a halt, or to a walk
 
@@ -116,6 +117,21 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         }
         for (auto [key, to] : {std::pair{"capsules", &o.rounds}, std::pair{"mount_capsules", &o.mount_rounds}})
             for (const auto& c : list(key)) to->push_back({c.at("bone"), vec(c.at("from")), vec(c.at("to")), c.at("radius")});
+        for (const auto& c : list("carried")) {   // what is worn over the cloth: it lies on it, and the part under it stays where it is held
+            o.carries = true;
+            for (const auto& r : c.at("capsules")) o.rounds.push_back({c.at("bone"), vec(r.at("from")), vec(r.at("to")), r.at("radius")});
+            const auto free = c.at("free").get<std::vector<std::vector<std::vector<float>>>>();
+            if (free.size() != o.flaps.size()) throw std::runtime_error("what is carried tells of every sheet");
+            for (std::size_t f = 0; f < free.size(); ++f) {
+                auto& columns = o.flaps[f].columns;
+                if (free[f].size() != columns.size()) throw std::runtime_error("what is carried tells of every chain");
+                for (std::size_t i = 0; i < columns.size(); ++i) {
+                    columns[i].free.resize(columns[i].points.size(), kFree);
+                    if (free[f][i].size() != columns[i].free.size()) throw std::runtime_error("what is carried tells of every point");
+                    std::ranges::transform(free[f][i], columns[i].free, columns[i].free.begin(), [](float a, float b) { return std::min(a, b); });
+                }
+            }
+        }
         if (const auto c = told.find("cloth"); c != told.end()) {
             o.mass = c->value("mass", o.mass);
             o.friction = c->value("friction", o.friction);
@@ -168,12 +184,17 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
             const std::size_t c = std::min(x / kFine, flap.columns.size() - 2);
             return mix(along(c), along(c + 1), static_cast<float>(x - c * kFine) / kFine);
         };
+        const auto free = [&](std::size_t x, std::size_t y) {
+            const auto along = [&](std::size_t c) { const auto& p = flap.columns[c].free; if (p.empty()) return kFree; const std::size_t r = std::min(y / kFine, p.size() - 2); return std::lerp(p[r], p[r + 1], static_cast<float>(y - r * kFine) / kFine); };
+            const std::size_t c = std::min(x / kFine, flap.columns.size() - 2);
+            return std::lerp(along(c), along(c + 1), static_cast<float>(x - c * kFine) / kFine);
+        };
         Sheet s;
         std::vector<Vec3> rest;
         for (std::size_t y = 0; y < high; ++y) for (std::size_t x = 0; x < wide; ++x) {
             rest.push_back(at(x, y));
             s.points.push_back(float3(rest.back()));
-            s.max_distance.push_back(y ? 1e3f : 0);
+            s.max_distance.push_back(y ? free(x, y) : 0);
             if (!x || !y) continue;
             const auto i = static_cast<std::uint32_t>(y * wide + x), up = i - static_cast<std::uint32_t>(wide);
             for (const auto corner : {up - 1, i - 1, i, up - 1, i, up}) s.triangles.push_back(corner);
@@ -209,7 +230,7 @@ void Dressed::step(const State& to, const Vec3& wind) {
     if (thrown_ > 0) {
         const Vec3 behind = to.parents[0].turn * Vec3{0, 0, -1};
         const float much = std::min(1.f, thrown_ * 3);
-        air = air + Vec3{behind.x, 0, behind.z} * (kThrownBack * much) + Vec3{0, kThrownUp * much, 0};
+        air = air + Vec3{behind.x, 0, behind.z} * (kThrownBack * much) + Vec3{0, outfit_->carries ? 0 : kThrownUp * much, 0};   // what lies on the cape keeps it down
         thrown_ -= kStep / kThrown;
     }
     Cloth::Pose next;

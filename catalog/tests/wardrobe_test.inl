@@ -50,6 +50,12 @@ void test_wardrobe(const fs::path& work) {
     for (int i = 0; i < 400; ++i) one.seat(true), one.pose(places, turns, {}, 1 / 60.f, {}, 0);
     CHECK(near_to(end(), {-.1f, 1.f, -.2f}, .1f));                                  // once: after that it hangs again
 
+    auto held = std::make_shared<ArmourSet>(*o);
+    held->flaps[0].columns[0].free = {.01f, .01f, .02f};                             // under a shield
+    Dressed two(held, s);
+    for (int i = 0; i < 120; ++i) two.pose(places, turns, {}, 1 / 60.f, {0, 0, -6}, 0);
+    CHECK(near_to(two.worn(4) * Vec3{-.1f, 1.f, -.2f} + places[0] * -1.f, {-.1f, 1.f, -.2f}, .03f));   // the wind does not take it from where it is held
+
     o->skin = {{0, 1}, {2, 1}}, o->skin_of = 3;
     CHECK((skin_left(*o, {0, 1, 2, 3, 4, 5, 6, 7, 8}) == std::vector<std::uint32_t>{0, 1, 2, 6, 7, 8}));
     CHECK(told([&] { skin_left(*o, {0, 1, 2}); }));
