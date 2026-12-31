@@ -15,6 +15,8 @@ namespace {
 using Json = nlohmann::json;
 constexpr float kDegree = XM_PI / 180, kStep = 1 / 60.f;
 constexpr int kFine = 2, kAtOnce = 6, kSettle = 90;   // points of the cloth for each of a chain; steps in one picture at most; and until it hangs
+constexpr float kThrownBack = 6.5f, kThrownUp = 3, kThrown = 1.6f, kOnAnimal = .9f;   // the air under a cape that is thrown back, metres a second; and for how long
+constexpr float kRides = 3, kHalts = 2;   // metres a second: faster than this he rides; slower than that again he has come to a halt, or to a walk
 
 Json parsed(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -119,7 +121,7 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
             o.friction = c->value("friction", o.friction);
             o.thickness = c->value("thickness", o.thickness);
             if (c->contains("damping_per_second")) o.damping = 1 - std::exp(-c->at("damping_per_second").get<float>());
-            o.along = c->value("share_of_the_body_movement", o.along);
+            o.along = c->value("share_of_the_body_movement_that_carries_the_cloth", o.along);
             o.substeps = c->value("substeps_at_60", o.substeps);
         }
         o.skin_of = told.value("skin_of", 0u);
@@ -197,6 +199,19 @@ void Dressed::aim(const State& state, std::size_t flap, Cloth::Pose& pose) const
 
 void Dressed::step(const State& to, const Vec3& wind) {
     clock_ += kStep;
+    Vec3 air = wind;
+    if (seated_) {
+        const Vec3 way = to.parents[0].at + held_.parents[0].at * -1.f;
+        speed_ += (std::hypot(way.x, way.z) / kStep - speed_) * .15f;
+        if (speed_ > kRides) rides_ = true;
+        else if (rides_ && speed_ < kHalts) rides_ = false, thrown_ = 1;   // the halt swings it down between his back and the saddle
+    }
+    if (thrown_ > 0) {
+        const Vec3 behind = to.parents[0].turn * Vec3{0, 0, -1};
+        const float much = std::min(1.f, thrown_ * 3);
+        air = air + Vec3{behind.x, 0, behind.z} * (kThrownBack * much) + Vec3{0, kThrownUp * much, 0};
+        thrown_ -= kStep / kThrown;
+    }
     Cloth::Pose next;
     for (std::size_t f = 0; f < cloths_.size(); ++f) {
         const Rigid by = to.parents[f] * held_.parents[f].back();
@@ -204,14 +219,22 @@ void Dressed::step(const State& to, const Vec3& wind) {
         for (std::size_t i = 0; i < cloths_[f].count(); ++i) {
             auto& p = points[i];
             if (p.w <= 0) continue;
-            const Vec3 at{p.x, p.y, p.z}, moved = mix(at, by * at, outfit_->along);
+            const Vec3 at{p.x, p.y, p.z}, moved = mix(at, by * at, seated_ ? 0 : outfit_->along);   // on an animal it flies as the air takes it
             p.x = moved.x, p.y = moved.y, p.z = moved.z;
         }
         aim(to, f, next);
-        cloths_[f].step(aimed_[f], next, float3(wind), 0, clock_, 0);
+        cloths_[f].step(aimed_[f], next, float3(air), 0, clock_, 0);
         std::swap(aimed_[f], next);
     }
     held_ = to;
+}
+
+void Dressed::carry(const State& to) {
+    for (std::size_t f = 0; f < cloths_.size(); ++f) {
+        cloths_[f].carry(matrix(to.parents[f] * held_.parents[f].back()), aimed_[f]);
+        aim(to, f, aimed_[f]);
+    }
+    last_ = held_ = to;
 }
 
 void Dressed::fall(const State& now, float seconds, const Vec3& wind) {
@@ -223,24 +246,23 @@ void Dressed::fall(const State& now, float seconds, const Vec3& wind) {
     } else if (!cloths_.empty()) {
         const Rigid jump = now.parents[0] * last_.parents[0].back();
         const Vec3 top = last_.parents[0] * rest_[0][0];
-        if (length(jump * top - top) > std::max(.4f, 25 * seconds) || length(as_vector(jump.turn)) > 1.2f) {   // set down in another place: everything goes with it
-            for (std::size_t f = 0; f < cloths_.size(); ++f) {
-                cloths_[f].carry(matrix(now.parents[f] * held_.parents[f].back()), aimed_[f]);
-                aim(now, f, aimed_[f]);
-            }
-            last_ = held_ = now;
-        }
+        if (length(jump * top - top) > std::max(.4f, 25 * seconds) || length(as_vector(jump.turn)) > 1.2f) carry(now);   // set down in another place: everything goes with it
     }
-    left_ += seconds;
-    int steps = static_cast<int>(left_ / kStep + 1e-3f);
-    if (steps > kAtOnce) steps = kAtOnce, left_ = kAtOnce * kStep;
-    for (int k = 0; k < steps; ++k) {
-        left_ = std::max(0.f, left_ - kStep);
-        const float t = seconds > 0 ? std::clamp(1 - left_ / seconds, 0.f, 1.f) : 1;
+    const auto on_the_way = [&](float t) {
         State to = now;
         for (std::size_t i = 0; i < to.parents.size(); ++i) to.parents[i] = {mix(last_.parents[i].turn, now.parents[i].turn, t), mix(last_.parents[i].at, now.parents[i].at, t)};
         for (std::size_t i = 0; i < to.rounds.size(); ++i) to.rounds[i] = {mix(last_.rounds[i].first, now.rounds[i].first, t), mix(last_.rounds[i].second, now.rounds[i].second, t)};
-        step(to, wind);
+        return to;
+    };
+    left_ += seconds;
+    int steps = static_cast<int>(left_ / kStep + 1e-3f);
+    if (steps > kAtOnce) {   // a long halt: it is taken along for what there is no time to work out. The whole way in a few steps would fling it about
+        steps = kAtOnce, left_ = kAtOnce * kStep;
+        if (left_ < seconds) carry(on_the_way(1 - left_ / seconds)), seconds = left_;
+    }
+    for (int k = 0; k < steps; ++k) {
+        left_ = std::max(0.f, left_ - kStep);
+        step(on_the_way(seconds > 0 ? std::clamp(1 - left_ / seconds, 0.f, 1.f) : 1), wind);
     }
     last_ = now;
 }
@@ -282,7 +304,7 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
             for (std::size_t f = 0; f < cloths_.size(); ++f) aim(held_, f, aimed_[f]);
         }
         mounted_ = mounted;
-        for (auto& c : cloths_) c.floor = floor;
+        for (auto& c : cloths_) c.floor = floor, c.friction = seated_ ? std::max(o.friction, kOnAnimal) : o.friction;
         fall(now, seconds, wind);
         for (std::size_t f = 0; f < cloths_.size(); ++f) {
             const auto& flap = o.flaps[f];

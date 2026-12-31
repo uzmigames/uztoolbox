@@ -73,6 +73,7 @@ public:
     const Animator& animator() const { return *animator_; }
     const Feet& feet() const { return feet_; }
     const Vec3& at() const { return at_; }
+    const Vec3* saddle() const { return saddled_ ? &saddle_ : nullptr; }   // of the animal that he rides, gets on or off; else none
     float look() const { return look_; }
     double lua_ms() const { return lua_ms_; }
 
@@ -120,6 +121,8 @@ private:
     struct Left { Vec3 at; float look = 0; std::vector<double> more; };
     std::map<std::string, Left> left_;         // by ground: where the player stood when it was left. A figure stays where it is
     struct Ride { Figure* figure = nullptr; int clip = 0, node = 0; float at = 0, hold = 1; } ride_;   // said anew in every picture
+    Vec3 saddle_;
+    bool saddled_ = false;
     std::map<std::string, Rein> reins_;        // of each figure
     std::map<std::string, Hang> hangs_;        // what hangs on each
     void hold_reins(const Figure* ridden, float dt);

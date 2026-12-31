@@ -51,7 +51,8 @@ public:
     struct Place { Vec3 at; Quat turn; };
     // The body stands so now, `seconds` after the last time. mount: where the bones of mount_rounds are, empty: none. wind: metres a second.
     void pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);
-    void start_again() { fresh_ = true; }
+    void start_again() { fresh_ = true, seated_ = false; }
+    void seat(bool on) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false; seated_ = on; }   // on an animal: the cloth is thrown out behind him once, as one does who sits down on it, and stays there
     const std::vector<Matrix34>& matrices() const { return matrices_; }
     const Rigid& worn(int bone) const { return worn_[bone]; }
     const ArmourSet& outfit() const { return *outfit_; }
@@ -60,6 +61,7 @@ private:
     struct State { std::vector<Rigid> parents; std::vector<std::pair<Vec3, Vec3>> rounds; };
     void aim(const State& state, std::size_t flap, Cloth::Pose& pose) const;
     void step(const State& to, const Vec3& wind);
+    void carry(const State& to);                               // the cloth goes along as it is
     void fall(const State& now, float seconds, const Vec3& wind);
     std::shared_ptr<const ArmourSet> outfit_;
     std::vector<int> of_body_, round_of_;                      // into the skeleton, -1: worked out here
@@ -69,8 +71,8 @@ private:
     std::vector<Cloth> cloths_;
     std::vector<Cloth::Pose> aimed_;
     State last_, held_;                                        // as shown last, and at the last step of the cloth
-    bool fresh_ = true, mounted_ = false;
-    float left_ = 0, clock_ = 0;
+    bool fresh_ = true, mounted_ = false, seated_ = false, rides_ = false;
+    float left_ = 0, clock_ = 0, speed_ = 0, thrown_ = 0;                  // thrown_: 1 .. 0 while it is thrown back
 };
 
 }  // namespace catalog

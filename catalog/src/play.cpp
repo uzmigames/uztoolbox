@@ -861,10 +861,12 @@ void Game::place_body(float dt) {
     }
     std::erase_if(layers_, [](const Layer& l) { return l.goal == 0 && l.weight == 0; });
     stand_body(*skeleton_, at_, looking(look_), pose, places_, turns_);
+    saddled_ = ride_.figure;
     if (ride_.figure) {   // from the saddle that the clip was made on to the saddle as it is
         Vec3 is, was;
         Quat turned, had;
         ride_.figure->bone(ride_.node, is, turned);
+        saddle_ = is;
         ride_.figure->bone_of(ride_.clip, ride_.at, ride_.node, was, had);
         // The pose goes over from clip to clip bit by bit; the saddle that belongs to it has to do the same, or the sway of the horse shows as a jump of the rider.
         const auto speed_at = [&](float at, Vec3& p, Quat& q, Vec3& speed, Vec3& spin) {

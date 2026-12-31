@@ -38,6 +38,17 @@ void test_wardrobe(const fs::path& work) {
     for (auto& p : places) p = p + Vec3{9, 0, 0};
     one.pose(places, turns, {}, 1 / 60.f, {0, 0, -6}, 0);
     CHECK(near_to(one.worn(4) * Vec3{-.1f, 1.f, -.2f}, blown + Vec3{9, 0, 0}, .06f));   // set down somewhere else it comes along whole
+    const auto end = [&] { return one.worn(4) * Vec3{-.1f, 1.f, -.2f} + places[0] * -1.f; };
+    for (auto& p : places) p = p + Vec3{0, 0, 3};
+    one.pose(places, turns, {}, .6f, {}, 0);
+    CHECK(end().z < -.2f && end().y < 1.4f);                                       // a long halt while he walks on: it trails, it is not flung ahead of him
+    for (int i = 0; i < 300; ++i) one.pose(places, turns, {}, 1 / 60.f, {}, 0);
+    const Vec3 hangs = end();
+    one.seat(true);
+    for (int i = 0; i < 30; ++i) one.pose(places, turns, {}, 1 / 60.f, {}, 0);
+    CHECK(end().z < hangs.z - .05f);                                               // thrown out behind him as he sits down
+    for (int i = 0; i < 400; ++i) one.seat(true), one.pose(places, turns, {}, 1 / 60.f, {}, 0);
+    CHECK(near_to(end(), {-.1f, 1.f, -.2f}, .1f));                                  // once: after that it hangs again
 
     o->skin = {{0, 1}, {2, 1}}, o->skin_of = 3;
     CHECK((skin_left(*o, {0, 1, 2, 3, 4, 5, 6, 7, 8}) == std::vector<std::uint32_t>{0, 1, 2, 6, 7, 8}));

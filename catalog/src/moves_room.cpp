@@ -95,6 +95,7 @@ template <class Stamp> std::vector<Stamp> stamps_of_figure(const std::filesystem
 
 constexpr const char* kRiding = "world_riding";   // the ground with the horse, Play/world_riding.lua
 constexpr const char* kMount = "horse";           // the figure that its scripts ask for: the chosen mount stands in for it
+constexpr float kOverSaddle = .3f;               // so near to its middle he sits, or comes down on it
 
 const Mount* MovesRoom::mount() const {
     const auto it = std::ranges::find(mounts_, ride_.mount, &Mount::name);
@@ -428,6 +429,8 @@ void MovesRoom::wear(const Vec3& wind) {
             if (const int node = it->second.model().node(r.bone); node >= 0) it->second.bone(node, at.at, at.turn);
             under.push_back(at);
         }
+    const Vec3* saddle = mode_ == Mode::Game ? game_->saddle() : nullptr;
+    dressed_->seat(saddle && std::hypot(places_[1].x - saddle->x, places_[1].z - saddle->z) < kOverSaddle);   // or the cape hangs between his back and the saddle
     dressed_->pose(places_, turns_, under, std::exchange(since_, 0.f), wind, places_[0].y);
 }
 
@@ -1391,6 +1394,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             game_->tick(input, 1 / kMotionRate);
             since_ += 1 / kMotionRate;
             if (!game_->error().empty()) throw std::runtime_error(game_->error());
+            if (armoured()) places_ = game_->places(), turns_ = game_->turns(), wear({});   // cloth goes all of the way, not only from picture to picture
             slow = std::max(slow, game_->lua_ms());
             whole += game_->lua_ms();
             const auto& now = game_->places();

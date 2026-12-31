@@ -35,6 +35,7 @@ public:
     std::vector<Mass>& points() { return at_; }
     std::size_t count() const { return count_; }
     float floor = -1e9f;                                // nothing goes below it, whatever the clip asks for, but what is sewn on
+    float friction;                                     // on what it lies on
 
 private:
     struct alignas(16) Links { float rest[4], give[4]; std::uint32_t a[4], b[4]; };   // four that share no point: solved at once
@@ -45,7 +46,7 @@ private:
 
     std::size_t count_ = 0;                             // of the points; the arrays go on to a multiple of four, then come eight that only fill a row
     int substeps_, iterations_;
-    float step_, damping_, friction_, thickness_, resist_;
+    float step_, damping_, thickness_, resist_;
     DirectX::XMFLOAT3 gravity_;
     std::vector<Mass> at_, before_, speeds_, off_, off_before_;
     std::vector<Links> links_;

@@ -80,7 +80,7 @@ template <class T, class Do> void side_by_side(std::vector<T>& all, Do&& each) {
 // ---- one sheet
 
 Cloth::Cloth(const Sheet& s)
-    : count_(s.points.size()), substeps_(s.substeps), iterations_(s.iterations), step_(1.f / s.rate), damping_(s.damping), friction_(s.friction), thickness_(s.thickness),
+    : friction(s.friction), count_(s.points.size()), substeps_(s.substeps), iterations_(s.iterations), step_(1.f / s.rate), damping_(s.damping), thickness_(s.thickness),
       resist_(.5f * 1.225f * s.drag / s.mass), gravity_(s.gravity), triangles_(s.triangles) {
     const std::size_t padded = rows(count_), corners = triangles_.size();
     const auto spot = [&](std::uint32_t i) { return XMLoadFloat3(&s.points[i]); };
@@ -314,7 +314,7 @@ void Cloth::solve(float h) {
 }
 
 void Cloth::collide(const Pose& from, const Pose& to, float before, float now) {
-    const __m128 zero = _mm_setzero_ps(), one = _mm_set1_ps(1), tiny = _mm_set1_ps(kTiny), rub = _mm_set1_ps(friction_);
+    const __m128 zero = _mm_setzero_ps(), one = _mm_set1_ps(1), tiny = _mm_set1_ps(kTiny), rub = _mm_set1_ps(friction);
     for (std::size_t c = 0; c < radius_.size(); ++c) {
         if (near_[c].empty()) continue;
         const auto end = [&](const std::vector<XMFLOAT3>& a, const std::vector<XMFLOAT3>& b, float t) { return XMVectorLerp(XMLoadFloat3(&a[c]), XMLoadFloat3(&b[c]), t); };
