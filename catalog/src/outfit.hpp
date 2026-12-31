@@ -8,7 +8,7 @@
 
 namespace catalog {
 
-inline constexpr const char* kTryOn = "Try on";   // stands in place of an entry of the list while the mannequin is dressed
+inline constexpr const char* kTryOn = "Try on", *kAdjust = "Adjust";   // stands in place of an entry of the list while the mannequin is dressed
 inline constexpr const char* kMannequins = "Races/Mannequins";
 inline constexpr const char* kSkinSlot = "skin";   // a full-body skin: it takes every slot but shield and weapon
 

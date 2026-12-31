@@ -209,6 +209,7 @@ void Renderer::close() {
     whole_mesh_.reset();
     maps_.clear();
     dyed_.clear();
+    shifts_.clear();
     vertices_.reset(); indices_.reset(); bones_.reset(); bones_view_.reset(); lines_.reset(); uv_edges_.reset();
     uv_edge_count_ = 0;
     forget_mesh();
@@ -247,6 +248,7 @@ void Renderer::rest() {
     wardrobe_.reset();
     dressed_.reset();
     dyed_.clear();
+    shifts_.clear();
     uv_edge_count_ = 0;
     posed_clip_ = -2;
     full_ = small_ = {};
@@ -318,6 +320,18 @@ bool Renderer::wear(const Worn& worn) {
     }
     shadow_key_.w = -1;
     return true;
+}
+
+void Renderer::shift(std::vector<XMFLOAT4X4> by_object) {
+    shifts_ = std::move(by_object);
+    posed_clip_ = -2;
+    if (day_) {   // what throws the shadows stands elsewhere
+        day_->box_clip = -2;
+        day_->left = kSides;
+        day_->ready = day_->next = 0;
+        day_->sun_drawn = false;
+    }
+    shadow_key_.w = -1;
 }
 
 double Renderer::frame_ms() {
@@ -726,6 +740,13 @@ void Renderer::pose(const View& view) {
     if (view.clip == posed_clip_ && view.time == posed_time_ && cloth == posed_cloth_) return;
     pose_nodes(model_, view.clip, view.time, world_);
     palette(model_, world_, palette_);
+    std::uint32_t moved = 0;   // meshes of one node share their place
+    for (const auto& d : model_.draws) {
+        if (d.skin >= 0 || d.bone_base < moved || d.object < 0 || static_cast<std::size_t>(d.object) >= shifts_.size()) continue;
+        const std::uint32_t many = d.placed ? d.instances : 1;
+        for (std::uint32_t i = 0; i < many; ++i) XMStoreFloat3x4(&palette_[d.bone_base + i], XMLoadFloat3x4(&palette_[d.bone_base + i]) * XMLoadFloat4x4(&shifts_[d.object]));
+        moved = d.bone_base + many;
+    }
     if (wardrobe_) palette_.push_back({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0});   // the bone of what is in its place already
     if (cloth) {
         wardrobe_->dress(static_cast<Vertex*>(context_->begin_write(dressed_, dressed_->size())));

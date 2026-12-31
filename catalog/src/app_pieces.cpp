@@ -28,6 +28,7 @@ void App::list_pieces() {
     wardrobe_ = choices_of(*renderer_.model());
     if (renderer_.wear(worn_here())) ++view_.worn;
     hue_model();
+    if (in_adjust()) read_fit();
 }
 
 Worn App::worn_here() const {

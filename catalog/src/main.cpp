@@ -68,8 +68,8 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
-        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside"};
+    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
+        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
         std::string name = list[i];
@@ -222,10 +222,24 @@ int screenshot(App& app, const Arguments& a) {
     if (a.has("animations")) MovesRoom::instead = wide(a.get("animations"));
     if (a.has("moves")) return moves_picture(app, a, width, height);
     const auto begun = ticks();
-    if (a.has("model") || !(a.has("effect") || a.has("try"))) app.open(a.get("model"));
+    if (a.has("model") || !(a.has("effect") || a.has("try") || a.has("adjust"))) app.open(a.get("model"));
     if (a.has("try"))   // --try "man,set=Moon Knight,helmet=,chest=<entry>/<piece>": as clicks in the list of "try on", from left to right
         if (const auto wrong = app.try_on(a.get("try")); !wrong.empty()) throw std::runtime_error(wrong);
+    if (a.has("adjust")) app.show_adjust(a.get("adjust"));   // a set in the tab Items > ajustar
     settle(app);
+    if (a.has("move")) {   // --move "Tasset=30,0,-10[,0,0,5[,1.02]]": millimetres, degrees and size, as the hand does it
+        const auto told = a.get("move");
+        const auto cut = told.find('=');
+        double v[7] = {0, 0, 0, 0, 0, 0, 1};
+        if (cut == std::string::npos || std::sscanf(told.c_str() + cut + 1, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6) < 3) throw std::runtime_error("--move is PIECE=X,Y,Z[,RX,RY,RZ[,SCALE]]");
+        if (const auto wrong = app.move_piece(told.substr(0, cut), {v[0], v[1], v[2]}, {v[3], v[4], v[5]}, v[6]); !wrong.empty()) throw std::runtime_error(wrong);
+    }
+    if (a.has("fit")) {
+        if (!app.fit()) throw std::runtime_error(app.tailor_note());
+        while (app.fitting()) std::this_thread::sleep_for(std::chrono::milliseconds(100)), app.poll();
+        std::printf("%s\n", app.tailor_note().c_str());
+        settle(app);
+    }
     if (a.has("bench") && app.renderer().model()) {
         app.renderer().draw(app.view(), width, height);
         app.renderer().read_back(app.renderer().drawn());

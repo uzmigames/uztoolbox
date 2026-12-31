@@ -44,6 +44,7 @@ void App::show_try(bool on) {
     if (on == try_on_ && (!on || entry_id_ == kTryOn)) return;
     fall::note(on ? "tries pieces on" : "the sets");
     try_on_ = on;
+    if (on) adjust_ = false;
     if (on) {
         area_ = kAreas[4];
         dress(false);

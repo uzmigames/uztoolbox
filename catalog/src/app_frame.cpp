@@ -276,6 +276,7 @@ void App::side_keys() {
     const auto& io = GetIO();
     if (full_ || covered() || io.KeyShift) return;
     if (io.KeyCtrl) {   // as in VS Code and in the editor of the engine
+        if (IsKeyPressed(ImGuiKey_Z) && in_adjust() && !tailoring_.held && !io.WantTextInput && !io.KeyAlt) undo_move();
         if (IsKeyPressed(ImGuiKey_B, false)) io.KeyAlt ? show_sides(sides_.list, !sides_.panel) : show_sides(!sides_.list, sides_.panel);
         if (IsKeyPressed(ImGuiKey_J, false) && !io.KeyAlt) show_below(!sides_.below);
         return;

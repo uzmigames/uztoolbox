@@ -134,7 +134,7 @@ else()
 endif()
 add_custom_target(catalog_version COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" VERBATIM)
-add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/tailor.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
     src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/arms.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -171,7 +171,7 @@ else()
     target_link_libraries(catalog_package PUBLIC Threads::Threads)
 endif()
 
-add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
+add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/app_tailor.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
 target_include_directories(catalog_app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui catalog_package)
 if(WIN32)

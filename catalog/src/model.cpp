@@ -680,7 +680,7 @@ void stand_in(Model& model, const Stands& scene, int object) {
     model.ground = scene.ground;
 }
 
-int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int only) {
+int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int only, float* away) {
     std::vector<XMFLOAT4X4> world;
     pose_nodes(model, -1, 0, world);
     int found = -1;
@@ -717,6 +717,7 @@ int XM_CALLCONV hit(const Model& model, FXMVECTOR from, FXMVECTOR direction, int
             }
         }
     }
+    if (away) *away = nearest;
     return found;
 }
 

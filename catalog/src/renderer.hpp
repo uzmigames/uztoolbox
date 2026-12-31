@@ -56,10 +56,11 @@ struct View {
     unsigned cloth_state = 0;                   // set by move_cloth() and settle_cloth(): another number, another picture
     unsigned worn = 0;                          // the same, set after wear()
     unsigned dyed = 0;                          // the same, set after dye()
+    unsigned moved = 0;                         // the same, set after shift()
     bool operator==(const View& o) const {
         return camera == o.camera && mode == o.mode && maps == o.maps && skeleton == o.skeleton && grid == o.grid && backdrop == o.backdrop && clip == o.clip && time == o.time && only == o.only && hidden == o.hidden &&
                uv_zoom == o.uv_zoom && uv_centre.x == o.uv_centre.x && uv_centre.y == o.uv_centre.y && weather == o.weather && sun == o.sun && sun_from == o.sun_from && photo == o.photo &&
-               cloth == o.cloth && cloth_state == o.cloth_state && worn == o.worn && dyed == o.dyed;
+               cloth == o.cloth && cloth_state == o.cloth_state && worn == o.worn && dyed == o.dyed && moved == o.moved;
     }
 };
 
@@ -138,6 +139,7 @@ public:
     void show_level(Model&& level);   // a level of detail in place of the open model's mesh: its bones, clips, maps and framing stay
     void show_whole();                // the model's own mesh again
     bool wear(const Worn& worn);      // of what is worn one at a time: nothing is loaded, only drawn or not; false: it is worn already
+    void shift(std::vector<DirectX::XMFLOAT4X4> by_object);   // moves whole objects of the open model on top of its pose, empty: none; skinned ones stay
     HueCard& hues() { return *hues_; }   // the strips of the hues, once for all that is drawn (hues.hpp)
     void dye(const std::vector<Dyeing>& materials);   // by material of the open model, empty: as painted. Throws when a mask cannot be read, and then it is as painted
     // The cloth of the model (cloth.hpp), before draw(): on to the clip and the time of the view. seconds since the last picture; rate: how fast the clip plays, 0 when it stands. True: it still moves.
@@ -306,6 +308,7 @@ private:
     std::vector<Dyed> dyed_;           // by material, or empty
     std::vector<DirectX::XMFLOAT4X4> world_;
     std::vector<DirectX::XMFLOAT3X4> palette_;
+    std::vector<DirectX::XMFLOAT4X4> shifts_;   // by object, or empty
     int posed_clip_ = -2;   // what the bone buffer and the shadow maps hold
     float posed_time_ = 0;
     unsigned posed_cloth_ = 0;     // 0: on the bones

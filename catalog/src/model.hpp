@@ -192,8 +192,8 @@ struct Stands {
 Stands stands_of(const Model& scene);
 // The model of one object put where the scene has it, under the same number, beside the names and boxes of all others.
 void stand_in(Model& model, const Stands& scene, int object);
-// The object a ray meets first at rest, or -1. only >= 0: no other object counts.
-int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1);
+// The object a ray meets first at rest, or -1. only >= 0: no other object counts. far: how often `direction` it is away.
+int XM_CALLCONV hit(const Model& model, DirectX::FXMVECTOR from, DirectX::FXMVECTOR direction, int only = -1, float* far = nullptr);
 // The rows of a list of views, a JSON text: what a row does not say is as in `scene`. Throws like load_glb.
 std::vector<Seen> views_of(const std::string& list, const Photo& scene);
 // What a visitor of the scene walks on: the triangles of its flat, wide objects, three corners each; and how high it lies at a place, if anything does there.

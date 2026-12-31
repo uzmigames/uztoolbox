@@ -332,9 +332,21 @@ void App::list_column(ImVec2 at, ImVec2 size) {
         }
     }
     if (area_ == kAreas[4]) {   // the sets as they are, and on the mannequin
-        static const char* const kinds[] = {"sets", "try on"};
-        if (const int to = segments("kind", kinds, 2, try_on_); to >= 0) show_try(to == 1);
+        static const char* const kinds[] = {"sets", "try on", "ajustar"};
+        if (const int to = segments("kind", kinds, 3, adjust_ ? 2 : try_on_); to == 2) {
+            const auto all = adjustable();
+            show_adjust(!tailoring_.set.empty() || all.empty() ? tailoring_.set : all.front());
+        } else if (to >= 0) {
+            if (to == 0) leave_adjust();
+            adjust_ = false;
+            show_try(to == 1);
+        }
         ImGui::Spacing();
+        if (adjust_) {
+            adjust_column();
+            ImGui::End();
+            return;
+        }
         if (try_on_) {
             try_column();
             ImGui::End();
@@ -633,7 +645,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
             }
             if (view_.uv_zoom <= 1) view_.uv_centre = {.5f, .5f};
         } else {
-            hold_camera(size);
+            if (!in_adjust() || !adjust_mouse(at, size)) hold_camera(size);
             if ((ImGui::IsItemActive() && (io.MouseDelta.x != 0 || io.MouseDelta.y != 0)) || (ImGui::IsItemHovered() && io.MouseWheel != 0)) touch_work();
         }
         view_.maps = MapAll & ~maps_off_;
@@ -652,6 +664,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
         else atelier_.placed = false;
         draw_model(now, at, size, ImGui::IsItemActive());
         if (in_scene()) object_names(at, size);
+        if (in_adjust()) chosen_box(at, size);
         counts(at, size.x);
         work_caption(at, size);
         if (row) reel(at, size);

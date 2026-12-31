@@ -176,6 +176,7 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
     if (changes_.size() > 12) changes_.resize(12);
     for (const auto& file : old) read_again(file);
     if (entry_id_.empty()) return;
+    if (entry_id_ == kAdjust) return;   // look_at_fit() sees to it
     if (entry_id_ == kTryOn) {
         if (!aside_.on && try_state() != try_state_) dress(true);
         return;
@@ -231,7 +232,7 @@ void App::open(const std::string& wanted) {
     }
     const auto found = find(*library_, wanted);
     if (found.model) area_ = found.entry->area;
-    if (found.model && area_ == kAreas[4]) try_on_ = false;
+    if (found.model && area_ == kAreas[4]) try_on_ = adjust_ = false;
     if (found.model && !wanted.empty()) fold(area_ + '/' + found.entry->group, false);   // what was asked for can be seen in the list
     if (found.model && own_piece_ >= 0 && !opening_ && found.entry->id == entry_id_ && found.model->piece == piece_) return;   // it is open, one of its pieces alone
     // a variant is the same body in other colours: the camera, the clip and the moment stay, to compare them
@@ -250,6 +251,7 @@ void App::show_area(const std::string& area) {
         dress(false);
         return;
     }
+    if (in_adjust()) return show_fitted(false);
     auto found = last_.contains(area) ? find(*library_, last_[area]) : Found{};
     for (const auto& words : {filter_, std::string()}) {
         if (found.model) break;
@@ -447,7 +449,7 @@ void App::follow(const Entry& entry, const Listed& model) {
     finished_ = finished(entry);
     piece_ = model.piece;
     open_area_ = entry.area;
-    if (entry.id != kTryOn) last_[entry.area] = open_id();
+    if (entry.id != kTryOn && entry.id != kAdjust) last_[entry.area] = open_id();
     shown_ = model;
     if (entry.scenery && shown_.steps.empty()) shown_.steps = entry.models.front().steps;   // those of the whole map, from each of its scenes
     ready_ = shown_.steps.empty() ? finished_ : finished(shown_.steps);
@@ -679,7 +681,7 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
         if (view_.mode == Mode::Uv) view_.mode = Mode::Textured;
         if (!keep) look_at(-1);
     }
-    if (keep && view_.only < 0 && entry_id_ != kTryOn && !entry_id_.starts_with("Environments/") && !(live_work() && follows_work()) && another_form(was, m.box)) {
+    if (keep && view_.only < 0 && entry_id_ != kTryOn && entry_id_ != kAdjust && !entry_id_.starts_with("Environments/") && !(live_work() && follows_work()) && another_form(was, m.box)) {
         view_.camera.fit(m, view_.clip, view_.time);   // from the side that was chosen
         view_.uv_zoom = 1;
         view_.uv_centre = {.5f, .5f};
@@ -1089,7 +1091,7 @@ bool App::animating() const { if (aside_.on) return false; if (in_hologram()) re
 
 std::vector<HANDLE> App::handles() const {
     std::vector<HANDLE> all{wake_event_};
-    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_, &maker_, &teller_}) if (child->running()) all.push_back(child->handle());
+    for (const auto* child : {&lister_, &builder_, &photographer_, &composer_, &tailor_, &maker_, &teller_}) if (child->running()) all.push_back(child->handle());
     if (packages_->waits()) all.push_back(packages_->handle());
     for (const auto& [folder, w] : watches_) all.push_back(w->handle());
     return all;
@@ -1127,6 +1129,8 @@ void App::poll() {
         if (in_screenshots() || (in_process() && !on_model())) work_.turn = GetTickCount64() + work_turn;   // nobody sees it now
         else aim_work(false, true), wake();
     }
+    if (const auto code = tailor_.finished()) fit_done(*code);
+    look_at_fit();
     if (!helpers_) return;
     watch_folders();
     if (folder_changed()) {

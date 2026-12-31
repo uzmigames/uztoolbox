@@ -8,6 +8,7 @@
 #include "making.hpp"
 #include "library.hpp"
 #include "outfit.hpp"
+#include "tailor.hpp"
 #include "moves_room.hpp"
 #include "now.hpp"
 #include "package_desk.hpp"
@@ -199,6 +200,15 @@ public:
     void show_moves(bool on);                    // in the tab Players: its animations in place of its characters
     void show_try(bool on);                      // in the tab Items: the mannequin that is dressed, in place of its sets
     bool in_try() const { return try_on_ && area_ == kAreas[4]; }
+    void show_adjust(const std::string& set);    // in the tab Items: the pieces of this set, to be moved by hand
+    void leave_adjust();
+    bool in_adjust() const { return adjust_ && area_ == kAreas[4]; }
+    std::string move_piece(const std::string& piece, const tailor::Three& millimetres, const tailor::Three& degrees, double scale);   // as the hand does it, from where the machine put it; what is wrong, or nothing
+    bool undo_move();
+    bool fit();                                  // the machine lays the set out again, in the background; what was moved stays where it is
+    bool fitting() const { return tailor_.running(); }
+    const tailor::Hands& hands() const { return tailoring_.hands; }
+    const std::string& tailor_note() const { return tailoring_.note; }
     const Outfit& outfit() const { return outfit_; }
     void wear_outfit(Outfit outfit);             // on the mannequin, which is shown if it is not yet
     std::string try_on(const std::string& told);   // the same in words, see change() of outfit.hpp: what is wrong with them, or nothing
@@ -292,6 +302,23 @@ private:
     void dress(bool keep);
     std::string try_state() const;
     void try_column();
+    std::vector<std::string> adjustable() const;
+    void show_fitted(bool keep);
+    void read_fit();
+    void look_at_fit();
+    void fit_done(unsigned long code);
+    std::vector<int> piece_objects(const std::string& piece) const;
+    DirectX::XMFLOAT4X4 shift_of(int object) const;
+    void lay_out();
+    tailor::ByHand hand_of(const std::string& piece) const;
+    void hand_to(const std::string& piece, const tailor::ByHand& hand);
+    void begin_move();
+    void end_move();
+    void keep_hands();
+    int object_under(float x, float y, float aspect, float* far) const;
+    bool adjust_mouse(ImVec2 at, ImVec2 size);
+    void chosen_box(ImVec2 at, ImVec2 size);
+    void adjust_column();
     void follow(const Entry& entry, const Listed& model);   // the data shown; the tab and the step go along with the work
     void open_source(const MapFile& file, const std::string& set, const std::string& title, int channel);
     void apply(Model&& model, bool painted, bool keep, std::optional<Renderer::Brought> brought = {});
@@ -468,6 +495,20 @@ private:
     bool moves_on_ = false;
     bool try_on_ = false;                        // the tab Items shows the mannequin
     Outfit outfit_;                              // kept, for both bodies one
+    bool adjust_ = false;                        // the tab Items shows a set whose pieces are moved by hand
+    struct Tailoring {
+        std::string set, running, chosen, note;  // entry; the one the command works on; piece; what is said below the button
+        bool wrong = false, held = false, turns = false;
+        int under = -1;
+        tailor::Fitted fitted;
+        tailor::Hands hands;
+        std::vector<tailor::Hands> before;       // to undo
+        tailor::ByHand start;                    // of the piece that is held
+        DirectX::XMFLOAT3 grabbed{}, facing{};
+        std::filesystem::file_time_type stamp{};
+        std::chrono::steady_clock::time_point began{}, looked{};
+    } tailoring_;
+    Child tailor_;
     std::vector<std::string> try_notes_;         // what could not be put on, and why
     std::string try_state_;                      // of the files it was dressed from
     std::string area_ = kAreas[0], open_area_;   // the tab; the one the open model is in
