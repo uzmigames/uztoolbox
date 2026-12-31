@@ -52,6 +52,7 @@ struct ClipInfo {
     int first = 0, frames = 0;
     float speed = 0, way = 0, turn = 0, slip = 0;
     std::vector<std::pair<std::string, float>> marks;   // what happens in it and when, in seconds: "hit", "hands on the ledge"
+    std::vector<std::string> weapons;    // what it is made for: ids of weapons, kinds of them, "none" for bare hands; empty: a movement, with anything
     std::string all;                     // everything its maker wrote about it, as JSON: a script reads it (anim.info)
     float seconds() const { return frames / kMotionRate; }
 };
@@ -104,7 +105,7 @@ Library3 load_moves(const std::filesystem::path& folder, const std::string& body
 using Joints = std::vector<Vec3>;
 using Turned = std::vector<Quat>;
 void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyPose& pose, Joints& places, Turned& turns);   // all bones in the world
-void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, BodyPose& pose);   // the bone `from` and all below it as in `over`; a spine keeps its own bearing over hips that turn
+void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, BodyPose& pose);   // the bone `from` and all below it as in `over`; a spine keeps its own bearing over hips that turn, and takes it over bone by bone
 void dress(const Skeleton& s, Joints& places, Turned& turns);          // twist and IK bones after the limbs were changed
 void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, Joints& places, Turned& turns);
 struct Matrix34 { float m[3][4]; };

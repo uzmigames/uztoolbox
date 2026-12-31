@@ -50,6 +50,7 @@ public:
     void dye(const std::vector<Dyeing>& parts);
     bool changing() const { return laying_ || reading_; }
     // ---- the body, and what lies in its hands
+    static inline bool everything = false;     // the list shows every clip, not only those that go with what lies in the hands
     static inline Hands chosen;                // before there is a room, and for the next one
     const Hands& hands() const { return hands_; }
     void arm_with(Hands next, bool at_once = false);   // at once: read here, for the checks without a window; throws when it is not there
@@ -61,6 +62,9 @@ public:
 
     // ---- for the checks without a window
     void show_clip(const std::string& id, float seconds, bool on_its_way);
+    void set_legs(const std::string& id);      // the legs go by this clip while the trunk plays what is clicked; "": the whole clip
+    std::vector<std::string> list_now() const; // the ids in the list, in its order
+    const ClipInfo& shown_clip() const { return library_->moves.clips[clip_]; }
     void show_game();
     void set_ground(const std::string& name);
     void set_value(const std::string& name, double value);   // one of the game; of a choice: its number
@@ -102,6 +106,12 @@ private:
     void lay_coat(bool at_once = false);
     enum class Mode { Clip, Game };
     void choose(const ClipInfo& clip);
+    bool listed(const ClipInfo& clip) const;
+    const ClipInfo* legs() const;              // the clip of the legs while they go apart
+    Held held() const;
+    BodyPose pose_now();
+    void fade_from(bool whole);                // what is shown now leads over into what comes
+    void to_the_hold();                        // when what plays does not go with what lies in the hands
     void clip_scene(int width, int height);
     void game_scene(int width, int height);
     void toolbar(ImVec2 at, float width, float height);
@@ -157,6 +167,12 @@ private:
     Blockout stage_;
 
     int clip_ = 0;
+    std::vector<Option> legs_tiles_;
+    std::vector<std::string> legs_ids_;        // of the tiles
+    std::string legs_;
+    float legs_at_ = 0, fade_ = 0;
+    BodyPose shown_, before_;
+    bool has_shown_ = false, fade_all_ = false, let_go_ = false;   // let go: the click that caught the mouse is over
     float at_ = 0, speed_ = 1, rest_ = 0;      // in frames; a clip that is over waits a moment
     bool playing_ = true, on_its_way_ = false, follow_ = true;
     float yaw_ = .7f, pitch_ = .12f, away_ = 4.2f;

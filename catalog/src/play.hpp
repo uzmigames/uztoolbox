@@ -1,6 +1,7 @@
 // The game of the tab Players: a body led by a script. Races/Animations/Play/player.lua decides everything that can be a matter of taste (keys, speeds,
 // camera, when to look for another pose); here is what it calls. A script that is saved takes over at once; one that cannot be read leaves the last good one at work.
 #pragma once
+#include "arms.hpp"
 #include "blockout.hpp"
 #include "hang.hpp"
 #include "motion.hpp"
@@ -55,6 +56,8 @@ public:
     const Joints& places() const { return places_; }
     void tick(const Input& input, float seconds);      // one picture further; a long one in parts
 
+    void set_held(Held held) { held_ = std::move(held); }   // the arms carry it while the body moves; the script asks with anim.weapon()
+
     const std::string& error() const { return error_; }
     const Turned& turns() const { return turns_; }
     const Eye& eye() const { return eye_; }
@@ -96,6 +99,8 @@ private:
     std::unique_ptr<Animator> animator_;
     float rate_ = 1;                           // of the clip that anim.play began
     std::vector<Layer> layers_;
+    Held held_;
+    float holds_ = 1;                          // 0: a clip of its own plays on the whole body, or he rides
     Feet feet_;
     bool feet_on_ = true;                      // false: the body is as the clip says, whatever lies under it
     Blockout world_;

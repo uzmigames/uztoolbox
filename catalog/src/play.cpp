@@ -307,6 +307,17 @@ struct Bridge {   // the functions of the scripts; the Game is in the registry o
         for (const float x : {r.x, r.z, r.look}) lua_pushnumber(L, x);
         return 3;
     }
+    static int weapon(lua_State* L) {   // anim.weapon(): {weapon, offhand: ids, "" for none; hands; clips: made for it and played once}
+        const auto& held = of(L).held_;
+        lua_newtable(L);
+        lua_pushstring(L, held.weapon.c_str()); lua_setfield(L, -2, "weapon");
+        lua_pushstring(L, held.offhand.c_str()); lua_setfield(L, -2, "offhand");
+        lua_pushinteger(L, held.hands); lua_setfield(L, -2, "hands");
+        lua_newtable(L);
+        for (std::size_t i = 0; i < held.clips.size(); ++i) { lua_pushstring(L, held.clips[i].c_str()); lua_rawseti(L, -2, static_cast<int>(i) + 1); }
+        lua_setfield(L, -2, "clips");
+        return 1;
+    }
     static int now(lua_State* L) {   // anim.now(), anim.now("upper"): what plays there; an empty table when nothing does
         auto& g = of(L);
         const std::string part = luaL_optstring(L, 1, "");
@@ -569,7 +580,7 @@ struct Bridge {   // the functions of the scripts; the Game is in the registry o
         };
         lua_pushstring(L, g.ground_.c_str());
         lua_setglobal(L, "GROUND");
-        table("anim", {{"play", play}, {"match", match}, {"step", step}, {"now", now}, {"stop", stop}, {"has", has}, {"clips", clips}, {"info", info}, {"passed", passed}});
+        table("anim", {{"play", play}, {"match", match}, {"step", step}, {"now", now}, {"stop", stop}, {"has", has}, {"clips", clips}, {"info", info}, {"passed", passed}, {"weapon", weapon}});
         table("body", {{"place", place}, {"put_down", put_down}, {"bone", bone}, {"ride", ride}});
         table("world", {{"move", move}, {"ground", ground}});
         for (const auto& [name, kind] : {std::pair{"box", Block::Kind::Box}, {"ramp", Block::Kind::Ramp}, {"post", Block::Kind::Post}}) {
@@ -837,6 +848,10 @@ void Game::place_body(float dt) {
     if (moved_far_ || !feet_on_) { feet_.forget(); moved_far_ = false; }
     if (!animator_->playing()) animator_->play(0, 2, true, 0, .1f);
     BodyPose pose = animator_->pose();
+    const int playing = animator_->frame();
+    const bool own = ride_.figure || std::ranges::any_of(moves_->clips, [&](const ClipInfo& c) { return !c.weapons.empty() && playing >= c.first && playing < c.first + c.frames; });
+    holds_ = std::clamp(holds_ + (own ? -dt : dt) / .2f, 0.f, 1.f);
+    lay_holds(*skeleton_, *moves_, held_, holds_ * holds_ * (3 - 2 * holds_), pose);
     for (auto& l : layers_) {
         l.animator.step(dt, l.rate);
         if (!l.animator.loops() && l.animator.left() <= l.fade) l.goal = 0;

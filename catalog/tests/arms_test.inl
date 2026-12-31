@@ -53,6 +53,43 @@ void test_arms(const fs::path& work) {
         CHECK(told);
     }
 
+    // ---- what a clip is made for, and what goes into the hands for it
+    {
+        auto blade = arm_entry("Blade", "Blade", "weapon", 1, "hand_r", .1f);
+        blade["kinds"] = {"one-handed sword"};
+        table({sword, blade, maul, shield});
+        const auto all = read_arms(weapons / "weapons.json");
+        const Hands with_shield{"Male", "Sword", "Shield"}, bare{"Male", "", ""};
+        CHECK(fits({"Sword"}, with_shield, all) && fits({"one-handed"}, with_shield, all) && fits({"off-hand"}, with_shield, all) && !fits({"Maul", "none"}, with_shield, all) && !fits({"one-handed sword"}, with_shield, all));
+        CHECK(fits({"none"}, bare, all) && !fits({"Sword"}, bare, all));
+        CHECK(hands_for({"one-handed sword"}, with_shield, all) == (Hands{"Male", "Blade", "Shield"}) && hands_for({"one-handed"}, with_shield, all) == with_shield);
+        CHECK(fits({"two-handed"}, hands_for({"two-handed"}, with_shield, all), all) && fits({"none"}, hands_for({"none"}, with_shield, all), all));
+    }
+
+    // ---- legs and trunk apart: hips and feet of the one, hands of the other as they are over its own chest, and no jump on the way there
+    {
+        const auto s = small_body();
+        const auto m = small_moves(s);
+        auto legs = m.pose(m.clips[1], 10), trunk = m.pose(m.clips[0], 10);
+        for (int k = 0; k < kMoving; ++k) legs.turn[k] = looking(.11f * (k % 5) - .2f), trunk.turn[k] = looking(.4f - .05f * (k % 7));
+        const auto bearing = [&](const BodyPose& p, const char* name) {
+            Quat q{};
+            for (int b = s.bone(name); b >= 0; b = s.parent[b]) q = (s.moving_at[b] >= 0 ? p.turn[s.moving_at[b]] : s.turn[b]) * q;
+            return q;
+        };
+        const auto apart = [](Quat a, Quat b) { return 2 * std::acos(std::min(1.f, std::abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w))); };
+        const auto mixed = [&](float weight) { auto p = legs; lay_over(s, s.bone("spine_01"), trunk, weight, p); return p; };
+        const auto whole = mixed(1);
+        CHECK(about(length(whole.hip - legs.hip), 0));
+        for (const char* name : {"pelvis", "thigh_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"}) CHECK(apart(bearing(whole, name), bearing(legs, name)) < .002f);
+        for (const char* name : {"spine_05", "head", "hand_l", "hand_r"}) CHECK(apart(bearing(whole, name), bearing(trunk, name)) < .002f);
+        CHECK(apart(bearing(mixed(0), "hand_r"), bearing(legs, "hand_r")) < .002f);
+        const float way = apart(bearing(whole, "hand_r"), bearing(legs, "hand_r"));
+        float most = 0;
+        for (int i = 0; i < 8; ++i) most = std::max(most, apart(bearing(mixed(i / 8.f), "hand_r"), bearing(mixed((i + 1) / 8.f), "hand_r")));
+        CHECK(way > .1f && most < 3 * way / 8 + .01f);
+    }
+
     // ---- the room
     for (const char* name : {"Sword", "Maul", "Shield"}) fs::copy_file(work / "red.glb", weapons / (std::string(name) + ".glb"), fs::copy_options::overwrite_existing);
     CHECK(arm_tile(load_arm(weapons / "Sword.glb"), 64).width == 64);
@@ -60,6 +97,12 @@ void test_arms(const fs::path& work) {
     Picture blue{8, 8, std::vector<std::uint8_t>(8 * 8 * 4, 255)};
     for (int i = 0; i < 64; ++i) blue.rgba[std::size_t(i) * 4] = blue.rgba[std::size_t(i) * 4 + 1] = 0;
     write_png(animations / "Body/blue.png", blue);
+    const json moves{{"path", json::array({"Locomotion"})}}, blow{{"path", json::array({"Combat"})}, {"loop", false}};
+    const auto made_for = [&](json clip, const char* what) { clip["weapons"] = json::array({what}); return clip; };
+    write_pack(animations / "Pack/moves.bin", {"idle", "walk"}, 0, {{"idle", moves}, {"walk", moves}});   // as the packs were before: nothing said, so for all
+    write_pack(animations / "Own/own.bin", {"swing", "cut", "hold_sword", "jab"}, 0, {{"swing", made_for(blow, "Maul")}, {"cut", made_for(blow, "one-handed")}, {"hold_sword", made_for(moves, "Sword")}, {"jab", made_for(blow, "none")}});
+    auto held_sword = sword;
+    held_sword["hold"] = "hold_sword";
     save(animations / "Play/player.lua", kRider);
     save(animations / "Play/world.lua", "edge(60)");
     fs::create_directories(root / "Pipeline/panel/cache/glb");
@@ -67,7 +110,8 @@ void test_arms(const fs::path& work) {
     write(root / "Pipeline/panel/cache/catalog.json", index_of({entry("Creatures/Demons/First", "First", 50, {listed("00-Body", "Pipeline/panel/cache/glb/one.glb", 60, 2)})}));
     fs::remove(root / "view.json");
     MovesRoom::chosen = {};
-    table({sword, maul, shield});
+    MovesRoom::everything = false;
+    table({held_sword, maul, shield});
     const auto open = [&](App& app, Hand& hand) {
         app.show_area("Players");
         app.show_moves(true);
@@ -97,22 +141,49 @@ void test_arms(const fs::path& work) {
         const auto red = [&] { return count(0); };
         const auto body = [&] { return count(2); };
         const auto press = [&](std::size_t i) { const auto [lo, hi] = app.hand_tiles_at().at(i); hand.raw_move((lo.x + hi.x) / 2, (lo.y + hi.y) / 2); hand.button(0, true); hand.button(0, false); hand.frame(); };
-        CHECK(told(room) == "Weapon=(Long sword,Maul,) Off hand=(Shield,) ");
+        CHECK(told(room) == "Weapon=(Long sword,Maul,) Off hand=(Shield,) Legs=(idle,walk,) ");
         const auto empty = red();
         CHECK(room.rows().empty() && app.tiles().empty() && body() > 500);   // nothing over the figure, and it is there
         press(0);
         CHECK(body() > 500);
         CHECK(room.hands().weapon == "Sword" && room.arm(false) && red() > empty + 100);
         room.pick("Off hand", "Shield");
-        CHECK(room.arm(true) && room.arm(true)->id == "Shield" && told(room) == "Weapon=Long sword(Long sword,Maul,) Off hand=Shield(Shield,) ");
+        CHECK(room.arm(true) && room.arm(true)->id == "Shield" && told(room) == "Weapon=Long sword(Long sword,Maul,) Off hand=Shield(Shield,) Legs=(idle,walk,) ");
         room.pick("Weapon", "Maul");   // two hands take the off hand; it comes back with one
-        CHECK(body() > 500 && !room.arm(true) && told(room) == "Weapon=Maul(Long sword,Maul,) ");
+        CHECK(body() > 500 && !room.arm(true) && told(room) == "Weapon=Maul(Long sword,Maul,) Legs=(idle,walk,) ");
         room.pick("Weapon", "Long sword");
+        CHECK(room.arm(true));
+
+        using Ids = std::vector<std::string>;
+        room.show_clip("swing", 0, false);   // the animation chooses the weapon
+        CHECK(room.hands().weapon == "Maul" && !room.arm(true) && room.list_now() == (Ids{"swing", "idle", "walk"}));
+        room.pick("Weapon", "Long sword");   // the weapon chooses the animations; what is no more among them gives way to its hold
+        CHECK(room.shown_clip().id == "hold_sword" && room.list_now() == (Ids{"cut", "hold_sword", "idle", "walk"}));
+        room.show_clip("cut", 0, false);
+        CHECK(room.hands().weapon == "Sword" && room.arm(true));
+        room.show_clip("walk", 0, false);
+        CHECK(room.hands().weapon == "Sword" && room.arm(true));   // a movement leaves the hands alone
+        room.show_clip("jab", 0, false);
+        CHECK(!room.arm(false) && !room.arm(true) && room.list_now() == (Ids{"jab", "idle", "walk"}));
+        MovesRoom::everything = true;
+        CHECK(room.list_now().size() == 6);
+        MovesRoom::everything = false;
+        room.pick("Legs", "walk");   // the legs go on under what is clicked
+        CHECK(room.shown_clip().id == "jab" && told(room).ends_with("Legs=walk(idle,walk,) "));
+        room.show_clip("cut", 0, false);
+        for (int i = 0; i < 20; ++i) hand.frame(1 / 60.f);
+        CHECK(room.arm(false) && body() > 500 && told(room).ends_with("Legs=walk(idle,walk,) "));
+        room.show_clip("idle", 0, false);
+        CHECK(told(room).ends_with("Legs=idle(idle,walk,) "));
+        room.pick("Legs", "");
+        CHECK(told(room).ends_with("Legs=(idle,walk,) "));
+        room.pick("Off hand", room.arm(true) ? "" : "Shield");
+        if (!room.arm(true)) room.pick("Off hand", "Shield");
         CHECK(room.arm(true));
 
         save(weapons / "weapons.json", "{ half");   // the last good ones stay
         for (int i = 0; i < 400; ++i) { app.poll(); hand.frame(1 / 60.f); Sleep(10); }
-        CHECK(room.arm(false) && room.arm(true) && room.hand_rows().size() == 2);
+        CHECK(room.arm(false) && room.arm(true) && room.hand_rows().size() == 3);
         auto renamed = sword;
         renamed["name"] = "Bastard sword";
         table({renamed, maul, shield});
@@ -123,15 +194,23 @@ void test_arms(const fs::path& work) {
         fs::copy_file(work / "red.glb", weapons / "Sword.glb", fs::copy_options::overwrite_existing);
 
         fs::copy_file(animations / "Pack/body.bin", animations / "Pack/body_female.bin", fs::copy_options::overwrite_existing);   // now there is a choice of the body
-        CHECK(until([&] { return room.hand_rows().size() == 3; }) && told(room).starts_with("Body=Male(Male,Female,) "));
+        CHECK(until([&] { return room.hand_rows().size() == 4; }) && told(room).starts_with("Body=Male(Male,Female,) "));
         room.pick("Body", "Female");
-        CHECK(until([&] { return !room.changing(); }) && room.ready() && room.refused().empty() && room.hands().body == "Female");
+        CHECK(until([&] { return !room.changing(); }) && room.ready() && room.refused().empty() && room.hands().body == "Female" && body() > 500 && red() > empty + 100);
         room.start_with("game");
         for (int i = 0; i < 5; ++i) hand.frame(1 / 60.f);
-        CHECK(room.hand_rows().size() == 3 && room.arm(false) && body() > 500);   // in the game too
+        const auto woman = body();
+        std::printf("  the woman in the game: %d of the body, %d of the weapon, %d with nothing\n", woman, red(), empty);
+        CHECK(room.hand_rows().size() == 3 && room.arm(false) && red() > empty + 20);   // in the game too
+        room.pick("Body", "Male");
+        CHECK(until([&] { return !room.changing(); }) && room.refused().empty() && room.hands().body == "Male" && std::abs(body() - woman) <= 20);
+        room.pick("Body", "Female");
+        CHECK(until([&] { return !room.changing(); }) && room.hands().body == "Female");
+        MovesRoom::everything = true;
         app.keep_stand();
     }
     {   // the next start
+        MovesRoom::everything = false;
         MovesRoom::chosen = {};
         App app(root, nullptr, 1);
         app.remember(root / "view.json", true);
@@ -139,7 +218,8 @@ void test_arms(const fs::path& work) {
         Hand hand(app);
         hand.settle();
         open(app, hand);
-        CHECK(app.moves().hands() == (Hands{"Female", "Sword", "Shield"}) && app.moves().arm(false) && app.moves().arm(true));
+        CHECK(app.moves().hands() == (Hands{"Female", "Sword", "Shield"}) && app.moves().arm(false) && app.moves().arm(true) && MovesRoom::everything);
     }
+    MovesRoom::everything = false;
     MovesRoom::chosen = {};
 }

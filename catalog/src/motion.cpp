@@ -121,6 +121,7 @@ void read_moves(const std::filesystem::path& file, Moves& m) {
             if (m.clip(i.id)) throw wrong("has a second clip called " + i.id);
             if (i.path.size() == 1) i.path.push_back(i.path[0]);
             if (const auto marks = c.find("marks"); marks != c.end()) for (const auto& [mark, at] : marks->items()) if (at.is_number()) i.marks.emplace_back(mark, at.get<float>());
+            if (const auto w = c.find("weapons"); w != c.end()) i.weapons = words(*w);
             i.all = c.dump();
             m.clips.push_back(std::move(i));
         }
@@ -371,12 +372,33 @@ void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, B
         return all;
     };
     const bool of_hips = s.parent[from] >= 0 && s.moving_at[s.parent[from]] == 0;
-    const Quat onto = of_hips ? back(borne(pose)) * borne(over) : Quat{0, 0, 0, 1};
+    std::array<int, 3> spine{-1, -1, -1};     // over the hips the weight rises along these, as seen from the root
+    int steps = 0;
+    if (of_hips) for (int b = from; b >= 0 && steps < 3;) {
+        spine[steps++] = b;
+        int next = -1;
+        for (std::size_t i = static_cast<std::size_t>(b) + 1; i < n && next < 0; ++i)
+            if (s.parent[i] == b && s.moving_at[i] >= 0 && s.names[i].starts_with("spine")) next = static_cast<int>(i);
+        b = next;
+    }
+    std::array<Quat, 3> bent;
+    if (steps) {
+        Quat under = borne(pose), upon = borne(over), now = under;
+        for (int i = 0; i < steps; ++i) {
+            const int k = s.moving_at[spine[i]];
+            under = under * pose.turn[k];
+            upon = upon * over.turn[k];
+            const Quat to = mix(under, upon, weight * (i + 1) / steps);
+            bent[i] = unit(back(now) * to);
+            now = to;
+        }
+    }
     for (std::size_t i = static_cast<std::size_t>(from); i < n; ++i) {
         below[i] = static_cast<int>(i) == from || (s.parent[i] >= 0 && below[s.parent[i]]);
         const int k = s.moving_at[i];
         if (!below[i] || k < 0) continue;
-        pose.turn[k] = mix(pose.turn[k], static_cast<int>(i) == from ? onto * over.turn[k] : over.turn[k], weight);
+        const auto step = std::find(spine.begin(), spine.end(), static_cast<int>(i));
+        pose.turn[k] = step != spine.end() ? bent[step - spine.begin()] : mix(pose.turn[k], over.turn[k], weight);
     }
     for (int k = 0; k < 2; ++k)
         if (below[s.bone(k ? "hand_r" : "hand_l")]) pose.curl[k] += (over.curl[k] - pose.curl[k]) * weight;

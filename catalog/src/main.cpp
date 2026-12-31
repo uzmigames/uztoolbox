@@ -68,7 +68,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
+    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "body", "list", "slot"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -189,6 +189,7 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
         std::printf("%s\n", report.c_str());
         if (a.has("film")) { write_png(wide(a.get("screenshot")), film); return 0; }
     } else room.show_clip(a.get("moves"), std::stof(a.get("time", "0")), a.has("root-motion"));
+    if (a.has("legs")) room.set_legs(a.get("legs"));
     if (a.has("eye")) {
         float yaw, pitch, away;
         if (std::sscanf(a.get("eye").c_str(), "%f,%f,%f", &yaw, &pitch, &away) != 3) throw std::runtime_error("--eye takes yaw,pitch,metres");

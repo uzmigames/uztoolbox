@@ -4408,11 +4408,12 @@ Moves small_moves(const Skeleton& s) {
 }
 
 // A file of clips as the pack has them, every clip 20 frames long.
-void write_pack(const fs::path& file, const std::vector<std::string>& ids, std::size_t cut = 0) {
+void write_pack(const fs::path& file, const std::vector<std::string>& ids, std::size_t cut = 0, const json& more = json::object()) {
     json clips = json::array();
     for (std::size_t i = 0; i < ids.size(); ++i)
         clips.push_back({{"id", ids[i]}, {"title", ids[i]}, {"take", "t"}, {"source", "own"}, {"path", ids.size() == 1 ? json("Riding") : json::array({"Riding"})}, {"loop", true}, {"first", i * 20}, {"frames", 20},
                          {"speed", 0}, {"way", 0}, {"turn", 0}, {"slip_cm_s", 0}, {"marks", {{"hit", .1}}}});
+    for (auto& c : clips) if (const auto it = more.find(c.at("id").get<std::string>()); it != more.end()) c.update(*it);
     const auto text = json{{"clips", clips}, {"credit", "ours"}}.dump();   // a category and a credit may be one word
     const auto frames = static_cast<std::uint32_t>(ids.size() * 20);
     const std::uint32_t head[3] = {2, static_cast<std::uint32_t>(text.size()), frames};
@@ -4583,6 +4584,7 @@ function update(dt)
   if anim.now("upper").clip then over = over + 1 end
   body.place(0, 0, 0, 0)
   camera(0, 1, -3, 0, 1, 0)
+  local w = anim.weapon() fact("held", (w.weapon or "none") .. " " .. w.hands .. " " .. #w.clips)
   fact("hits", hits) fact("over", over) fact("ground", GROUND) fact("data", pairs_of and pairs_of.pairs[1].horse or "none") fact("clip", anim.now().clip) fact("has", tostring(anim.has("roll")))
 end)");
     CHECK(g.refresh() && g.error().empty());

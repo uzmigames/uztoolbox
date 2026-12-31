@@ -18,6 +18,9 @@ struct Arm {
     bool offhand = false;
     int hands = 1;                           // two take the off hand away
     float length = 0, weight = 0;            // metres, kilograms
+    std::string hold;                        // the clip of how it is held at rest
+    std::vector<std::string> kinds;          // what clips call it besides its id: "one-handed", "two-handed", "off-hand" and what the table says
+    bool is(const std::string& word) const;
     std::map<std::string, At> at;            // by body: Male, Female
     using Fingers = std::map<std::string, Quat>;   // by bone, each seen from its parent
     std::map<std::string, Fingers> fingers;        // by body, how the holding hand closes on it; the other hand stays the clip's
@@ -30,6 +33,16 @@ struct Hands {   // what was chosen: the body and the ids
     std::string body = "Male", weapon, offhand;
     bool operator==(const Hands&) const = default;
 };
+
+bool fits(const std::vector<std::string>& made_for, const Hands& hands, const std::vector<Arm>& arms);    // a clip made for these goes with what lies in the hands
+Hands hands_for(const std::vector<std::string>& made_for, Hands hands, const std::vector<Arm>& arms);     // what has to lie in them for it, changed as little as can be
+
+struct Held {   // what lies in the hands while something else moves: the clips that say how
+    std::string weapon, offhand, hold, offhand_hold;
+    int hands = 1;
+    std::vector<std::string> clips;          // made for this and played once: the attacks
+};
+void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, float weight, BodyPose& pose);   // the arms as they carry it, over a movement; with one hand it swings a little
 
 void check_bones(const Skeleton& s, const std::vector<Arm>& arms);   // throws when one names a bone that is not there
 void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, Joints& places, Turned& turns);   // over the pose; the wrist stays

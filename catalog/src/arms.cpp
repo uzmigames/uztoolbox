@@ -51,6 +51,9 @@ std::vector<Arm> read_arms(const std::filesystem::path& file) try {
         a.hands = one.value("hands", 1);
         a.length = number(one.value("length", nlohmann::json(0)));
         a.weight = number(one.value("weight", nlohmann::json(0)));
+        a.hold = one.value("hold", "");
+        if (const auto kinds = one.find("kinds"); kinds != one.end()) a.kinds = kinds->get<std::vector<std::string>>();
+        a.kinds.push_back(a.offhand ? "off-hand" : a.hands > 1 ? "two-handed" : "one-handed");
         for (const auto& [body, at] : one.at("at").items()) {
             if (body == "bone") continue;
             const auto& p = at.at("p");
@@ -195,6 +198,53 @@ Picture arm_tile(const FigureMesh& mesh, int side) {
         to[3] = static_cast<std::uint8_t>(sum[3] / (kFiner * kFiner) * 255 + .5f);
     }
     return out;
+}
+
+bool Arm::is(const std::string& word) const { return word == id || std::ranges::find(kinds, word) != kinds.end(); }
+
+namespace {
+const Arm* called(const std::string& id, bool offhand, const std::vector<Arm>& arms) {
+    const auto it = std::ranges::find_if(arms, [&](const Arm& a) { return a.id == id && a.offhand == offhand; });
+    return it == arms.end() ? nullptr : &*it;
+}
+const Arm* first_of(const std::vector<std::string>& words, bool offhand, const std::vector<Arm>& arms) {
+    for (const auto& word : words) for (const auto& a : arms) if (a.offhand == offhand && a.is(word)) return &a;
+    return nullptr;
+}
+bool any_of(const Arm* arm, const std::vector<std::string>& words) { return arm && std::ranges::any_of(words, [&](const std::string& w) { return arm->is(w); }); }
+}  // namespace
+
+bool fits(const std::vector<std::string>& made_for, const Hands& hands, const std::vector<Arm>& arms) {
+    if (made_for.empty()) return true;
+    const auto* weapon = called(hands.weapon, false, arms);
+    const auto* other = weapon && weapon->hands > 1 ? nullptr : called(hands.offhand, true, arms);
+    if (!weapon && !other) return std::ranges::find(made_for, "none") != made_for.end();
+    const bool one = first_of(made_for, false, arms), two = first_of(made_for, true, arms);
+    return (one || two) && (!one || any_of(weapon, made_for)) && (!two || any_of(other, made_for));
+}
+
+Hands hands_for(const std::vector<std::string>& made_for, Hands hands, const std::vector<Arm>& arms) {
+    if (fits(made_for, hands, arms)) return hands;
+    const auto* weapon = first_of(made_for, false, arms);
+    const auto* other = first_of(made_for, true, arms);
+    if (!weapon && !other) {
+        if (std::ranges::find(made_for, "none") != made_for.end()) hands.weapon = hands.offhand = "";
+        return hands;
+    }
+    if (weapon && !any_of(called(hands.weapon, false, arms), made_for)) hands.weapon = weapon->id;
+    if (other && !any_of(called(hands.offhand, true, arms), made_for)) hands.offhand = other->id;
+    const auto* now = called(hands.weapon, false, arms);
+    if (now && now->hands > 1 && !weapon) hands.weapon = "";   // a two-handed one hides the off hand, it comes back with the next
+    return hands;
+}
+
+void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, float weight, BodyPose& pose) {
+    const auto lay = [&](const std::string& hold, const char* from, float much) {
+        if (const auto* clip = hold.empty() || much <= 0 ? nullptr : moves.clip(hold)) lay_over(s, s.bone(from), moves.pose(*clip, 0), much, pose);
+    };
+    lay(held.hold, "clavicle_r", held.hands > 1 ? weight : weight * .85f);
+    if (held.hands > 1) lay(held.hold, "clavicle_l", weight);
+    else lay(held.offhand_hold, "clavicle_l", weight * .85f);
 }
 
 void check_bones(const Skeleton& s, const std::vector<Arm>& arms) {

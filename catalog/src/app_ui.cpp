@@ -317,7 +317,9 @@ void App::list_column(ImVec2 at, ImVec2 size) {
         if (const int to = segments("kind", kinds, 2, moves_on_); to >= 0) show_moves(to == 1);
         ImGui::Spacing();
         if (moves_on_) {
+            const auto was = std::pair{MovesRoom::chosen, MovesRoom::everything};
             moves().list(size.x);
+            if (!(was == std::pair{MovesRoom::chosen, MovesRoom::everything})) keep();   // a clip takes its weapon along
             ImGui::End();
             return;
         }

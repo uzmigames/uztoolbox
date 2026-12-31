@@ -166,10 +166,18 @@ std::vector<TileRow> MovesRoom::hand_rows() const {
     const auto* other = arm(true);
     if (!weapon_tiles_.empty()) out.push_back({"Weapon", &weapon_tiles_, weapon ? weapon->name : ""});
     if (!offhand_tiles_.empty() && !(weapon && weapon->hands > 1)) out.push_back({"Off hand", &offhand_tiles_, other ? other->name : ""});
+    if (mode_ == Mode::Clip && !out.empty() && !legs_tiles_.empty()) {
+        const auto it = std::ranges::find(legs_ids_, legs_);
+        out.push_back({"Legs", &legs_tiles_, it == legs_ids_.end() ? "" : legs_tiles_[it - legs_ids_.begin()].label});
+    }
     return out;
 }
 
 void MovesRoom::pick(const std::string& row, const std::string& label) {
+    if (row == "Legs") {
+        const auto it = std::ranges::find(legs_tiles_, label, &Option::label);
+        return set_legs(it == legs_tiles_.end() ? "" : legs_ids_[it - legs_tiles_.begin()]);
+    }
     if (row == "Body" || row == "Weapon" || row == "Off hand") {
         auto next = hands_;
         const auto found = std::ranges::find_if(arms_, [&](const Arm& a) { return a.name == label && a.offhand == (row == "Off hand"); });
@@ -257,6 +265,7 @@ void MovesRoom::arm_with(Hands next, bool at_once) {
     }
     const bool other = next.body != body_shown_;
     hands_ = chosen = std::move(next);
+    to_the_hold();
     if (!other || !ready()) return;
     if (at_once) {
         Loaded got{.stamps = stamps(hands_.body), .who = hands_.body, .file = body_file(hands_.body)};
@@ -524,14 +533,111 @@ void MovesRoom::take_over(Loaded& got) {
     if (got.body) body_shown_ = got.who;
     if (maps != maps_) { maps_ = maps; got.stamps = seen_ = stamps(got.who); }   // the maps are looked at from now on
     read_ = got.stamps;
+    legs_tiles_.clear();
+    legs_ids_.clear();
+    for (const auto& [label, ids] : {std::pair<const char*, std::vector<const char*>>{"idle", {"idle"}}, {"walk", {"walk_f", "walk"}}, {"run", {"run_f"}}, {"left", {"walk_l"}}, {"right", {"walk_r"}}, {"back", {"walk_b"}}})
+        for (const char* id : ids) if (library_->moves.clip(id)) { legs_tiles_.push_back({label, {}}); legs_ids_.push_back(id); break; }
     if (const auto* clip = library_->moves.clip(wanted_)) { choose(*clip); wanted_.clear(); }
 }
 
 // ---- time
 
+namespace {
+constexpr float kFade = .2f;                   // seconds
+float smooth(float x) { x = std::clamp(x, 0.f, 1.f); return x * x * (3 - 2 * x); }
+bool goes(const ClipInfo& c) { return c.weapons.empty() && (c.loop || c.way > .5f); }   // a movement, legs and all; the rest can lie over another's legs
+}  // namespace
+
+bool MovesRoom::listed(const ClipInfo& c) const {
+    if (everything || arms_.empty()) return true;
+    if (!c.weapons.empty()) return fits(c.weapons, hands_, arms_);
+    return !(arm(false) || arm(true)) || !c.path[0].starts_with("Riding");
+}
+
+std::vector<std::string> MovesRoom::list_now() const {
+    std::vector<std::string> out;
+    for (const bool own : {true, false}) for (const auto& c : library_->moves.clips) if (listed(c) && own == !c.weapons.empty()) out.push_back(c.id);
+    return out;
+}
+
+const ClipInfo* MovesRoom::legs() const {
+    return legs_.empty() || mode_ != Mode::Clip || goes(library_->moves.clips[clip_]) ? nullptr : library_->moves.clip(legs_);
+}
+
+Held MovesRoom::held() const {
+    Held h;
+    if (const auto* a = arm(false)) h.weapon = a->id, h.hold = a->hold, h.hands = a->hands;
+    if (const auto* a = arm(true)) h.offhand = a->id, h.offhand_hold = a->hold;
+    for (const auto& c : library_->moves.clips) if (!c.loop && !c.weapons.empty() && fits(c.weapons, hands_, arms_)) h.clips.push_back(c.id);
+    return h;
+}
+
+// Hips and legs of the movement, the arms as they carry what lies in the hands, over it from the waist up the clip of the trunk: it comes and goes softly.
+BodyPose MovesRoom::pose_now() {
+    const auto& m = library_->moves;
+    const auto& s = library_->skeleton;
+    const auto& clip = m.clips[clip_];
+    const auto* led = legs();
+    const auto& under = led ? *led : clip;
+    auto pose = m.pose(under, led ? legs_at_ : at_);
+    const auto holds = held();
+    if (under.weapons.empty() && !under.path[0].starts_with("Riding")) lay_holds(s, m, holds, 1, pose);
+    if (led && clip.id != holds.hold && clip.id != holds.offhand_hold)
+        lay_over(s, s.bone("spine_01"), m.pose(clip, at_), clip.loop ? 1 : smooth(at_ / 8) * smooth((clip.frames - 1 - at_) / 15), pose);
+    if (fade_ > 0) {
+        const float old = smooth(fade_ / kFade);
+        if (!fade_all_) lay_over(s, s.bone("spine_01"), before_, old, pose);
+        else {
+            for (int k = 0; k < kMoving; ++k) pose.turn[k] = mix(pose.turn[k], before_.turn[k], old);
+            for (int k = 0; k < 2; ++k) pose.curl[k] += (before_.curl[k] - pose.curl[k]) * old;
+            pose.hip = pose.hip + (before_.hip - pose.hip) * old;
+        }
+    }
+    shown_ = pose;
+    has_shown_ = true;
+    return pose;
+}
+
+void MovesRoom::fade_from(bool whole) {
+    if (!has_shown_ || mode_ != Mode::Clip) return;
+    before_ = shown_;
+    fade_all_ = whole || (fade_ > 0 && fade_all_);
+    fade_ = kFade;
+}
+
+void MovesRoom::set_legs(const std::string& id) {
+    if (!ready()) return;
+    const bool still = !playing_;
+    const float at = at_;
+    fade_from(true);
+    const auto* clip = library_->moves.clip(id);
+    legs_ = clip ? id : "";
+    legs_at_ = 0;
+    if (clip && goes(library_->moves.clips[clip_])) choose(*clip);   // nothing lies over them yet
+    if (still) at_ = legs_at_ = at, fade_ = 0, playing_ = false;
+}
+
+void MovesRoom::to_the_hold() {
+    if (!ready() || mode_ != Mode::Clip || listed(library_->moves.clips[clip_])) return;
+    reveal_ = true;
+    for (const bool other : {false, true})
+        if (const auto* a = arm(other)) if (const auto* c = library_->moves.clip(a->hold)) return choose(*c);
+    for (const auto& c : library_->moves.clips) if (goes(c) && listed(c)) return choose(c);
+}
+
 void MovesRoom::choose(const ClipInfo& clip) {
+    if (!clip.weapons.empty() && !arms_.empty()) hands_ = chosen = hands_for(clip.weapons, hands_, arms_);
+    const float was_at = std::exchange(at_, 0.f);
+    if (!legs_.empty()) {
+        const auto& was = library_->moves.clips[clip_];
+        fade_from(goes(clip));
+        if (goes(clip)) {
+            if (clip.id == legs_) at_ = goes(was) ? 0 : legs_at_;
+            else legs_ = std::ranges::find(legs_ids_, clip.id) == legs_ids_.end() ? "" : clip.id;
+        } else if (goes(was)) legs_at_ = was.id == legs_ ? was_at : 0;
+    }
     clip_ = static_cast<int>(&clip - library_->moves.clips.data());
-    at_ = rest_ = 0;
+    rest_ = 0;
     playing_ = true;
     mode_ = Mode::Clip;
     hold_mouse(false);
@@ -575,16 +681,21 @@ void MovesRoom::advance(float seconds) {
     if (!ready()) return;
     if (mode_ == Mode::Game) {
         if (const auto now = GetTickCount64(); now - looked_ > 300) { looked_ = now; game_->refresh(); }
+        game_->set_held(held());
         game_->tick(keys_now(), seconds);
         return;
     }
     const auto& clip = library_->moves.clips[clip_];
+    fade_ = std::max(0.f, fade_ - seconds);
     if (!playing_) return;
+    const auto round = [&](const ClipInfo& c, float& at) {
+        const float rounds = on_its_way_ && c.way > .1f ? std::ceil(12 / c.way) : 1;   // on its way it goes a dozen metres, then from the start again
+        if (at >= rounds * c.frames) at = std::fmod(at, rounds * c.frames);
+    };
     at_ += seconds * speed_ * kMotionRate;
-    if (clip.loop) {
-        const float rounds = on_its_way_ && clip.way > .1f ? std::ceil(12 / clip.way) : 1;   // on its way it goes a dozen metres, then from the start again
-        if (at_ >= rounds * clip.frames) at_ = std::fmod(at_, rounds * clip.frames);
-    } else if (at_ > clip.frames - 1) {
+    if (const auto* led = legs()) { legs_at_ += seconds * speed_ * kMotionRate; round(*led, legs_at_); }
+    if (clip.loop) round(clip, at_);
+    else if (at_ > clip.frames - 1) {
         at_ = clip.frames - 1.f;
         rest_ += seconds;
         if (rest_ > .7f) at_ = rest_ = 0;
@@ -601,6 +712,8 @@ Input MovesRoom::keys_now() {
         for (char c = 'A'; c <= 'Z'; ++c) if (down(c)) in.down.insert(std::string(1, static_cast<char>(c - 'A' + 'a')));
         for (char c = '0'; c <= '9'; ++c) if (down(c)) in.down.insert(std::string(1, c));
         for (const auto& [name, key] : kKeys) if (down(key)) in.down.insert(name);
+        if (!down(VK_LBUTTON)) let_go_ = true;
+        else if (!let_go_) in.down.erase("mouse left");
         POINT at;
         RECT inside;
         GetClientRect(window_, &inside);
@@ -627,6 +740,7 @@ Input MovesRoom::keys_now() {
 void MovesRoom::hold_mouse(bool on) {
     if (on == held_ || !window_) return;
     held_ = on;
+    let_go_ = false;
     if (on) {
         GetCursorPos(&back_to_);
         RECT inside;
@@ -644,6 +758,13 @@ void MovesRoom::list(float width) {
     if (!ready()) { ImGui::TextWrapped("%s", status_.c_str()); return; }
     const auto& clips = library_->moves.clips;
     const float little = ImGui::GetStyle().FontSizeBase * .82f;
+    if (!arms_.empty()) {
+        static const char* which[] = {"for these hands", "all"};
+        if (const int to = segments("which", which, 2, everything); to >= 0) { everything = to == 1; reveal_ = true; to_the_hold(); }
+        ImGui::Spacing();
+    }
+    const auto own = [&](const ClipInfo& c) { return !everything && !arms_.empty() && !c.weapons.empty() && listed(c); };
+    const auto news = std::ranges::count_if(clips, [&](const ClipInfo& c) { return fresh_.contains(c.id) && listed(c); });
     ImGui::BeginChild("clips");
     auto* draw = GetWindowDrawList();   // of the list itself: cut off at its edges
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, px(1)});
@@ -684,15 +805,23 @@ void MovesRoom::list(float width) {
         ImGui::PopFont();
         draw->AddText({at.x + px(30), y}, on ? kAccent : kText, clipped(c.title, wide - px(46) - tail_wide).c_str());
     };
-    if (!fresh_.empty() && title("/new", "New", static_cast<int>(fresh_.size()), 0, 0, true)) {   // what the last change of the files brought, on top of all
+    if (news && title("/new", "New", static_cast<int>(news), 0, 0, true)) {   // what the last change of the files brought, on top of all
         ImGui::PushID("new");
-        for (const auto& c : clips) if (fresh_.contains(c.id)) row(c, false);
+        for (const auto& c : clips) if (fresh_.contains(c.id) && listed(c)) row(c, false);
         ImGui::PopID();
     }
+    if (const auto mine = std::ranges::count_if(clips, own); mine > 0) {   // what these hands are for, before the movements
+        const auto* a = arm(false) ? arm(false) : arm(true);
+        if (title("/own", a ? a->name : "Bare hands", static_cast<int>(mine), 0, 0, true)) {
+            ImGui::PushID("own");
+            for (const auto& c : clips) if (own(c)) row(c, true);
+            ImGui::PopID();
+        }
+    }
     std::vector<std::string> tops;
-    for (const auto& c : clips) if (std::find(tops.begin(), tops.end(), c.path[0]) == tops.end()) tops.push_back(c.path[0]);
+    for (const auto& c : clips) if (listed(c) && !own(c) && std::find(tops.begin(), tops.end(), c.path[0]) == tops.end()) tops.push_back(c.path[0]);
     for (const auto& top : tops) {
-        const auto within = [&](const ClipInfo& c, const std::string& sub) { return c.path[0] == top && (sub.empty() || (c.path.size() > 1 && c.path[1] == sub)); };
+        const auto within = [&](const ClipInfo& c, const std::string& sub) { return listed(c) && !own(c) && c.path[0] == top && (sub.empty() || (c.path.size() > 1 && c.path[1] == sub)); };
         const auto fresh = [&](const std::string& sub) { return std::count_if(clips.begin(), clips.end(), [&](const ClipInfo& c) { return within(c, sub) && fresh_.contains(c.id); }); };
         if (!title(top, top, static_cast<int>(std::count_if(clips.begin(), clips.end(), [&](const ClipInfo& c) { return within(c, ""); })), fresh(""), 0, true)) continue;
         std::vector<std::string> subs;
@@ -716,9 +845,10 @@ void MovesRoom::clip_scene(int width, int height) {
     if (world_shown_ != 0) { arena_->set_world(stage_); world_shown_ = 0; }
     const auto& m = library_->moves;
     const auto& clip = m.clips[clip_];
-    const Root way = on_its_way_ ? m.way(clip, at_) : Root{};
+    const auto* led = legs();
+    const Root way = on_its_way_ ? m.way(led ? *led : clip, led ? legs_at_ : at_) : Root{};
     root_ = {way.x, 0, way.z};
-    stand_body(library_->skeleton, root_, looking(way.look), m.pose(clip, at_), places_, turns_);
+    stand_body(library_->skeleton, root_, looking(way.look), pose_now(), places_, turns_);
     const Vec3 to = (on_its_way_ && follow_ ? root_ : Vec3{}) + Vec3{0, .92f, 0};
     eye_ = {to + Vec3{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), std::cos(yaw_) * std::cos(pitch_)} * away_, to, 32};
     eye_.at.y = std::max(eye_.at.y, .06f);
@@ -759,20 +889,22 @@ void MovesRoom::overlay(const Eye& eye, ImVec2 lo, ImVec2 hi) {
     }
     if (mode_ == Mode::Clip) {
         const auto& m = library_->moves;
-        const auto& clip = m.clips[clip_];
+        const auto* led = legs();              // the ground is that of the legs
+        const auto& clip = led ? *led : m.clips[clip_];
+        const float at = led ? legs_at_ : at_;
         if (way_ && on_its_way_) {
             const float end = clip.loop ? std::ceil(12 / std::max(clip.way, .1f)) * clip.frames : clip.frames - 1.f;
             Root before = m.way(clip, 0);
             for (float f = 4; f <= std::min(end, 1500.f); f += 4) {
                 const Root r = m.way(clip, f);
-                line_to({before.x, .01f, before.z}, {r.x, .01f, r.z}, f <= at_ ? kAccent : IM_COL32(0xd6, 0xc9, 0xa6, 110), px(2));
+                line_to({before.x, .01f, before.z}, {r.x, .01f, r.z}, f <= at ? kAccent : IM_COL32(0xd6, 0xc9, 0xa6, 110), px(2));
                 before = r;
             }
-            const Root r = m.way(clip, at_);
+            const Root r = m.way(clip, at);
             line_to({r.x, .01f, r.z}, Vec3{r.x, .01f, r.z} + ahead(r.look) * .5f, kAccent, px(3));
         }
         if (feet_) {
-            const int frame = clip.first + (clip.loop ? static_cast<int>(at_) % clip.frames : std::min(static_cast<int>(at_), clip.frames - 1));
+            const int frame = clip.first + (clip.loop ? static_cast<int>(at) % clip.frames : std::min(static_cast<int>(at), clip.frames - 1));
             for (int k = 0; k < 2; ++k) if (m.carries(frame, k)) dot_at({places_[s.bone(k ? "ball_r" : "ball_l")].x, .01f, places_[s.bone(k ? "ball_r" : "ball_l")].z}, k ? kRight : kLeft, px(5));
         }
         return;
@@ -865,7 +997,7 @@ void MovesRoom::toolbar(ImVec2 at, float width, float height) {
     ImGui::SameLine(0, px(18));
     if (mode_ == Mode::Clip) {
         static const char* const ways[] = {"in place", "root motion"};
-        if (const int to = segments("ways", ways, 2, on_its_way_); to >= 0) { on_its_way_ = to == 1; at_ = 0; }
+        if (const int to = segments("ways", ways, 2, on_its_way_); to >= 0) { on_its_way_ = to == 1; at_ = legs_at_ = 0; }
         ImGui::SameLine(0, px(18));
         static constexpr Choice sides[] = {{Icon::Front, "front"}, {Icon::Quarter, "three quarters"}, {Icon::Side, "side"}, {Icon::Back, "back"}, {Icon::Above, "above"}};
         if (const int side = icon_segments("side", sides, 5, -1); side >= 0) {
@@ -955,6 +1087,12 @@ void MovesRoom::clip_data() {
     if (c.way > .05f) { line("Speed", text_of("%.2f m/s", c.speed)); line("Way", text_of(c.loop ? "%.2f m a round" : "%.2f m", c.way)); }
     if (std::abs(c.turn) >= 1) line("Turn", text_of("%.0f degrees", std::abs(c.turn)) + (c.turn > 0 ? " to the left" : " to the right"));
     line("Feet slide", text_of("%.1f cm/s while they carry", c.slip));
+    if (!c.weapons.empty()) {
+        std::string made;
+        for (const auto& w : c.weapons) made += (made.empty() ? "" : ", ") + (w == "none" ? std::string("bare hands") : w);
+        line("Made for", made);
+    }
+    if (const auto* led = legs()) line("Legs", led->title);
     for (const bool other : {false, true})
         if (const auto* a = arm(other)) line(other ? "Off hand" : "Weapon", a->name + text_of(", %.2f m", a->length) + text_of(", %.1f kg", a->weight) + (a->pace.empty() ? "" : ", " + a->pace));
     ImGui::Spacing();
