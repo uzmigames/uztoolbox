@@ -160,7 +160,7 @@ def scenario_owner_reopen(case):
     case.prod().open_next('Eyes')
     with patch.dict(os.environ, REVIEW_VERDICT='{"pass":false,"differences":["overlaps other parts"]}'):
         case.prod().review('Eyes')
-    case.prod().accept(test_run.OWNER[0], continue_with_deviations=True, piece='Eyes')
+    case.prod().accept(test_run.OWNER[0], continue_with_deviations=True, piece='Eyes', **test_run.YES)
     case.prod().reopen('Eyes', 'source', test_run.OWNER[1])
 
 
@@ -186,7 +186,7 @@ def equipment_extension(case, auto=False):
     case.prod().open_next('00-Body')
     path = equipment_candidate(case, auto)
     run.equipment_scope.extend(case.prod(), str(path), ['Saddle:hard_part:Leather,Metal'], (), test_run.OWNER[2])
-    case.prod().references(equipment_package(case), test_run.OWNER[2])
+    case.prod().references(equipment_package(case), test_run.OWNER[2], **test_run.YES)
 
 
 def equipment_candidate(case, auto=False):

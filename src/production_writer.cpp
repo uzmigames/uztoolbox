@@ -566,10 +566,48 @@ std::string sha_of(const fs::path& path) {
 
 bool truthy_json(const Json& v);   // defined with the transitions below (one unnamed namespace)
 std::u32string decode_utf8(std::string_view s);
+std::string py_str(const fs::path& path);
 std::string encode_utf8(const std::u32string& text);
 bool declares_amended_checkpoint(const Ordered& recipe);   // the scoped contract amendment of 2026-11-03 (E1), below
 std::string amended_e1();
 std::string amended_e6();
+
+// re.fullmatch(r'(.+)-v(\d+)', stem): the name and its version without leading zeros.
+std::optional<std::pair<std::string, std::string>> picture_version(const std::string& stem) {
+    const std::size_t at = stem.rfind("-v");
+    if (at == std::string::npos || at == 0 || at + 2 == stem.size()) return std::nullopt;
+    std::string number = stem.substr(at + 2);
+    if (number.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
+    number.erase(0, std::min(number.find_first_not_of('0'), number.size() - 1));
+    return std::make_pair(stem.substr(0, at), number);
+}
+
+// run.py newer_version: the first picture NAME-vN of `hashes` that has a higher version beside it, and that version.
+std::optional<std::pair<std::string, std::string>> newer_version(const fs::path& creature, const Ordered& hashes) {
+    const auto lower = [](std::string s) {
+        for (char& c : s)
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return s;
+    };
+    for (const auto& [key, sha] : hashes.items()) {
+        std::string rel = key;
+        for (char& c : rel)
+            if (c == '\\') c = '/';
+        const fs::path path = under(creature, rel);
+        const auto old = picture_version(py_str(path.stem()));
+        if (!old) continue;
+        const std::string suffix = lower(py_str(path.extension()));
+        for (const auto& entry : fs::directory_iterator(path.parent_path())) {
+            const std::string name = py_str(entry.path().filename()), low = lower(name);
+            if (low.size() < suffix.size() || low.compare(low.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+            const auto other = picture_version(py_str(entry.path().stem()));
+            if (other && other->first == old->first &&
+                (other->second.size() != old->second.size() ? other->second.size() > old->second.size() : other->second > old->second))
+                return std::make_pair(py_str(path.filename()), name);
+        }
+    }
+    return std::nullopt;
+}
 
 // Production.reference_status by hashes: the init references unchanged, a passed references event, and every file it
 // hashed (manifest, contract and images, keyed relative to the creature with the OS separator) unchanged. The
@@ -658,6 +696,9 @@ void require_references(const fs::path& root, const std::string& log, const std:
     if (parts.is_object())
         for (const auto& [name, part] : parts.items()) listed.insert(name);
     if (!parts.is_object() || listed != declared) throw blocked("pieces must match every declared garment/hard_part exactly");
+    if (events[last]["data"].value("answer", Ordered()) == "yes")   // the owner's yes is to these pictures, not to later ones
+        if (const auto newer = newer_version(creature, hashes))
+            throw blocked("the owner said yes to " + newer->first + "; " + newer->second + " is newer and needs a yes of its own");
 }
 
 } // namespace
@@ -989,6 +1030,13 @@ bool starts_with_any(std::string_view text, std::initializer_list<std::string_vi
     return false;
 }
 
+// An entry (or its attachment) without an origin, or whose origin is a human.
+bool from_human(const Json& e) {
+    const Json origin = e.is_object() ? e.value("origin", Json()) : Json();
+    const Json kind = origin.is_object() ? origin.value("kind", Json()) : Json();
+    return kind.is_null() || kind == "human";
+}
+
 // run.py owner_messages with UZ_OWNER_TRANSCRIPTS set: the owner's own lines of the folder's *.jsonl transcripts.
 std::vector<std::string> owner_messages(const fs::path& folder) {
     std::vector<std::string> out;
@@ -1013,6 +1061,9 @@ std::vector<std::string> owner_messages(const fs::path& folder) {
                 for (const auto& [question, answer] : e["toolUseResult"]["answers"].items())
                     if (answer.is_string() && !collapse_lower(answer.get<std::string>()).empty())
                         out.push_back(answer.get<std::string>());
+            // the report of an agent or a notice of the program is written down as a user entry; it is not the owner
+            const Json queued = e.value("attachment", Json());
+            if (truthy_json(e.value("isMeta", Json())) || !from_human(e) || !from_human(queued)) continue;
             Json content;
             if (type == "user") {
                 const Json message = e.value("message", Json());
@@ -1033,7 +1084,8 @@ std::vector<std::string> owner_messages(const fs::path& folder) {
             }
             for (const std::string& part : parts)
                 if (!part.empty() &&
-                    !starts_with_any(part, {"<task-notification", "<system-reminder", "This session is being continued"}))
+                    !starts_with_any(part, {"<task-notification", "<system-reminder", "This session is being continued",
+                                             "Another Claude session", "<agent-message", "<teammate-message"}))
                     out.push_back(part);
         }
     }
@@ -1062,6 +1114,30 @@ bool owner_said(const std::string& quote, const fs::path& transcripts) {
     return false;
 }
 
+namespace {
+
+// run.py owner_yes: words of the owner, the question about this version that they answer, and the caller's own reading
+// of them as a yes. Returns the event's keys after the quote.
+Ordered owner_yes(const std::optional<std::string>& quote, const OwnerAnswer& said, const fs::path& transcripts) {
+    if (!quote || quote->empty() || !owner_said(*quote, transcripts))
+        throw WriterBlocked("that quote is not in the owner's messages: this needs the owner's own words, verbatim, or --panel");
+    std::u32string words = decode_utf8(*quote);
+    while (!words.empty() && py_space(words.back())) words.pop_back();
+    if (said.answer != "yes" || (!words.empty() && words.back() == U'?'))
+        throw WriterBlocked("only a clear yes of the owner to this version opens a gate (--answer yes); a complaint, a question or a "
+                            "remark is a no");
+    std::size_t count = 0;
+    bool inside = false;
+    for (char32_t c : decode_utf8(said.question.value_or(""))) {   // len(question.split())
+        if (!py_space(c) && !inside) ++count;
+        inside = !py_space(c);
+    }
+    if (count < 3) throw WriterBlocked("name the question about this version that the owner answered with these words (--question)");
+    return Ordered{{"answer", "yes"}, {"question", *said.question}};
+}
+
+} // namespace
+
 std::string owner_quote_key(const std::string& quote) {
     if (beyond_latin1(quote)) throw WriterBlocked(amended_e6());
     return encode_utf8(quote_key(quote));
@@ -1087,7 +1163,7 @@ Json native_verify(const fs::path& root, const std::string& log, std::string_vie
 }
 
 Json native_decide_owner(const fs::path& root, const std::string& log, std::string_view utc, const std::string& quote,
-                         const Json& attempts, const Json& hours, const std::string& lane, const fs::path& transcripts,
+                         const OwnerAnswer& answer, const Json& attempts, const Json& hours, const std::string& lane, const fs::path& transcripts,
                          const LockOptions& options) {
     require_relative(log, "log");
     if (!attempts.is_number_integer() || !(hours.is_number_integer() || hours.is_number_float()))
@@ -1107,9 +1183,7 @@ Json native_decide_owner(const fs::path& root, const std::string& log, std::stri
                 throw WriterBlocked("owner quote already funded a scoped block; cannot spend it again");
     }
     require_references(root, log, report["recipe"]["path"].get<std::string>(), current);
-    if (!owner_said(quote, transcripts))
-        throw WriterBlocked("that quote is not in the owner's messages: a decision needs the owner's own words, verbatim, "
-                            "or --panel");
+    const Ordered said = owner_yes(quote, answer, transcripts);
     const std::int64_t n = attempts.get<std::int64_t>();
     const double h = hours.get<double>();
     if (n < 0 || h < 0 || n > 2 || h > 8) throw WriterInvalid("a decision grants at most 2 attempts and 8 hours at a time");
@@ -1129,8 +1203,8 @@ Json native_decide_owner(const fs::path& root, const std::string& log, std::stri
     const Json deadline = lane.empty() ? available["visible_deadline"] : Json();
     const Instant now = parse_instant(utc);
     const bool past_visible = deadline.is_string() && now.utc_us > parse_instant(deadline.get<std::string>()).utc_us;
-    Ordered data = {{"quote", quote}, {"by", "owner"}, {"attempts", attempts}, {"hours", hours},
-                    {"visible_deadline", h != 0 && past_visible}};
+    Ordered data = {{"quote", quote}, {"answer", said["answer"]}, {"question", said["question"]}, {"by", "owner"},
+                    {"attempts", attempts}, {"hours", hours}, {"visible_deadline", h != 0 && past_visible}};
     if (h != 0) {   // only new, verified owner decisions restart an expired clock
         Instant resumed = now;
         resumed.utc_us += timedelta_hours_us(hours);
@@ -1161,7 +1235,7 @@ Json native_decide_owner(const fs::path& root, const std::string& log, std::stri
 }
 
 Json native_accept_owner(const fs::path& root, const std::string& log, std::string_view utc, const std::string& quote,
-                         const fs::path& transcripts, const std::string& lane, const LockOptions& options) {
+                         const OwnerAnswer& answer, const fs::path& transcripts, const std::string& lane, const LockOptions& options) {
     require_relative(log, "log");
     if (transcripts.empty()) throw WriterInvalid("owner quotes are verified against the owner transcripts folder; none given");
     const SharedOwnership ownership(root, log, options);
@@ -1202,9 +1276,7 @@ Json native_accept_owner(const fs::path& root, const std::string& log, std::stri
     if (!chosen || (*chosen)[2]["status"] != "awaiting_owner") throw WriterBlocked("nothing is waiting at the slice checkpoint");
     const std::string piece = (*chosen)[0].get<std::string>(), stage = (*chosen)[1].get<std::string>();
     const Json& artifacts = (*chosen)[2]["artifacts"];
-    if (!owner_said(quote, transcripts))
-        throw WriterBlocked("that quote is not in the owner's messages: acceptance needs the owner's own words, verbatim, "
-                            "or --panel");
+    const Ordered said = owner_yes(quote, answer, transcripts);
     require_references(root, log, report["recipe"]["path"].get<std::string>(), current);
     // the artifacts in the order of the event the state took them from
     const Ordered* source = nullptr;
@@ -1214,7 +1286,8 @@ Json native_accept_owner(const fs::path& root, const std::string& log, std::stri
             source = &e;
     if (!source) throw WriterBlocked(piece + "/" + stage + ": artifact order of the state is not found");
     pending.push_back({"accept", piece, stage,
-                       Ordered{{"by", "owner"}, {"quote", quote}, {"artifacts", (*source)["data"]["artifacts"]}}});
+                       Ordered{{"by", "owner"}, {"quote", quote}, {"answer", said["answer"]}, {"question", said["question"]},
+                               {"artifacts", (*source)["data"]["artifacts"]}}});
     for (const Json& e : sorted(append_locked(root, log, current, record, pending, utc))) appended.push_back(e);
     return {{"appended", appended}, {"message", "ACCEPTED " + piece + "/" + stage + " by the owner"}};
 }
@@ -2643,6 +2716,11 @@ def main():
                                               required_details=tuple(request['required_details']),
                                               whole_character=request['whole_character'])
             report['result'] = {'hashes': package['hashes'], 'labels': package['labels']}
+        elif op == 'view_check':
+            sys.path.insert(0, os.path.join(os.path.dirname(request['pipeline']), 'generation', 'local3d'))
+            import view_check
+            report['modules']['view_check.py'] = digest(view_check.__file__)
+            report['result'] = {'wrong': view_check.of_package(request['creature'], request['package'])}
         else:
             raise RuntimeError('unknown image helper operation ' + repr(op))
     except Exception as exc:
@@ -5044,7 +5122,8 @@ Json native_accept_panel(const fs::path& root, const std::string& log, std::stri
 }
 
 Json native_continue(const fs::path& root, const std::string& log, std::string_view utc, const std::string& lane,
-                     const std::optional<std::string>& quote, bool panel_decides, const std::vector<std::string>& preserved_artifacts,
+                     const std::optional<std::string>& quote, const OwnerAnswer& answer, bool panel_decides,
+                     const std::vector<std::string>& preserved_artifacts,
                      const std::optional<std::string>& context_evidence, const RunnerConfig& config, const LockOptions& options) {
     require_relative(log, "log");
     if (panel_decides) require_panel_programs(config);
@@ -5055,9 +5134,7 @@ Json native_continue(const fs::path& root, const std::string& log, std::string_v
     load_session(s, root, log, utc, &config);
     Ordered appended = preflight(s);
     const Lane cur = current_lane(s, lane);
-    if (!panel_decides && (!quote || quote->empty()))
-        throw WriterBlocked("continuation with deviations requires a verified owner quote or --panel");
-    if (!panel_decides) require_owner_quote(s, *quote, "continuation with deviations requires a verified owner quote or --panel");
+    const Ordered said = panel_decides ? Ordered() : owner_yes(quote, answer, s.config->transcripts);
     const std::string status = cur.none ? "" : cur.state["status"].get<std::string>();
     if (cur.none || (status != "failed" && status != "blocked") || cur.state["attempt"].is_null())
         throw WriterBlocked("continuation requires the current failed reviewed attempt");
@@ -5160,7 +5237,7 @@ Json native_continue(const fs::path& root, const std::string& log, std::string_v
         trace("continue: done");
         return finished_with(s, "PANEL-AUTHORIZED CONTINUATION " + piece + "/" + stage + ": retained artistic deviations recorded", appended);
     }
-    Ordered data = Ordered{{"by", "owner"}, {"quote", *quote}, {"attempt", attempt}, {"result_hash", result_event["hash"]}, {"review_hash", review_event["hash"]},
+    Ordered data = Ordered{{"by", "owner"}, {"quote", *quote}, {"answer", said["answer"]}, {"question", said["question"]}, {"attempt", attempt}, {"result_hash", result_event["hash"]}, {"review_hash", review_event["hash"]},
                            {"artifacts", artifacts}, {"preserved_artifacts", relocations}, {"differences", vd["differences"]},
                            {"panel_approved", false}, {"scope", "continue_to_next_stage_with_recorded_artistic_deviations"}};
     extend(appended, append_locked(s.root, s.log, s.current, s.record, {{"owner_continue", piece, stage, data}}, s.utc));
@@ -5666,6 +5743,7 @@ Ordered to_ordered_attempt_artifacts(const std::vector<const Ordered*>& history,
 // Production.decide: the common validation and the decision data, then the panel or owner branch.
 struct DecideArgs {
     std::optional<std::string> quote;
+    OwnerAnswer answer;
     Json attempts = 0, hours = 0;
     bool adopt_recipe = false, panel = false;
     std::optional<std::string> recipe, context_evidence, pilot_evidence;
@@ -5687,9 +5765,7 @@ Json decide(Session& s, const DecideArgs& a) {
         throw WriterInvalid("--pilot-evidence requires --panel --adopt-recipe");
     if (a.recipe && !a.adopt_recipe) throw WriterInvalid("--recipe requires --adopt-recipe");
     require_references(s.root, s.log, s.recipe_rel, s.current);
-    if (!a.panel && (!a.quote || a.quote->empty()))
-        throw WriterBlocked("that quote is not in the owner's messages: a decision needs the owner's own words, verbatim, or --panel");
-    if (!a.panel) require_owner_quote(s, *a.quote, "that quote is not in the owner's messages: a decision needs the owner's own words, verbatim, or --panel");
+    const Ordered said = a.panel ? Ordered::object() : owner_yes(a.quote, a.answer, s.config->transcripts);
     const double attempts = a.attempts.get<double>(), hours = a.hours.get<double>();
     if (attempts < 0 || hours < 0 || attempts > 2 || hours > 8) throw WriterInvalid("a decision grants at most 2 attempts and 8 hours at a time");
     if (!budget && !a.adopt_recipe) throw WriterInvalid("a decision grants --attempts, --hours or --adopt-recipe");
@@ -5860,8 +5936,12 @@ Json decide(Session& s, const DecideArgs& a) {
         }
     }
     const bool past_visible = deadline && s.now.utc_us > deadline->utc_us;
-    Ordered data = Ordered{{"quote", a.quote ? Ordered(*a.quote) : Ordered()}, {"by", a.panel ? "panel" : "owner"}, {"attempts", Ordered(a.attempts)},
-                           {"hours", Ordered(a.hours)}, {"visible_deadline", truthy_json(a.hours) && past_visible}};
+    Ordered data = Ordered{{"quote", a.quote ? Ordered(*a.quote) : Ordered()}};
+    for (const auto& [key, value] : said.items()) data[key] = value;
+    data["by"] = a.panel ? "panel" : "owner";
+    data["attempts"] = Ordered(a.attempts);
+    data["hours"] = Ordered(a.hours);
+    data["visible_deadline"] = truthy_json(a.hours) && past_visible;
     if (!a.panel && truthy_json(a.hours)) {
         Instant resumed = s.now;
         resumed.utc_us += timedelta_hours_us(a.hours);
@@ -6073,8 +6153,8 @@ Json native_decide_panel(const fs::path& root, const std::string& log, std::stri
     return decide(s, a);
 }
 
-Json native_adopt(const fs::path& root, const std::string& log, std::string_view utc, const std::optional<std::string>& quote, bool panel,
-                  const Json& attempts, const Json& hours, const std::optional<std::string>& recipe, const std::string& lane,
+Json native_adopt(const fs::path& root, const std::string& log, std::string_view utc, const std::optional<std::string>& quote,
+                  const OwnerAnswer& answer, bool panel, const Json& attempts, const Json& hours, const std::optional<std::string>& recipe, const std::string& lane,
                   const std::optional<std::string>& context_evidence, const RunnerConfig& config, const LockOptions& options,
                   const std::optional<std::string>& pilot_evidence) {
     require_relative(log, "log");
@@ -6088,6 +6168,7 @@ Json native_adopt(const fs::path& root, const std::string& log, std::string_view
     load_session(s, root, log, utc, &config, true);   // run.py's adoption reads the changed file without guard_recipe
     DecideArgs a;
     a.quote = quote;
+    a.answer = answer;
     a.attempts = attempts;
     a.hours = hours;
     a.adopt_recipe = true;
@@ -6672,10 +6753,50 @@ void verify_reference_proxies(const Ordered& record, const ReferencePackage& pac
     if (sorted(record["batches"]) != sorted(reference_batches(mapping, raw_budget))) throw fail("batches differ from the native batching");
 }
 
+// What run.py refuses in a valid package whoever approves it: four views that do not show one body (view_check.py, run
+// in the image helper), and a mount without the picture of it saddled with the mannequin riding.
+void require_one_body_and_rider(const Session& s, const ReferencePackage& package) {
+    const Ordered report = run_image_helper(s, "view_check", Ordered{{"creature", py_str(s.creature)}, {"package", package.package}});
+    if (report.contains("error")) helper_refusal(report["error"]);
+    if (!report["result"].contains("wrong") || !report["result"]["wrong"].is_array())
+        throw WriterInvalid("the image helper's report is malformed (view_check)");
+    std::vector<std::string> wrong;
+    for (const Ordered& w : report["result"]["wrong"]) wrong.push_back(w.get<std::string>());
+    if (!wrong.empty())
+        throw WriterBlocked("the views do not show one body: " + join(wrong, "; ") + ". Make the wrong view again, or name the reason in the "
+                            "board note (Pipeline/generation/local3d/view_check.py)");
+    if (py_str(s.creature.parent_path().filename()) == "Mounts" && !package.package["equipped"].contains("mounted"))
+        throw WriterBlocked("a mount is approved with its saddle and our mannequin riding it: name that picture as \"equipped\": "
+                            "{\"mounted\": \"Concept/...\"} (Docs/Rules/References-and-High.md, \"The concept of a mount\")");
+}
+
 } // namespace
 
+Json native_references_refused(const fs::path& root, const std::string& log, std::string_view utc, const std::optional<std::string>& quote,
+                               const std::optional<std::string>& question, const RunnerConfig& config, const LockOptions& options) {
+    require_relative(log, "log");
+    if (quote) require_transcripts(config);
+    const SharedOwnership ownership(root, log, options);
+    Lock guard(root, log, options);
+    Session s;
+    load_session(s, root, log, utc, &config);
+    if (!quote || quote->empty() || !owner_said(*quote, config.transcripts))
+        throw WriterBlocked("that quote is not in the owner's messages: a refusal needs the owner's own words, verbatim");
+    const Ordered* last = nullptr;
+    for (const Ordered& e : s.events())
+        if (e["action"] == "references") last = &e["data"];
+    if (!last || !truthy_json(sorted(last->value("passed", Ordered()))))
+        throw WriterBlocked("the references gate is not passed; there is nothing to open again");
+    const Ordered data{{"passed", false}, {"by", "owner"}, {"quote", *quote}, {"answer", "no"}, {"question", question ? Ordered(*question) : Ordered()},
+                       {"manifest", last->at("manifest")}, {"hashes", last->at("hashes")}, {"verdicts", Ordered::object()},
+                       {"differences", Ordered::array({*quote})}};
+    Ordered appended = Ordered::array();
+    extend(appended, append_locked(s.root, s.log, s.current, s.record, {{"references", nullptr, nullptr, data}}, s.utc));
+    return finished("REFERENCES OPEN AGAIN: the owner did not accept these pictures; new ones need a yes of their own", appended);
+}
+
 Json native_references_owner(const fs::path& root, const std::string& log, std::string_view utc, const std::string& manifest,
-                             const std::string& quote, const RunnerConfig& config, const LockOptions& options) {
+                             const std::string& quote, const OwnerAnswer& answer, const RunnerConfig& config, const LockOptions& options) {
     require_relative(log, "log");
     require_transcripts(config);
     const SharedOwnership ownership(root, log, options);
@@ -6685,12 +6806,18 @@ Json native_references_owner(const fs::path& root, const std::string& log, std::
     Ordered appended = Ordered::array();
     const PackageArgs args = package_args(s);
     const ReferencePackage package = validate_reference_package(s, manifest, args.canonical_rel, args.required_details, args.whole);
-    require_owner_quote(s, quote, "reference authorization quote not found in this project's owner messages");
+    require_one_body_and_rider(s, package);
+    const Ordered said = owner_yes(quote, answer, config.transcripts);
+    for (const Ordered& e : s.events())
+        if (e["action"] == "references" && e["data"].value("answer", Ordered()) == "yes" && sorted(e["data"]["hashes"]) != sorted(package.hashes) &&
+            e["data"]["quote"] == quote && e["data"]["question"] == said["question"])
+            throw WriterBlocked("that yes was said about other pictures; these need a yes of their own");
     const ReferencePackage current = validate_reference_package(s, manifest, args.canonical_rel, args.required_details, args.whole);
     if (sorted(current.hashes) != sorted(package.hashes)) throw WriterBlocked("reference evidence changed during owner authorization");
     std::vector<PendingEvent> pending = reference_invalidations(s, package);
     pending.push_back({"references", nullptr, nullptr,
-                       Ordered{{"passed", true}, {"by", "owner"}, {"quote", quote}, {"scope", "modeling_readiness_only"}, {"artistic_approval", false},
+                       Ordered{{"passed", true}, {"by", "owner"}, {"quote", quote}, {"answer", said["answer"]}, {"question", said["question"]},
+                               {"scope", "modeling_readiness_only"}, {"artistic_approval", false},
                                {"manifest", package.manifest}, {"hashes", package.hashes}, {"verdicts", Ordered::object()}, {"differences", Ordered::array()},
                                {"note", "Owner authorized modeling from this package; no panel pass or final asset approval asserted."}}});
     extend(appended, append_locked(s.root, s.log, s.current, s.record, pending, s.utc));
@@ -6708,6 +6835,7 @@ Json native_references_panel(const fs::path& root, const std::string& log, std::
     Ordered appended = Ordered::array();
     const PackageArgs args = package_args(s);
     const ReferencePackage package = validate_reference_package(s, manifest, args.canonical_rel, args.required_details, args.whole);
+    require_one_body_and_rider(s, package);
     // the recipe's archetype note, its own checklist and reviewers (Production-Spec: one reviewer per gate)
     const auto text_option = [&](const char* key) -> std::optional<std::string> {
         if (!s.recipe.contains(key) || !truthy_json(sorted(s.recipe[key]))) return std::nullopt;
@@ -7789,12 +7917,13 @@ const std::map<std::string, CommandSpec>& command_specs() {
         m["submit"] = m["next"];
         m["review"] = {2, {"--utc", "--piece", "--python", "--panel-script", "--pipeline", "--quote", "--started", "--deadline", "--transcripts"},
                        {}, {}, {}};
-        m["accept"] = {2, {"--utc", "--piece", "--quote", "--transcripts", "--python", "--panel-script", "--context-evidence", "--pipeline"},
+        m["accept"] = {2, {"--utc", "--piece", "--quote", "--answer", "--question", "--transcripts", "--python", "--panel-script", "--context-evidence", "--pipeline"},
                        {"--preserved-artifact"}, {"--panel", "--continue-with-deviations"}, {}};
-        m["decide"] = {2, {"--utc", "--piece", "--quote", "--transcripts", "--python", "--panel-script", "--attempts", "--hours",
+        m["decide"] = {2, {"--utc", "--piece", "--quote", "--answer", "--question", "--transcripts", "--python", "--panel-script", "--attempts", "--hours",
                            "--recipe", "--context-evidence", "--pipeline", "--pilot-evidence"},
                        {}, {"--panel", "--adopt-recipe"}, {}};
-        m["references"] = {2, {"--utc", "--manifest", "--quote", "--transcripts", "--python", "--panel-script", "--pipeline"}, {}, {},
+        m["references"] = {2, {"--utc", "--manifest", "--quote", "--answer", "--question", "--transcripts", "--python", "--panel-script",
+                               "--pipeline"}, {}, {},
                            {{"--reconstruct-piece", kAmendedE4}}};
         m["texture-sets"] = {2, {"--utc", "--piece", "--sets", "--quote", "--transcripts"}, {}, {}, {}};
         m["reopen"] = {2, {"--utc", "--piece", "--stage", "--quote", "--transcripts", "--context-evidence", "--python", "--panel-script",
@@ -7852,6 +7981,8 @@ void forbid_options(const CliArgs& a, const std::string& command, const std::str
 
 // The per-command rules beyond the option sets: required options, and the options each form of accept and decide reads.
 void validate_cli(const CliArgs& a, const std::string& command) {
+    if (a.has("--answer") && a.one("--answer") != "yes" && a.one("--answer") != "no")   // argparse choices
+        throw WriterInvalid(command + ": --answer is yes or no, not " + a.one("--answer"));
     if (command == "init") {
         require_options(a, command, {"--creature", "--recipes", "--recipe", "--utc", "--piece"});
     } else if (command == "backup" || command == "migrate" || command == "rollback") {
@@ -7878,7 +8009,7 @@ void validate_cli(const CliArgs& a, const std::string& command) {
             throw WriterBlocked("--preserved-artifact requires --continue-with-deviations");
         if (a.flag("--panel")) {
             require_options(a, command, {"--python", "--panel-script"});
-            forbid_options(a, command, "--panel", {"--quote", "--transcripts"});
+            forbid_options(a, command, "--panel", {"--quote", "--answer", "--question", "--transcripts"});
             if (!a.flag("--continue-with-deviations") && !a.has("--context-evidence")) forbid_options(a, command, "--panel (checkpoint) without --context-evidence", {"--pipeline"});
         } else {
             require_options(a, command, {"--quote", "--transcripts"});
@@ -7889,7 +8020,7 @@ void validate_cli(const CliArgs& a, const std::string& command) {
         if (a.has("--recipe") && !a.flag("--adopt-recipe")) throw WriterInvalid("--recipe requires --adopt-recipe");   // run.py: Invalid
         if (a.flag("--panel")) {
             require_options(a, command, {"--python", "--panel-script"});
-            forbid_options(a, command, "--panel", {"--quote", "--transcripts"});
+            forbid_options(a, command, "--panel", {"--quote", "--answer", "--question", "--transcripts"});
         } else {
             require_options(a, command, {"--quote", "--transcripts"});
             forbid_options(a, command, "--quote", {"--python", "--panel-script", "--context-evidence", "--pipeline"});
@@ -7898,12 +8029,15 @@ void validate_cli(const CliArgs& a, const std::string& command) {
             throw WriterInvalid("--pilot-evidence requires --panel --adopt-recipe");
     } else if (command == "references") {
         require_options(a, command, {"--utc", "--manifest"});
-        if (a.has("--quote")) {   // --python/--pipeline: the image helper validates a JPEG or 16-bit package
+        if (a.one("--answer") == "no") {   // the owner's no opens the gate again (no quote at all is run.py's Blocked)
+            if (a.has("--quote")) require_options(a, command, {"--transcripts"});
+            forbid_options(a, command, "--answer no", {"--panel-script", "--python", "--pipeline"});
+        } else if (a.has("--quote")) {   // --python/--pipeline: the image helper lays the views on each other
             require_options(a, command, {"--transcripts"});
             forbid_options(a, command, "--quote", {"--panel-script"});
         } else {
             require_options(a, command, {"--python", "--panel-script"});
-            forbid_options(a, command, "(panel)", {"--transcripts"});
+            forbid_options(a, command, "(panel)", {"--answer", "--question", "--transcripts"});
         }
     } else if (command == "texture-sets") {
         require_options(a, command, {"--utc", "--piece", "--sets", "--quote", "--transcripts"});
@@ -7969,6 +8103,7 @@ int production_cli(const std::vector<std::string>& args, std::ostream& out) {
         const std::string log = a.positional[1];
         const std::string utc = a.one("--utc");
         const std::string lane = a.one("--piece");
+        const OwnerAnswer answer{a.maybe("--answer"), a.maybe("--question")};
         Json result;
         if (command == "backup") result = backup(root, log, a.one("--backup"));
         else if (command == "migrate") result = migrate(root, log, a.one("--backup"));
@@ -7981,7 +8116,8 @@ int production_cli(const std::vector<std::string>& args, std::ostream& out) {
         else if (command == "review")
             result = native_review(root, log, utc, lane, config, {}, a.maybe("--quote"), a.maybe("--started"), a.maybe("--deadline"));
         else if (command == "references")
-            result = a.has("--quote") ? native_references_owner(root, log, utc, a.one("--manifest"), a.one("--quote"), config)
+            result = answer.answer == "no" ? native_references_refused(root, log, utc, a.maybe("--quote"), answer.question, config)
+                     : a.has("--quote")    ? native_references_owner(root, log, utc, a.one("--manifest"), a.one("--quote"), answer, config)
                                       : native_references_panel(root, log, utc, a.one("--manifest"), config);
         else if (command == "texture-sets") result = native_texture_sets(root, log, utc, a.one("--piece"), split(a.one("--sets"), ','), a.one("--quote"), config);
         else if (command == "reopen")
@@ -8003,16 +8139,16 @@ int production_cli(const std::vector<std::string>& args, std::ostream& out) {
                                                      a.one("--id"), config);
         else if (command == "accept") {
             if (a.flag("--continue-with-deviations"))
-                result = native_continue(root, log, utc, lane, a.maybe("--quote"), a.flag("--panel"), a.many("--preserved-artifact"), a.maybe("--context-evidence"), config);
+                result = native_continue(root, log, utc, lane, a.maybe("--quote"), answer, a.flag("--panel"), a.many("--preserved-artifact"), a.maybe("--context-evidence"), config);
             else if (a.flag("--panel")) result = native_accept_panel(root, log, utc, lane, a.maybe("--context-evidence"), config);
-            else result = native_accept_owner(root, log, utc, a.one("--quote"), config.transcripts, lane);
+            else result = native_accept_owner(root, log, utc, a.one("--quote"), answer, config.transcripts, lane);
         } else if (command == "decide") {
             const Json attempts = number_arg(a.one("--attempts", "0"), true), hours = number_arg(a.one("--hours", "0"), false);
             if (a.flag("--adopt-recipe"))
-                result = native_adopt(root, log, utc, a.maybe("--quote"), a.flag("--panel"), attempts, hours, a.maybe("--recipe"), lane,
+                result = native_adopt(root, log, utc, a.maybe("--quote"), answer, a.flag("--panel"), attempts, hours, a.maybe("--recipe"), lane,
                                       a.maybe("--context-evidence"), config, {}, a.maybe("--pilot-evidence"));
             else if (a.flag("--panel")) result = native_decide_panel(root, log, utc, attempts, hours, lane, a.maybe("--context-evidence"), config);
-            else result = native_decide_owner(root, log, utc, a.one("--quote"), attempts, hours, lane, config.transcripts);
+            else result = native_decide_owner(root, log, utc, a.one("--quote"), answer, attempts, hours, lane, config.transcripts);
         } else {
             throw WriterInvalid("unknown production command " + command);
         }

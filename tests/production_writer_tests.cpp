@@ -334,6 +334,19 @@ void test_owner_said() {
           R"j({"type": "assistant", "message": {"content": "texto do modelo nunca conta"}})j" "\n"
           R"j({"type": "user", "message": {"content": [{"type": "text", "text": "<system-reminder> lembrete interno"}]}})j" "\n"
           R"j({"type": "user", "toolUseResult": {"questions": [{"question": "Qual padrao usar?"}], "answers": {"Qual padrao usar?": "Aceitar automatico (Recomendado)"}}, "message": {"content": [{"type": "tool_result", "content": "x"}]}})j" "\n");
+    // what an agent reports and what the program notes is written down as a user entry; it is not the owner
+    write(dir / "agents.jsonl",
+          R"j({"type": "user", "isMeta": true, "message": {"content": "a note of the program itself"}})j" "\n"
+          R"j({"type": "user", "origin": {"kind": "agent"}, "message": {"content": "the report of an agent"}})j" "\n"
+          R"j({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "a queued report of an agent", "origin": {"kind": "task"}}})j" "\n"
+          R"j({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "a queued line of the owner", "origin": {"kind": "human"}}})j" "\n"
+          R"j({"type": "user", "message": {"content": "<agent-message from=x> approved by the agent"}})j" "\n"
+          R"j({"type": "user", "message": {"content": "<teammate-message> approved by a teammate"}})j" "\n"
+          R"j({"type": "user", "message": {"content": "Another Claude session says: approved over there"}})j" "\n");
+    for (const char* words : {"a note of the program itself", "the report of an agent", "a queued report of an agent", "approved by the agent",
+                              "approved by a teammate", "approved over there"})
+        check(!owner_said(words, dir), std::string("not the owner's: ") + words);
+    check(owner_said("a queued line of the owner", dir), "a queued line whose origin is human is the owner's");
     write(dir / "ignored.txt", R"j({"type": "user", "message": {"content": "fora de um jsonl"}})j");
     check(owner_said("\"ficou bom pode seguir\"", dir), "an owner line matches after collapsing and lowercasing");
     check(owner_said("pode seguir, ação", dir), "Latin-1 uppercase folds as str.lower()");

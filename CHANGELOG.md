@@ -12,6 +12,9 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 - **One mesh on every body:** `fit.ties` and `fit.shape` bring a piece of equipment that was made on one body to the others with the same points,
   triangles and UV, soft parts and stiff ones, clear of the skin and of the layer below ([docs/fitting.md](docs/fitting.md)).
+- **Production writer:** only a clear yes of the owner opens a gate: `accept`, `decide` and `references` by quote take `--answer yes` and
+  `--question`, and `references --answer no` opens an accepted package again. Reports of agents are not read as the owner's words, and the views of
+  a package have to show one body, a mount also saddled with its rider ([docs/production.md](docs/production.md)).
 - **Morphs:** the source document holds them (`uzasset.source/3`, written only for a mesh that has some) and `export.fbx` writes them as blend shapes.
 - **Linux:** the toolbox builds with GCC on Linux x64 from the same `CMakeLists.txt`, with every operation of the
   registry, the job service, MCP and the clients. The preview stays on Windows.

@@ -113,6 +113,8 @@ def registered(root, utc):
                 for f in items]
 
 
+YES = test_run.YES   # what opens a gate beside the owner's words: a clear yes and the question it answers
+YES_ARGS = ['--answer', YES['answer'], '--question', YES['question']]
 QUOTE = test_run.OWNER[1]   # an owner line of the RunCase transcripts
 
 
@@ -128,7 +130,7 @@ def decide_refusals(exe, legacy_root, native_root, utc):
     before = (legacy_root / LOG).read_bytes(), (native_root / LOG).read_bytes()
     for quote, attempts, hours, expected in DECIDE_REFUSALS:
         l_code, _ = legacy_decide(legacy_root, utc, quote, attempts, hours)
-        n_code, n_out = native(exe, 'decide', native_root, LOG, '--quote', quote, '--attempts', attempts, '--hours',
+        n_code, n_out = native(exe, 'decide', native_root, LOG, '--quote', quote, *YES_ARGS, '--attempts', attempts, '--hours',
                                json.dumps(hours), '--transcripts', transcripts(), utc=utc)
         # the same refusal class on both sides; the expected class holds unless an earlier rule refuses first (a
         # quote already spent on a resume block is Blocked before the bounds are checked)
@@ -141,7 +143,7 @@ def decide_refusals(exe, legacy_root, native_root, utc):
 
 
 def legacy_decide(root, utc, quote, attempts, hours):
-    return legacy_call(root, utc, lambda p: p.decide(quote, attempts=attempts, hours=hours))
+    return legacy_call(root, utc, lambda p: p.decide(quote, attempts=attempts, hours=hours, **YES))
 
 
 ACCEPT_QUOTE = test_run.OWNER[0]
@@ -149,8 +151,8 @@ ACCEPT_QUOTE = test_run.OWNER[0]
 
 def accept_round(exe, legacy_root, native_root, utc):
     """run.py accept --quote ACCEPT_QUOTE against the native owner acceptance: same bytes, or the same refusal."""
-    l_code, out = legacy_call(legacy_root, utc, lambda p: p.accept(ACCEPT_QUOTE))
-    n_code, n_out = native(exe, 'accept', native_root, LOG, '--quote', ACCEPT_QUOTE, '--transcripts', transcripts(), utc=utc)
+    l_code, out = legacy_call(legacy_root, utc, lambda p: p.accept(ACCEPT_QUOTE, **YES))
+    n_code, n_out = native(exe, 'accept', native_root, LOG, '--quote', ACCEPT_QUOTE, *YES_ARGS, '--transcripts', transcripts(), utc=utc)
     details = {'round': 'accept', 'legacy_exit': l_code, 'native_exit': n_code, 'legacy': str(out)[:200],
                'native': n_out if n_code else len(n_out['appended'])}
     if l_code != n_code:
@@ -189,7 +191,7 @@ def can_round(exe, legacy_root, native_root, utc, same_bytes=True):
 def decide_round(exe, legacy_root, native_root, utc):
     """run.py decide --quote QUOTE --attempts 1 --hours 2.0 against the native owner decision, same instant."""
     l_code, out = legacy_decide(legacy_root, utc, QUOTE, 1, 2.0)
-    n_code, n_out = native(exe, 'decide', native_root, LOG, '--quote', QUOTE, '--attempts', 1, '--hours', '2.0',
+    n_code, n_out = native(exe, 'decide', native_root, LOG, '--quote', QUOTE, *YES_ARGS, '--attempts', 1, '--hours', '2.0',
                            '--transcripts', transcripts(), utc=utc)
     details = {'round': 'decide', 'legacy_exit': l_code, 'native_exit': n_code, 'legacy': str(out)[:300],
                'native': n_out if n_code else len(n_out['appended'])}
@@ -504,6 +506,8 @@ class Flow:
             return self.python + self.panel + (self.pipeline if {'--continue-with-deviations', '--context-evidence'} & set(args) else [])
         if command == 'decide':
             return self.python + self.panel + self.pipeline if '--panel' in args else self.quotes
+        if command == 'references' and 'no' in args:   # the owner's no reads no picture
+            return self.quotes
         if command == 'references':   # the owner's form may validate a JPEG or 16-bit package through the image helper
             return self.quotes + self.python + self.pipeline if '--quote' in args else self.python + self.panel + self.pipeline
         if command == 'resume-block':
@@ -705,7 +709,7 @@ def flow_budget(exe):
                   expect='DECISION recorded')
         flow.step('decide --panel', lambda p: p.decide(attempts=1, panel=True), 'decide', '--panel', '--attempts', 1,
                   expect='DECISION recorded')
-        flow.step('decide --quote', lambda p: p.decide(QUOTE, hours=0.5), 'decide', '--quote', QUOTE, '--hours', '0.5',
+        flow.step('decide --quote', lambda p: p.decide(QUOTE, hours=0.5, **YES), 'decide', '--quote', QUOTE, *YES_ARGS, '--hours', '0.5',
                   expect='DECISION recorded')
         flow.step('next paint a3', lambda p: p.open_next(), 'next', expect='OPEN 00-Body/paint attempt 3')
         return flow
@@ -783,10 +787,10 @@ def flow_continuation(exe):
         flow.step('next high', lambda p: p.open_next(), 'next', expect='PASSED 00-Body/high')
         with patch.dict(os.environ, REVIEW_VERDICT='{"pass":false,"differences":["source cheek detail"]}'):
             flow.step('review fail', lambda p: p.review(), 'review', expect='REVIEW FAILED')
-        flow.step('continue invented quote', lambda p: p.accept('invented approval', continue_with_deviations=True),
-                  'accept', '--continue-with-deviations', '--quote', 'invented approval')
-        flow.step('continue --quote', lambda p: p.accept(ACCEPT_QUOTE, continue_with_deviations=True), 'accept',
-                  '--continue-with-deviations', '--quote', ACCEPT_QUOTE, expect='OWNER-AUTHORIZED CONTINUATION')
+        flow.step('continue invented quote', lambda p: p.accept('invented approval', continue_with_deviations=True, **YES),
+                  'accept', '--continue-with-deviations', '--quote', 'invented approval', *YES_ARGS)
+        flow.step('continue --quote', lambda p: p.accept(ACCEPT_QUOTE, continue_with_deviations=True, **YES), 'accept',
+                  '--continue-with-deviations', '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='OWNER-AUTHORIZED CONTINUATION')
         flow.step('next low_uv', lambda p: p.open_next(), 'next', expect='FAILED 00-Body/low_uv attempt 1')
         flow.step('reopen high', lambda p: p.reopen('00-Body', 'high', QUOTE), 'reopen', '--piece', '00-Body', '--stage', 'high',
                   '--quote', QUOTE, expect='REOPENED by the owner')
@@ -826,13 +830,13 @@ def flow_owner_records(exe):
     try:
         flow.step('next before references', lambda p: p.open_next(), 'next')
         flow.refuse('references --reconstruct-piece refused', 'references', '--manifest', 'Concept/reference-package.json',
-                    '--quote', ACCEPT_QUOTE, '--reconstruct-piece', '00-Body')
+                    '--quote', ACCEPT_QUOTE, *YES_ARGS, '--reconstruct-piece', '00-Body')
         flow.refuse('references --quote twice refused', 'references', '--manifest', 'Concept/reference-package.json',
-                    '--quote', ACCEPT_QUOTE, '--quote', ACCEPT_QUOTE)
-        flow.step('references invented quote', lambda p: p.references('Concept/reference-package.json', 'invented words'),
-                  'references', '--manifest', 'Concept/reference-package.json', '--quote', 'invented words')
-        flow.step('references --quote', lambda p: p.references('Concept/reference-package.json', ACCEPT_QUOTE),
-                  'references', '--manifest', 'Concept/reference-package.json', '--quote', ACCEPT_QUOTE,
+                    '--quote', ACCEPT_QUOTE, *YES_ARGS, '--quote', ACCEPT_QUOTE)
+        flow.step('references invented quote', lambda p: p.references('Concept/reference-package.json', 'invented words', **YES),
+                  'references', '--manifest', 'Concept/reference-package.json', '--quote', 'invented words', *YES_ARGS)
+        flow.step('references --quote', lambda p: p.references('Concept/reference-package.json', ACCEPT_QUOTE, **YES),
+                  'references', '--manifest', 'Concept/reference-package.json', '--quote', ACCEPT_QUOTE, *YES_ARGS,
                   expect='REFERENCES AUTHORIZED BY OWNER')
         flow.step('texture-sets used', lambda p: p.set_texture_sets('00-Body', ['G_Skin', 'G_Eyes'], ACCEPT_QUOTE),
                   'texture-sets', '--piece', '00-Body', '--sets', 'G_Skin,G_Eyes', '--quote', ACCEPT_QUOTE)
@@ -855,12 +859,12 @@ def flow_owner_records(exe):
         for root in (flow.legacy, flow.native):
             (root / 'recipes/humanoid.json').write_text(json.dumps(flow.case.recipe))
         flow.step('next recipe changed', lambda p: p.open_next(), 'next')
-        flow.refuse('adopt --pilot-evidence refused', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], '--pilot-evidence',
+        flow.refuse('adopt --pilot-evidence refused', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], *YES_ARGS, '--pilot-evidence',
                     'Docs/analysis/pilots/m.json')
-        flow.refuse('adopt --context-evidence by the owner refused', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2],
+        flow.refuse('adopt --context-evidence by the owner refused', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], *YES_ARGS,
                     '--context-evidence', 'Docs/c.json')
-        flow.step('adopt --quote', lambda p: p.decide(test_run.OWNER[2], adopt_recipe=True), 'decide', '--adopt-recipe',
-                  '--quote', test_run.OWNER[2], expect='RECIPE ADOPTED by the owner')
+        flow.step('adopt --quote', lambda p: p.decide(test_run.OWNER[2], adopt_recipe=True, **YES), 'decide', '--adopt-recipe',
+                  '--quote', test_run.OWNER[2], *YES_ARGS, expect='RECIPE ADOPTED by the owner')
         start = flow.utc + timedelta(days=1)
         flow.utc = start + timedelta(minutes=10)
         stages = ['00-Body/low_uv', '00-Body/paint', 'Eyes/source']
@@ -868,7 +872,7 @@ def flow_owner_records(exe):
                                                                      stages, 'fixture-block', run),
                   'resume-block', '--quote', QUOTE, '--started', start.isoformat(), '--deadline', (start + timedelta(hours=3)).isoformat(),
                   '--stage', stages[0], '--stage', stages[1], '--stage', stages[2], '--id', 'fixture-block', expect='BLOCK RESUMED')
-        flow.step('decide spent quote', lambda p: p.decide(QUOTE, attempts=1, lane='00-Body'), 'decide', '--quote', QUOTE,
+        flow.step('decide spent quote', lambda p: p.decide(QUOTE, attempts=1, lane='00-Body', **YES), 'decide', '--quote', QUOTE, *YES_ARGS,
                   '--attempts', 1, '--piece', '00-Body')
         flow.step('resume-block again', lambda p: run.resume_block.register(p, QUOTE, start.isoformat(), (start + timedelta(hours=3)).isoformat(),
                                                                            stages, 'another-id', run),
@@ -915,6 +919,118 @@ def context_files(root):
     items = [{'path': name, 'sha256': hashlib.sha256((creature / name).read_bytes()).hexdigest(), 'label': label}
              for name, label in (('Docs/context-big.png', 'oversized RGBA diagnostic'), ('Docs/context.jpg', 'rotated JPEG diagnostic'))]
     (creature / 'Docs/context.json').write_text(json.dumps({'note': 'cavity bake diagnosed', 'images': items}))
+
+
+def view_package(case, version, back=None):
+    """Three views NAME-v<version> of one body and their package; back: (left, right) columns of another back view."""
+    import numpy as np
+    from PIL import Image
+    package = {'schema': 'reference-package-v1', 'canonical': 'Concept/front.png', 'equipped': {'front': 'Concept/front.png'},
+               'anatomy': {}, 'details': {}, 'pieces': {}, 'contract': 'Concept/contract.json'}
+    for index, name in enumerate(('front', 'back', 'side'), 1):
+        path = f'Concept/view-{name}-v{version}.png'
+        test_run.image(case.creature / path, (index * 20, version, 0))
+        if name == 'back' and back:
+            picture = np.full((60, 60, 3), (index * 20, version, 0), np.uint8)
+            picture[15:45, back[0]:back[1]] = 200
+            Image.fromarray(picture).save(case.creature / path)
+        package['anatomy'][name] = path
+    for index, name in enumerate(('face', 'hand_front', 'hand_back'), 6):
+        package['details'][name] = f'Concept/details-{name}.png'
+        test_run.image(case.creature / package['details'][name], (index * 20, 0, 0))
+    (case.creature / 'Concept/contract.json').write_text(json.dumps({'height_m': 1.8, 'construction': 'Test construction contract'}))
+    return package
+
+
+def no_yes(flow, command, call, quote, *rest):
+    """A gate that is ready stays closed on the owner's words without an answer, with a no, and without the question."""
+    question, only = YES['question'], 'BLOCKED: only a clear yes'
+    flow.step(f'{command} without an answer', lambda p: call(p), command, '--quote', quote, *rest, expect=only)
+    flow.step(f'{command} with a no', lambda p: call(p, answer='no', question=question), command, '--quote', quote, '--answer', 'no',
+              '--question', question, *rest, expect=only)
+    flow.step(f'{command} without the question', lambda p: call(p, answer='yes'), command, '--quote', quote, '--answer', 'yes', *rest,
+              expect='BLOCKED: name the question')
+
+
+def flow_owner_yes(exe):
+    """what is no yes of the owner to these pictures: no answer, a no, a question, no question named, views of two bodies,
+    the same yes for other pictures, a newer version beside the approved one; and the owner's no opens the gate again."""
+    def prepare(case):
+        line = {'type': 'user', 'message': {'content': 'is this picture ready to go on?'}}
+        (Path(transcripts()) / 'question.jsonl').write_text(json.dumps(line), encoding='utf8')
+        run.init(str(case.creature), 'humanoid', ['00-Body:body:G_Body', 'Eyes:separate_part:G_Eyes'], ['canonical=Concept/front.png'])
+        for name, package in (('two-bodies', view_package(case, 9, back=(2, 58))), ('other', view_package(case, 3)), ('first', view_package(case, 1))):
+            (case.creature / f'Concept/{name}.json').write_text(json.dumps(package))
+        for name in ('front', 'back', 'side'):   # only the test of a newer version has one beside it
+            (case.creature / f'Concept/view-{name}-v3.png').rename(case.creature / f'Concept/other-{name}-v3.png')
+            (case.creature / f'Concept/view-{name}-v9.png').rename(case.creature / f'Concept/two-{name}-v9.png')
+        for name, stem in (('two-bodies', 'two'), ('other', 'other')):
+            path = case.creature / f'Concept/{name}.json'
+            path.write_text(path.read_text().replace('Concept/view-', f'Concept/{stem}-'))
+    flow = Flow(exe, 'owner-yes', prepare)
+    first, other, two = 'Concept/first.json', 'Concept/other.json', 'Concept/two-bodies.json'
+    only = 'BLOCKED: only a clear yes'
+    try:
+        def references(label, manifest, quote, answer, question, expect):
+            args = (['--quote', quote] if quote else []) + (['--answer', answer] if answer else []) + (['--question', question] if question else [])
+            flow.step(label, lambda p: p.references(manifest, quote, answer=answer, question=question), 'references', '--manifest', manifest, *args, expect=expect)
+        question = YES['question']
+        flow.refuse('--answer perhaps refused', 'references', '--manifest', first, '--quote', ACCEPT_QUOTE, '--answer', 'perhaps')
+        flow.refuse('the panel form with a question refused', 'references', '--manifest', first, '--question', question)
+        flow.refuse('accept --panel with --answer refused', 'accept', '--panel', '--answer', 'yes')
+        references('a no before any yes', first, ACCEPT_QUOTE, 'no', None, 'BLOCKED: the references gate is not passed')
+        references('views of two bodies', two, ACCEPT_QUOTE, 'yes', question, 'BLOCKED: the views do not show one body')
+        flow.step('views of two bodies, panel', lambda p: p.references(two), 'references', '--manifest', two,
+                  expect='BLOCKED: the views do not show one body')
+        references('no answer', first, ACCEPT_QUOTE, None, question, only)
+        references('a question of the owner', first, 'is this picture ready to go on?', 'yes', question, only)
+        references('no question named', first, ACCEPT_QUOTE, 'yes', None, 'BLOCKED: name the question')
+        references('a question of two words', first, ACCEPT_QUOTE, 'yes', '  this  one ', 'BLOCKED: name the question')
+        references('a clear yes', first, ACCEPT_QUOTE, 'yes', question, 'REFERENCES AUTHORIZED BY OWNER')
+        references('the same yes for other pictures', other, ACCEPT_QUOTE, 'yes', question, 'BLOCKED: that yes was said about other pictures')
+        no_yes(flow, 'decide', lambda p, **k: p.decide(QUOTE, attempts=1, **k), QUOTE, '--attempts', 1)
+        flow.step('continue without an answer', lambda p: p.accept(ACCEPT_QUOTE, continue_with_deviations=True), 'accept',
+                  '--continue-with-deviations', '--quote', ACCEPT_QUOTE, expect=only)
+        flow.both(lambda root: test_run.image(root / CREATURE / 'Concept/view-back-v02.png'))
+        flow.step('a newer version beside the approved one', lambda p: p.open_next(), 'next',
+                  expect='BLOCKED: references prerequisite: the owner said yes to view-back-v1.png; view-back-v02.png is newer')
+        flow.both(lambda root: (root / CREATURE / 'Concept/view-back-v02.png').unlink())
+        references('a no without words', first, None, 'no', None, 'BLOCKED: that quote is not in the owner')
+        references('invented no', first, 'an invented refusal of it', 'no', None, 'BLOCKED: that quote is not in the owner')
+        references('the owner says no', first, QUOTE, 'no', None, 'REFERENCES OPEN AGAIN')
+        flow.step('next after the no', lambda p: p.open_next(), 'next', expect='BLOCKED: references prerequisite')
+        references('a second no', first, QUOTE, 'no', question, 'BLOCKED: the references gate is not passed')
+        return flow
+    except Exception:
+        flow.close()
+        raise
+
+
+def flow_mount_rider(exe):
+    """a mount (its folder lies in Mounts) needs the picture of it saddled with the rider, for the owner and the panel."""
+    creature = 'Creatures/Mounts/Mule'
+
+    def prepare(case):
+        (case.dir / 'Creatures/Mounts').mkdir(parents=True)
+        case.creature = case.creature.rename(case.dir / creature)
+        run.init(str(case.creature), 'humanoid', ['00-Body:body:G_Body', 'Eyes:separate_part:G_Eyes'], ['canonical=Concept/front.png'])
+        package = view_package(case, 1)
+        (case.creature / 'Concept/bare.json').write_text(json.dumps(package))
+        package['equipped']['mounted'] = 'Concept/mounted.png'
+        test_run.image(case.creature / 'Concept/mounted.png', (7, 7, 7))
+        (case.creature / 'Concept/ridden.json').write_text(json.dumps(package))
+    with patch.dict(globals(), CREATURE=creature, LOG=creature + '/Project/production.json'):
+        flow = Flow(exe, 'mount-rider', prepare)
+        try:
+            for label, quote, yes, args in (('owner', [ACCEPT_QUOTE], YES, ['--quote', ACCEPT_QUOTE, *YES_ARGS]), ('panel', [], {}, [])):
+                flow.step(f'a mount without its rider, {label}', lambda p: p.references('Concept/bare.json', *quote, **yes), 'references',
+                          '--manifest', 'Concept/bare.json', *args, expect='BLOCKED: a mount is approved with its saddle')
+            flow.step('a mount with its rider', lambda p: p.references('Concept/ridden.json', ACCEPT_QUOTE, **YES), 'references',
+                      '--manifest', 'Concept/ridden.json', '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='REFERENCES AUTHORIZED BY OWNER')
+            return flow
+        except Exception:
+            flow.close()
+            raise
 
 
 def flow_transport(exe):
@@ -1233,12 +1349,12 @@ def flow_restore_adoption(exe):
         case.init()
         case.recipe['owner_pre_slice_through'] = {'separate_part': 'paint'}
         case.write_recipe()
-        case.prod().decide(test_run.OWNER[0], adopt_recipe=True)
+        case.prod().decide(test_run.OWNER[0], adopt_recipe=True, **YES)
         case.prod().open_next('Eyes')
         case.prod().review('Eyes')
         case.recipe['kinds']['body']['stages'][-1]['build'] = 'a ROM tool, route fixed'
         case.write_recipe()
-        case.prod().decide(test_run.OWNER[2], adopt_recipe=True)
+        case.prod().decide(test_run.OWNER[2], adopt_recipe=True, **YES)
         case.prod().append('invalidated', 'Eyes', 'source', reason=ADOPTION_REASON)
     flow = Flow(exe, 'restore-adoption', prepare)
     try:
@@ -1301,8 +1417,8 @@ def flow_equipment(exe):
         flow.step('extend-equipment', extend('recipes/equipment.json', test_run.OWNER[2]), 'extend-equipment', '--recipe',
                   'recipes/equipment.json', *common, '--quote', test_run.OWNER[2], expect='EQUIPMENT SCOPE EXTENDED')
         flow.step('next Saddle before references', lambda p: p.open_next('Saddle'), 'next', '--piece', 'Saddle')
-        flow.step('references additive', lambda p: p.references('Concept/equipment-package.json', test_run.OWNER[2]), 'references',
-                  '--manifest', 'Concept/equipment-package.json', '--quote', test_run.OWNER[2], expect='REFERENCES AUTHORIZED BY OWNER')
+        flow.step('references additive', lambda p: p.references('Concept/equipment-package.json', test_run.OWNER[2], **YES), 'references',
+                  '--manifest', 'Concept/equipment-package.json', '--quote', test_run.OWNER[2], *YES_ARGS, expect='REFERENCES AUTHORIZED BY OWNER')
         flow.step('next 00-Body beside the equipment', lambda p: p.open_next('00-Body'), 'next', '--piece', '00-Body')
         flow.step('next Saddle source (missing tool)', lambda p: p.open_next('Saddle'), 'next', '--piece', 'Saddle')
         flow.step('can Saddle low_uv before its checkpoint', lambda p: p.can('Saddle', 'low_uv'), 'can', '--piece', 'Saddle',
@@ -1366,16 +1482,16 @@ def flow_references_formats(exe):
             (case.creature / f'Concept/{name}-package.json').write_text(json.dumps(dict(package, details=details)))
     flow = Flow(exe, 'references-formats', prepare)
     try:
-        flow.step('references --quote truncated JPEG', lambda p: p.references('Concept/corrupt-jpeg-package.json', ACCEPT_QUOTE),
-                  'references', '--manifest', 'Concept/corrupt-jpeg-package.json', '--quote', ACCEPT_QUOTE, expect='INVALID')
-        flow.step('references --quote truncated 8-bit PNG', lambda p: p.references('Concept/corrupt-png-package.json', ACCEPT_QUOTE),
-                  'references', '--manifest', 'Concept/corrupt-png-package.json', '--quote', ACCEPT_QUOTE, expect='INVALID')
+        flow.step('references --quote truncated JPEG', lambda p: p.references('Concept/corrupt-jpeg-package.json', ACCEPT_QUOTE, **YES),
+                  'references', '--manifest', 'Concept/corrupt-jpeg-package.json', '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='INVALID')
+        flow.step('references --quote truncated 8-bit PNG', lambda p: p.references('Concept/corrupt-png-package.json', ACCEPT_QUOTE, **YES),
+                  'references', '--manifest', 'Concept/corrupt-png-package.json', '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='INVALID')
         flow.step('references panel, a .jpg that is no image', lambda p: p.references('Concept/not-an-image-package.json'),
                   'references', '--manifest', 'Concept/not-an-image-package.json', expect='INVALID')
-        flow.step('references duplicate 16-bit view', lambda p: p.references('Concept/duplicate-package.json', ACCEPT_QUOTE), 'references',
-                  '--manifest', 'Concept/duplicate-package.json', '--quote', ACCEPT_QUOTE)
-        flow.step('references --quote JPEG and 16-bit', lambda p: p.references(REFERENCES, ACCEPT_QUOTE), 'references', '--manifest',
-                  REFERENCES, '--quote', ACCEPT_QUOTE, expect='REFERENCES AUTHORIZED BY OWNER')
+        flow.step('references duplicate 16-bit view', lambda p: p.references('Concept/duplicate-package.json', ACCEPT_QUOTE, **YES), 'references',
+                  '--manifest', 'Concept/duplicate-package.json', '--quote', ACCEPT_QUOTE, *YES_ARGS)
+        flow.step('references --quote JPEG and 16-bit', lambda p: p.references(REFERENCES, ACCEPT_QUOTE, **YES), 'references', '--manifest',
+                  REFERENCES, '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='REFERENCES AUTHORIZED BY OWNER')
         flow.step('references panel JPEG and 16-bit', lambda p: p.references(REFERENCES), 'references', '--manifest', REFERENCES,
                   expect='REFERENCES PASSED')
         flow.step('next high', lambda p: p.open_next(), 'next', expect='PASSED 00-Body/high')
@@ -1497,8 +1613,8 @@ def flow_pilot_evidence(exe):
             (root / 'recipes/humanoid.json').write_text(json.dumps(flow.case.recipe))
         flow.both(pilot_files)
         flow.step('adopt --quote with --pilot-evidence', lambda p: p.decide(test_run.OWNER[2], adopt_recipe=True,
-                                                                             pilot_evidence='Docs/analysis/pilots/m.json'),
-                  'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], '--pilot-evidence', 'Docs/analysis/pilots/m.json')
+                                                                             pilot_evidence='Docs/analysis/pilots/m.json', **YES),
+                  'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], *YES_ARGS, '--pilot-evidence', 'Docs/analysis/pilots/m.json')
         flow.step('adopt --panel pilot of another stage', lambda p: p.decide(adopt_recipe=True, panel=True,
                                                                               pilot_evidence='Docs/analysis/pilots/other.json'),
                   'decide', '--panel', '--adopt-recipe', '--pilot-evidence', 'Docs/analysis/pilots/other.json')
@@ -1533,8 +1649,8 @@ def flow_whole_character(exe):
     def count(piece, stage):
         return lambda p: p.count(piece, stage)
     try:
-        flow.step('references --quote without detail views', lambda p: p.references(REFERENCES, ACCEPT_QUOTE), 'references',
-                  '--manifest', REFERENCES, '--quote', ACCEPT_QUOTE, expect='REFERENCES AUTHORIZED BY OWNER')
+        flow.step('references --quote without detail views', lambda p: p.references(REFERENCES, ACCEPT_QUOTE, **YES), 'references',
+                  '--manifest', REFERENCES, '--quote', ACCEPT_QUOTE, *YES_ARGS, expect='REFERENCES AUTHORIZED BY OWNER')
         flow.step('next high (preflight with empty reference_details)', lambda p: p.open_next(), 'next', expect='PASSED 00-Body/high')
         flow.step('count high', count('00-Body', 'high'), 'count', '--piece', '00-Body', '--stage', 'high', expect='COUNTED')
         return flow
@@ -1612,7 +1728,8 @@ def flow_final_stage(exe):
         flow.step('next engine_check', lambda p: p.open_next(), 'next', expect='PASSED 00-Body/engine_check')
         flow.step('next final before the engine acceptance', lambda p: p.open_next(), 'next')
         flow.step('can final before the engine acceptance', lambda p: p.can('00-Body', 'final'), 'can', '--piece', '00-Body', '--stage', 'final')
-        flow.step('accept engine_check', lambda p: p.accept(test_run.OWNER[0]), 'accept', '--quote', test_run.OWNER[0], expect='ACCEPTED')
+        no_yes(flow, 'accept', lambda p, **k: p.accept(test_run.OWNER[0], **k), test_run.OWNER[0])
+        flow.step('accept engine_check', lambda p: p.accept(test_run.OWNER[0], **YES), 'accept', '--quote', test_run.OWNER[0], *YES_ARGS, expect='ACCEPTED')
         flow.step('next final', lambda p: p.open_next(), 'next', expect='OPEN 00-Body/final')
         flow.step('can final', lambda p: p.can('00-Body', 'final'), 'can', '--piece', '00-Body', '--stage', 'final', expect='ALLOWED')
         flow.step('submit final without its manifest', lambda p: p.submit(), 'submit', expect='FAILED 00-Body/final attempt 1')
@@ -1640,7 +1757,7 @@ def flow_amendments(exe):
         donor['assembled_high_checkpoint'] = {'stage': 'assembled_high', 'prerequisites': {'body': 'base'}, 'slice_end': 'base',
                                               'support_only_slice': True, 'after_checkpoint_kinds': ['hair']}
         flow.both(lambda root: (root / 'recipes/humanoid.json').write_text(json.dumps(donor)))
-        flow.amended('E1 adopt a hidden-donor recipe', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2])
+        flow.amended('E1 adopt a hidden-donor recipe', 'decide', '--adopt-recipe', '--quote', test_run.OWNER[2], *YES_ARGS)
         flow.amended('E2 share-equipment', 'share-equipment', '--piece', 'Eyes', '--stage', 'source', '--name', 'cape')
         flow.amended('E4 references --reconstruct-piece', 'references', '--manifest', REFERENCES, '--reconstruct-piece', '00-Body')
         return flow
@@ -1786,13 +1903,13 @@ def flow_quote_casefold(exe):
                   *window, '--stage', '00-Body/low_uv', expect='BLOCK RESUMED')
         flow.step('resume-block with STRASSE: the same consumed quote', resume(Q_SS, '00-Body/paint'), 'resume-block', '--quote', Q_SS,
                   *window, '--stage', '00-Body/paint')
-        flow.step('decide with STRASSE: the quote funded a block', lambda p: p.decide(Q_SS, attempts=1), 'decide', '--quote', Q_SS,
+        flow.step('decide with STRASSE: the quote funded a block', lambda p: p.decide(Q_SS, attempts=1, **YES), 'decide', '--quote', Q_SS, *YES_ARGS,
                   '--attempts', 1)
         flow.step('resume-block with the micro sign, default id', resume(Q_MICRO, '00-Body/paint'), 'resume-block', '--quote', Q_MICRO,
                   *window, '--stage', '00-Body/paint', expect='BLOCK RESUMED')
-        flow.step('decide verified through a Kelvin sign', lambda p: p.decide(Q_KELVIN, attempts=1), 'decide', '--quote', Q_KELVIN,
+        flow.step('decide verified through a Kelvin sign', lambda p: p.decide(Q_KELVIN, attempts=1, **YES), 'decide', '--quote', Q_KELVIN, *YES_ARGS,
                   '--attempts', 1, expect='DECISION')
-        flow.step('decide verified through U+0130', lambda p: p.decide(Q_DOTTED, attempts=1), 'decide', '--quote', Q_DOTTED,
+        flow.step('decide verified through U+0130', lambda p: p.decide(Q_DOTTED, attempts=1, **YES), 'decide', '--quote', Q_DOTTED, *YES_ARGS,
                   '--attempts', 1, expect='DECISION')
 
         def default_ids(events):
@@ -1800,10 +1917,10 @@ def flow_quote_casefold(exe):
             return ids == [hashlib.sha256(run.resume_block.quote_key(q).encode('utf8')).hexdigest()[:20] for q in (Q_SHARP, Q_MICRO)]
         flow.expect_events('the default block ids are the casefold keys', default_ids)
         flow.amended('E6 resume-block beyond Latin-1', 'resume-block', '--quote', Q_WIDE, *window, '--stage', '00-Body/paint')
-        flow.amended('E6 decide beyond Latin-1', 'decide', '--quote', Q_WIDE, '--attempts', 1)
-        flow.amended('E6 accept beyond Latin-1', 'accept', '--quote', Q_WIDE)
-        flow.amended('E6 references beyond Latin-1', 'references', '--manifest', 'Concept/reference-package.json', '--quote', Q_WIDE)
-        flow.amended('E6 adoption beyond Latin-1', 'decide', '--adopt-recipe', '--quote', Q_WIDE)
+        flow.amended('E6 decide beyond Latin-1', 'decide', '--quote', Q_WIDE, *YES_ARGS, '--attempts', 1)
+        flow.amended('E6 accept beyond Latin-1', 'accept', '--quote', Q_WIDE, *YES_ARGS)
+        flow.amended('E6 references beyond Latin-1', 'references', '--manifest', 'Concept/reference-package.json', '--quote', Q_WIDE, *YES_ARGS)
+        flow.amended('E6 adoption beyond Latin-1', 'decide', '--adopt-recipe', '--quote', Q_WIDE, *YES_ARGS)
         return flow
     except Exception:
         flow.close()
@@ -1823,7 +1940,7 @@ def flow_quote_history(exe):
     flow = Flow(exe, 'quote-history', prepare)
     start, end = block_window(flow)
     try:
-        flow.amended('E6 decide against a ledger quote beyond Latin-1', 'decide', '--quote', Q_SS, '--attempts', 1)
+        flow.amended('E6 decide against a ledger quote beyond Latin-1', 'decide', '--quote', Q_SS, *YES_ARGS, '--attempts', 1)
         flow.amended('E6 resume-block against a ledger quote beyond Latin-1', 'resume-block', '--quote', Q_SS, '--started', start,
                      '--deadline', end, '--stage', '00-Body/paint')
         flow.step('next high', lambda p: p.open_next(), 'next', expect='PASSED 00-Body/high')
@@ -1893,6 +2010,7 @@ def quote_key_range(exe):
 
 
 TRANSITIONS = {'stages': flow_stages, 'checkpoint-context': flow_checkpoint_context, 'budget': flow_budget, 'split': flow_split_decision, 'continuation': flow_continuation,
+               'owner-yes': flow_owner_yes, 'mount-rider': flow_mount_rider,
                'owner-records': flow_owner_records, 'transport': flow_transport, 'references-panel': flow_references_panel,
                'panel-resume': flow_panel_resume, 'format-window': flow_format_window, 'panel-reopen': flow_panel_reopen,
                'count': flow_count, 'restore-assembly': flow_restore_assembly, 'restore-reopen': flow_restore_reopen,

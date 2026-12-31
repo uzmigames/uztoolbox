@@ -125,6 +125,13 @@ nlohmann::json native_verify(const std::filesystem::path& root, const std::strin
 // 2026-11-03 (E6), as is every owner-quote command given such a quote, before anything is read or written.
 bool owner_said(const std::string& quote, const std::filesystem::path& transcripts);
 
+// What the caller says the owner answered with the quote ("yes" or "no") and the question about this version that the
+// quote answers. A gate opens (references, accept, decide) only as in run.py owner_yes: a verified quote that is no
+// question, answer "yes" and a question of at least three words; the event keeps both.
+struct OwnerAnswer {
+    std::optional<std::string> answer, question;
+};
+
 // resume_block.quote_key (' '.join(quote.split()).casefold()) as UTF-8: the key that makes an owner quote spent and
 // names a default resume block. Exact for a quote within Latin-1 (casefold differs from lower only at U+00B5, folded
 // to U+03BC, and U+00DF, folded to "ss"); a quote holding a code point above U+00FF is refused (WriterBlocked, E6). A
@@ -137,7 +144,8 @@ std::string owner_quote_key(const std::string& quote);
 // verification, bounds (at most 2 attempts and 8 hours), lane, owner resume deadlines, then preflight (changed
 // artifacts invalidate their stages and refuse the decision; assembled-input invalidations are appended before it).
 nlohmann::json native_decide_owner(const std::filesystem::path& root, const std::string& log, std::string_view utc,
-                                   const std::string& quote, const nlohmann::json& attempts, const nlohmann::json& hours,
+                                   const std::string& quote, const OwnerAnswer& answer, const nlohmann::json& attempts,
+                                   const nlohmann::json& hours,
                                    const std::string& lane, const std::filesystem::path& transcripts,
                                    const LockOptions& lock = {});
 
@@ -147,8 +155,8 @@ nlohmann::json native_decide_owner(const std::filesystem::path& root, const std:
 // be awaiting_owner, the quote verified and the references ready; the accept event binds exactly the stage's current
 // artifacts.
 nlohmann::json native_accept_owner(const std::filesystem::path& root, const std::string& log, std::string_view utc,
-                                   const std::string& quote, const std::filesystem::path& transcripts,
-                                   const std::string& lane, const LockOptions& lock = {});
+                                   const std::string& quote, const OwnerAnswer& answer,
+                                   const std::filesystem::path& transcripts, const std::string& lane, const LockOptions& lock = {});
 
 // run.py can CREATURE --piece P --stage S [token] at `utc`: preflight (as accept), require_assembled, then the stage
 // must be an open lane and the token, when given, the open attempt's. Returns {"allowed", "attempt", "appended"}
@@ -233,8 +241,8 @@ nlohmann::json native_accept_panel(const std::filesystem::path& root, const std:
 // [--piece P] [--context-evidence JSON]: continuation of a technically passed, artistically failed attempt with its
 // deviations recorded (owner_continue), by the owner's verified words or the panel's decision.
 nlohmann::json native_continue(const std::filesystem::path& root, const std::string& log, std::string_view utc,
-                               const std::string& lane, const std::optional<std::string>& quote, bool panel,
-                               const std::vector<std::string>& preserved_artifacts,
+                               const std::string& lane, const std::optional<std::string>& quote, const OwnerAnswer& answer,
+                               bool panel, const std::vector<std::string>& preserved_artifacts,
                                const std::optional<std::string>& context_evidence, const RunnerConfig& config,
                                const LockOptions& lock = {});
 
@@ -252,7 +260,8 @@ nlohmann::json native_decide_panel(const std::filesystem::path& root, const std:
 // helper, shown to the panel and rechecked unchanged before the adoption is recorded.
 // `attempts` and `hours` are granted with the adoption as run.py records them in the same decision event.
 nlohmann::json native_adopt(const std::filesystem::path& root, const std::string& log, std::string_view utc,
-                            const std::optional<std::string>& quote, bool panel, const nlohmann::json& attempts,
+                            const std::optional<std::string>& quote, const OwnerAnswer& answer, bool panel,
+                            const nlohmann::json& attempts,
                             const nlohmann::json& hours, const std::optional<std::string>& recipe,
                             const std::string& lane, const std::optional<std::string>& context_evidence,
                             const RunnerConfig& config, const LockOptions& lock = {},
@@ -263,8 +272,14 @@ nlohmann::json native_adopt(const std::filesystem::path& root, const std::string
 // a JPEG or 16-bit image is refused as not reproduced), the earlier stages invalidated when the package changed,
 // and the references event.
 nlohmann::json native_references_owner(const std::filesystem::path& root, const std::string& log, std::string_view utc,
-                                       const std::string& manifest, const std::string& quote, const RunnerConfig& config,
-                                       const LockOptions& lock = {});
+                                       const std::string& manifest, const std::string& quote, const OwnerAnswer& answer,
+                                       const RunnerConfig& config, const LockOptions& lock = {});
+
+// run.py references CREATURE --manifest M --answer no --quote Q: the owner's no to the registered pictures opens the
+// references gate again, whoever had passed it.
+nlohmann::json native_references_refused(const std::filesystem::path& root, const std::string& log, std::string_view utc,
+                                         const std::optional<std::string>& quote, const std::optional<std::string>& question,
+                                         const RunnerConfig& config, const LockOptions& lock = {});
 
 // run.py references CREATURE --manifest M: the fixed reference panel. The package is validated as above, the
 // question carries the recipe's (or reference_gate's) checklist, the image order and the package and contract; the

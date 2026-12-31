@@ -34,7 +34,9 @@ Supported commands include `init`, `inspect`, `verify`, `can`, `next`, `submit`,
 `init` takes `ROOT --creature C --recipes R --recipe NAME`; other commands take `ROOT LOG`.
 Owner-quote commands require an explicit `--transcripts` folder. Panel commands require `--python` and
 `--panel-script`; `accept` supports panel/owner continuation and `decide` supports recipe adoption. Repeated
-arguments are command-specific. Exit codes: 0 success, 1 blocked/failed, 2 invalid; results are JSON and refusals
+arguments are command-specific. `accept`, `decide` and `references` by owner quote also need `--answer yes` and
+`--question "what was asked"`; `references --answer no` takes the package back. An owner quote for `references` reads the
+views, so it needs `--python` (and `--pipeline`) too. Exit codes: 0 success, 1 blocked/failed, 2 invalid; results are JSON and refusals
 use `BLOCKED:` / `INVALID:` text.
 
 `count --piece P --stage S --python PATH` runs the construction-count adapter of the project
