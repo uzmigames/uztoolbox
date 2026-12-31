@@ -62,4 +62,92 @@ void test_wardrobe(const fs::path& work) {
     auto lost = std::make_shared<ArmourSet>(*o);
     lost->bones[0].name = "tail";
     CHECK(told([&] { Dressed(lost, s); }));
+
+    // A round on a bone that is worked out here: the plate that stands off the arm keeps the cloth off it.
+    auto plated = std::make_shared<ArmourSet>(*o);
+    plated->bones[2].from_rest = Rigid{{0, 0, 0, 1}, {-.2f, -1.4f, 0}};
+    plated->rounds = {{"plate", {-.3f, -.45f, -.19f}, {-.3f, -.15f, -.19f}, .05f}};   // in the axes of the plate: where the left column hangs
+    Dressed three(plated, s);
+    Joints stands{{0, 0, 0}, {0, 1.4f, 0}, {.2f, 1.4f, 0}};
+    const Turned still(3, Quat{0, 0, 0, 1});
+    three.pose(stands, still, {}, 0, {}, 0);
+    const Vec3 pushed = three.cloth(0)[4 * 3];
+    CHECK(std::hypot(pushed.x + .1f, pushed.z + .19f) > .045f);
+    plated->rounds[0].bone = "nowhere";
+    CHECK(told([&] { Dressed(plated, s); }));
+
+    // The two halves of a cape. The right one is held where it hangs, and a leg goes from under the left one across to the right.
+    auto halves = std::make_shared<ArmourSet>();
+    halves->bones = {{"back", Rigid{{0, 0, 0, 1}, {0, -1.4f, 0}}}, {"arm", Rigid{{0, 0, 0, 1}, {-.2f, -1.4f, 0}}}};
+    const auto sheet = [](ArmourSet& set, float side, int columns, int rows, float deep) {
+        ArmourSet::Flap flap{0};
+        for (int c = 0; c < columns; ++c) {
+            ArmourSet::Column column;
+            for (int r = 0; r < rows; ++r) {
+                if (r + 1 < rows) column.bones.push_back(static_cast<int>(set.bones.size())), set.bones.push_back({"c" + std::to_string(set.bones.size()), {}});
+                column.points.push_back({side * (.03f + c * .2f / (columns - 1)), 1.4f - r * deep, -.2f});
+            }
+            flap.columns.push_back(column);
+        }
+        set.flaps.push_back(flap);
+    };
+    sheet(*halves, 1, 2, 3, .2f), sheet(*halves, -1, 2, 3, .2f);
+    const auto crossed = [&](float overlap) {
+        auto set = std::make_shared<ArmourSet>(*halves);
+        set->overlap = overlap;
+        for (auto& c : set->flaps[1].columns) c.free = {.01f, .01f, .01f};
+        set->rounds = {{"arm", {0, -.45f, -.2f}, {0, -.15f, -.2f}, .05f}};
+        Dressed worn(set, s);
+        Joints at = stands;
+        float most = -1;
+        for (int i = 0; i < 90; ++i) {
+            at[2].x = .3f - i * .4f / 90;
+            worn.pose(at, still, {}, 1 / 60.f, {}, 0);
+            const auto a = worn.cloth(0), b = worn.cloth(1);
+            for (std::size_t y = 1; y < 5; ++y) most = std::max(most, b[y * 3].x - a[y * 3].x);
+        }
+        return most;
+    };
+    CHECK(crossed(-1) > .06f);       // nothing keeps them apart: the edge of the left half ends on the right of the right one
+    CHECK(crossed(.02f) < .021f);    // each half keeps its side, and they lie over each other no more than they may
+
+    // On an animal. The cape is held down to the hem, as under a shield, and the rear of the saddle stands where the hem hangs: nothing of it stays inside the saddle.
+    const std::vector<Dressed::Place> animal{{{0, 1.f, -.25f}, {0, 0, 0, 1}}};
+    const auto inside = [&](Dressed& worn) {
+        int count = 0;
+        for (const std::size_t f : {0u, 1u}) for (const auto& p : worn.cloth(f)) count += std::abs(p.x) < .3f && std::hypot(p.y - 1.f, p.z + .25f) < .078f;
+        return count;
+    };
+    auto rides = std::make_shared<ArmourSet>(*halves);
+    rides->mount_rounds = {{"saddle", {-.3f, 0, 0}, {.3f, 0, 0}, .08f}};
+    auto under = std::make_shared<ArmourSet>(*rides);
+    for (auto& f : under->flaps) for (auto& c : f.columns) c.free = {.012f, .012f, .012f};
+    Dressed four(under, s);
+    four.seat(true);
+    for (int i = 0; i < 120; ++i) four.pose(stands, still, animal, 1 / 60.f, {}, 0);
+    CHECK(inside(four) == 0);
+    // Free below the shoulders and laid out behind him as he sits down: nothing of it ends inside the saddle either.
+    Dressed five(rides, s);
+    for (int i = 0; i < 60; ++i) five.pose(stands, still, {}, 1 / 60.f, {}, 0);   // he stands beside the animal
+    five.seat(true);
+    for (int i = 0; i < 240; ++i) five.pose(stands, still, animal, 1 / 60.f, {}, 0);
+    CHECK(inside(five) == 0);
+
+    // What it costs: two sheets of the size of a real cape, with the rounds of a knight on a horse.
+    const auto costs = [&](int rounds, float overlap, float laid) {
+        auto set = std::make_shared<ArmourSet>();
+        set->bones = halves->bones, set->overlap = overlap, set->laid = laid;
+        sheet(*set, 1, 4, 8, .13f), sheet(*set, -1, 4, 8, .13f);
+        for (int i = 0; i < rounds; ++i) (i % 3 ? set->rounds : set->mount_rounds).push_back({i % 3 ? "arm" : "saddle", {-.2f, -.3f - i * .02f, .1f}, {.2f, -.3f - i * .02f, .1f}, .06f});
+        Dressed worn(set, s);
+        const std::vector<Dressed::Place> under_him(set->mount_rounds.size(), Dressed::Place{{0, 1.4f, 0}, {0, 0, 0, 1}});
+        worn.seat(true);
+        worn.pose(stands, still, under_him, 0, {}, 0);
+        const auto from = std::chrono::steady_clock::now();
+        for (int i = 0; i < 600; ++i) worn.pose(stands, still, under_him, 1 / 60.f, {0, 0, -2}, 0);
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count() / 600;
+    };
+    const double before = costs(25, -1, 0), after = costs(34, .02f, 80);
+    std::printf("wardrobe: the cloth of a cape takes %.3f ms a picture with 34 rounds and its halves kept apart, %.3f ms with 25 rounds and without\n", after, before);
+    CHECK(after < 5);
 }

@@ -38,6 +38,7 @@ struct ArmourSet {
     float mass = .45f, friction = .4f, thickness = .006f, damping = .02f, along = 0;   // along: share of the body's own way that the cloth is simply taken with
     bool carries = false;   // something is worn over the cloth
     int substeps = 4;
+    float laid = 80, overlap = .02f;                           // laid: how far behind the back the cloth is laid out when he sits down on an animal, degrees from hanging, 0: not at all. overlap: how far two halves side by side may lie over each other, metres, below 0: nothing keeps them apart
     std::vector<std::pair<unsigned, unsigned>> skin;           // triangles of the body that are still seen: first, count
     unsigned skin_of = 0;                                      // of so many
     FigureMesh mesh;                                           // until it is on the card
@@ -53,10 +54,11 @@ public:
     // The body stands so now, `seconds` after the last time. mount: where the bones of mount_rounds are, empty: none. wind: metres a second.
     void pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);
     void start_again() { fresh_ = true, seated_ = false; }
-    void seat(bool on) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false; seated_ = on; }   // on an animal: the cloth is thrown out behind him once, as one does who sits down on it, and stays there
+    void seat(bool on) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false, lay_ = true; seated_ = on; }   // on an animal: the cloth is laid out behind him once, as one does who sits down on it, and stays there
     const std::vector<Matrix34>& matrices() const { return matrices_; }
     const Rigid& worn(int bone) const { return worn_[bone]; }
     const ArmourSet& outfit() const { return *outfit_; }
+    std::vector<Vec3> cloth(std::size_t flap) { std::vector<Vec3> out; for (std::size_t i = 0; i < cloths_[flap].count(); ++i) out.push_back({cloths_[flap].points()[i].x, cloths_[flap].points()[i].y, cloths_[flap].points()[i].z}); return out; }   // its points as they lie now, a row after the other from the top
 
 private:
     struct State { std::vector<Rigid> parents; std::vector<std::pair<Vec3, Vec3>> rounds; };
@@ -64,15 +66,20 @@ private:
     void step(const State& to, const Vec3& wind);
     void carry(const State& to);                               // the cloth goes along as it is
     void fall(const State& now, float seconds, const Vec3& wind);
+    void lay(std::size_t flap, const Cloth::Pose& pose, const Rigid& parent);   // out behind him, from where it is held
+    void keep_sides();                                         // two halves side by side do not change places
     std::shared_ptr<const ArmourSet> outfit_;
-    std::vector<int> of_body_, round_of_;                      // into the skeleton, -1: worked out here
+    std::vector<int> of_body_, round_of_, round_own_;          // into the skeleton, -1: worked out here; then into the bones of the set
+    struct Slit { std::size_t a = 0, b = 0; bool a_last = false, b_last = false; Vec3 across; };   // two cloths that hang side by side: which edge of each faces the other, and the way from b to a
+    std::vector<Slit> slits_;
+    std::vector<std::vector<float>> reach_;                    // how far each point of a cloth may go from its place
     std::vector<Rigid> worn_;
     std::vector<Matrix34> matrices_;
     std::vector<std::vector<Vec3>> rest_;                      // the points of each cloth, a fine net between those of the chains
     std::vector<Cloth> cloths_;
     std::vector<Cloth::Pose> aimed_;
     State last_, held_;                                        // as shown last, and at the last step of the cloth
-    bool fresh_ = true, mounted_ = false, seated_ = false, rides_ = false;
+    bool fresh_ = true, mounted_ = false, seated_ = false, rides_ = false, lay_ = false;
     float left_ = 0, clock_ = 0, speed_ = 0, thrown_ = 0;                  // thrown_: 1 .. 0 while it is thrown back
 };
 
