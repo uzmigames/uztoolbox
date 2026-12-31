@@ -48,8 +48,9 @@ Files are named from the folder of the manifest. The job service takes only file
 | `pieces[].id`, `levels` | FBX or `.uzsource` files, the finest first. A piece with fewer levels repeats its last one |
 | `pieces[].weight` | Share of the sheet against the others, 0.01 to 100, 1 by default |
 | `pieces[].slots` | Material and region of a slot of the file; a slot that is not named keeps its name for both |
-| `variants` | `name`, the `maps` that differ, `hues` (passed to the plan) |
-| `dye`, `dye_areas` | `applied` or `mask`; each area has `piece`, `id`, `source`, `mask`, `channel` and optionally `parts`, `to`. Passed to the plan |
+| `variants` | `name`, the `maps` that differ, `hues`: `[{"id": piece, "hues": [r, g, b, a]}]`, the number of the hue for each channel of its mask, 0 as painted (passed to the plan) |
+| `hue_strips` | The table of the hues (`SmartMaterials/Hues/hues.png` of Assets3D), needed by UzPainter when a variant has `hues` |
+| `dye`, `dye_areas` | `applied` or `mask`; each area has `piece`, `id`, `source`, `mask`, `channel` and optionally `parts`, `to`, `middle` (as in `dye.json`). Passed to the plan |
 
 ## What comes out
 

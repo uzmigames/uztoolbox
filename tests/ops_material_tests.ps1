@@ -83,10 +83,16 @@ try {
 
     $drop = Request
     $drop.materials.Fringe.drop = $true
+    $drop.hue_strips = 'leather.png'
+    $drop.dye_areas = @(@{ piece = 'Body'; id = 'coat'; source = 'Skin'; mask = 'skin.png'; channel = 'r'; middle = 0.02 })
+    $drop.variants = @(@{ name = 'Raven'; hues = @(@{ id = 'Body'; hues = @(214, 0, 0, 0) }) })
     Manifest 'drop' $drop
     Check ((Merge 'drop' 'c') -eq 0) "the fringe is dropped: $said"
     $c = Json 'c' 'report.json'
     Check ((@($c.levels.triangles) -join ',') -eq '100,20,8' -and (@($c.levels.material_slots) -join ',') -eq '1,1,1' -and -not $c.left_out[0].in_delivery) "a dropped material is in no file: $(@($c.levels.triangles) -join ',')"
+    $dyed = Json 'c' 'Outfit.merge-plan.json'
+    Check ($dyed.hue_strips.sha256 -eq (Hash (Join-Path $root 'leather.png')) -and $dyed.dye_areas[0].middle -eq 0.02) 'the table of the hues and the middle of an area reach the plan'
+    Check ($dyed.variants[0].hues[0].id -eq 'Body' -and (@($dyed.variants[0].hues[0].hues) -join ',') -eq '214,0,0,0') 'the hues of a variant reach the plan as they were given'
 
     function Refused([string]$Name, $Document, [string]$Reason) {
         Manifest $Name $Document

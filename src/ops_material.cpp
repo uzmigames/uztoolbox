@@ -55,6 +55,7 @@ struct Manifest {
     std::map<std::string, ManifestMaterial> materials;
     std::vector<ManifestPiece> pieces;
     Json variants = Json::array(), dye, dye_areas = Json::array();
+    std::string hue_strips;  // the table that the numbers of the hues mean
 };
 
 [[noreturn]] void refuse(const std::string& what) { throw std::invalid_argument(what); }
@@ -126,7 +127,7 @@ Manifest parse_manifest(const std::string& text) {
     } catch (const Json::parse_error& e) {
         refuse(std::string("The manifest is not JSON: ") + e.what());
     }
-    known(doc, {"schema", "name", "sheet", "normal_green", "materials", "pieces", "variants", "dye", "dye_areas"}, "The manifest");
+    known(doc, {"schema", "name", "sheet", "normal_green", "materials", "pieces", "variants", "dye", "dye_areas", "hue_strips"}, "The manifest");
     if (doc.value("schema", Json()) != "uzasset.material-merge/1") refuse("The manifest has to say \"schema\": \"uzasset.material-merge/1\"");
     Manifest m;
     m.name = text_of(doc, "name", "The manifest");
@@ -208,10 +209,11 @@ Manifest parse_manifest(const std::string& text) {
         }
     }
     if (doc.contains("dye")) m.dye = word_of(doc, "dye", {"applied", "mask"}, "The manifest");
+    if (doc.contains("hue_strips")) m.hue_strips = text_of(doc, "hue_strips", "The manifest");
     if (doc.contains("dye_areas")) {
         if (!doc["dye_areas"].is_array()) refuse("'dye_areas' has to be a list");
         for (const Json& area : doc["dye_areas"]) {
-            known(area, {"piece", "id", "source", "parts", "mask", "channel", "to"}, "A dye area");
+            known(area, {"piece", "id", "source", "parts", "mask", "channel", "to", "middle"}, "A dye area");
             for (const char* key : {"piece", "id", "source", "mask", "channel"}) (void)text_of(area, key, "A dye area");
             if (!m.materials.count(area["source"].get<std::string>())) refuse("A dye area names the material '" + area["source"].get<std::string>() + "', and there is no entry for it");
             m.dye_areas.push_back(area);
@@ -245,6 +247,7 @@ std::optional<SourceTree> manifest_tree(const std::string&, const std::string& i
             for (const auto& [name, maps] : v["maps"].items())
                 for (const auto& [role, file] : maps.items()) add(file.get<std::string>());
     for (const Json& area : m.dye_areas) add(area["mask"].get<std::string>());
+    if (!m.hue_strips.empty()) add(m.hue_strips);
     return tree;
 }
 
@@ -416,6 +419,7 @@ Result run_merge(const std::string&, const Json& p, const std::map<std::string, 
         plan["variants"].push_back(std::move(variant));
     }
     if (!m.dye.is_null()) plan["dye"] = m.dye;
+    if (!m.hue_strips.empty()) plan["hue_strips"] = map_file(m.hue_strips);
     for (Json area : m.dye_areas) {
         if (!shown.count(area["piece"].get<std::string>() + '\n' + area["source"].get<std::string>())) {
             warnings.push_back("Dye area '" + area["id"].get<std::string>() + "' of '" + area["piece"].get<std::string>() + "' is not merged and stays with the part");
