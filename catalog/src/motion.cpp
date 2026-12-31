@@ -70,6 +70,8 @@ void read_body(const std::filesystem::path& file, Skeleton& s, BodyMesh& mesh) {
         s.fingers.push_back({f.at("bone"), f.at("hand"), quat(f.at("hangs")), quat(f.at("closed"))});
         if (const auto& one = s.fingers.back(); one.bone < 1 || one.bone >= n || one.hand < 0 || one.hand > 1) throw std::runtime_error("body.bin: a finger without its bone");
     }
+    s.hip = j.value("hip", 1.f);
+    if (!(s.hip > .3f && s.hip < 3)) throw std::runtime_error("legs of no size");
     mesh.maps = j.at("maps").get<std::map<std::string, std::string>>();
     struct Packed { float place[3]; std::int16_t normal[4]; float uv[2]; std::uint8_t bones[4], weights[4]; };   // as the file has it: fewer than 256 bones
     static_assert(sizeof(Packed) == 36);
@@ -171,9 +173,9 @@ std::vector<std::filesystem::path> move_files(const std::filesystem::path& folde
     return out;
 }
 
-Library3 load_moves(const std::filesystem::path& folder) {
+Library3 load_moves(const std::filesystem::path& folder, const std::string& body) {
     Library3 out;
-    try { read_body(folder / "Pack/body.bin", out.skeleton, out.body); }
+    try { read_body(folder / "Pack" / body, out.skeleton, out.body); }
     catch (const Json::exception& e) { throw std::runtime_error(std::string("body.bin cannot be read: ") + e.what()); }
     for (const char* kind : {"colour", "normal", "orm"}) if (!out.body.maps.contains(kind)) throw std::runtime_error(std::string("body.bin names no map ") + kind);
     for (const auto& file : move_files(folder)) read_moves(file, out.moves);
@@ -256,12 +258,12 @@ void Moves::prepare(const Skeleton& s) {
             const Quat look = looking(r.look);
             for (int k = 0; k < 2; ++k) {
                 const auto leg = leg_of(s, k);
-                Vec3 at = p.hip;
+                Vec3 at = p.hip * s.hip;
                 Quat turn = p.turn[0];
                 for (const int bone : {leg.thigh, leg.calf, leg.foot, leg.ball}) { at += turn * s.place[bone]; turn = turn * p.turn[s.moving_at[bone]]; }
                 ball[k][f] = look * at + Vec3{r.x, 0, r.z};
             }
-            hip[f] = look * p.hip + Vec3{r.x, 0, r.z};
+            hip[f] = look * p.hip * s.hip + Vec3{r.x, 0, r.z};
         }
         const auto root_at = [&](int f) {   // after the end he goes on as he went
             const int last = span.frames - 1;
@@ -388,7 +390,7 @@ void stand_body(const Skeleton& s, const Vec3& at, const Quat& look, const BodyP
     turns[0] = look;
     for (std::size_t i = 1; i < n; ++i) {
         const int p = s.parent[i], k = s.moving_at[i];
-        places[i] = places[p] + turns[p] * (k == 0 ? pose.hip : s.place[i]);
+        places[i] = places[p] + turns[p] * (k == 0 ? pose.hip * s.hip : s.place[i]);
         turns[i] = turns[p] * (k >= 0 ? pose.turn[k] : s.turn[i]);
     }
     for (const auto& f : s.fingers) {   // each one after the one it hangs on

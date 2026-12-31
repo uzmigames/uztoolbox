@@ -23,8 +23,8 @@ public:
     void paint(const std::string& name, const std::map<std::string, std::array<int, 3>>& coat, std::vector<Texture> maps);   // by material: which of `maps` are its colour, normal and orm, -1 as in the file; the maps before are let go
     void dye(const std::string& name, const std::vector<Dyeing>& parts);   // by part of the figure, empty: as painted; throws when a mask cannot be read
     const std::vector<FigureMesh::Part>* parts(const std::string& name) const { const auto at = figures_.find(name); return at == figures_.end() ? nullptr : &at->second.parts; }
-    void take_figures(Arena& other) { figures_ = std::move(other.figures_); }
-    struct Shown { std::string name; const std::vector<Matrix34>* bones = nullptr; };
+    void take_figures(Arena& other) { figures_ = std::move(other.figures_); part_ = other.part_; for (auto& f : figures_) dress(f.second); }   // after set_body: a part without maps shows those of the body, and the old ones are gone
+    struct Shown { std::string name; const std::vector<Matrix34>* bones = nullptr; bool held = false; };
     struct Shot { Eye eye; Vec3 focus; bool stage = false; bool body = true; std::vector<Shown> figures; };   // focus: where the body stands, for its shadows
     gpu::View* draw(const Shot& shot, const std::vector<Matrix34>& bones, int width, int height);
     gpu::Texture* drawn() const { return shown_.texture; }

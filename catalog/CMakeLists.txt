@@ -135,7 +135,7 @@ endif()
 add_custom_target(catalog_version COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" VERBATIM)
 add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
-    src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
+    src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/arms.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})

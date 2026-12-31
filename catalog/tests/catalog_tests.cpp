@@ -4962,15 +4962,15 @@ function update(dt)
   fact("yaw", string.format("%.3f", yaw))
 end)";
 
-void write_body(const fs::path& folder) {
+void write_body(const fs::path& folder, float side = .1f) {   // more than the usual side: blue
     const auto s = small_body();
     json j{{"bones", s.names}, {"parent", s.parent}, {"animated", s.moving}, {"twist", json::array()}, {"follow", json::array()}, {"fingers", json::array()},
-           {"maps", {{"colour", "Body/grey.png"}, {"normal", "Body/grey.png"}, {"orm", "Body/grey.png"}}}};
+           {"maps", {{"colour", side > .1f ? "Body/blue.png" : "Body/grey.png"}, {"normal", "Body/grey.png"}, {"orm", "Body/grey.png"}}}};
     for (const auto& p : s.place) j["place"].push_back({p.x, p.y, p.z}), j["turn"].push_back({0, 0, 0, 1});
     const auto text = j.dump();
     const std::uint32_t head[7] = {2, static_cast<std::uint32_t>(text.size()), 3, 3, 0, 0, 0};
     struct { float place[3]; std::int16_t normal[4]; float uv[2]; std::uint8_t bones[4], weights[4]; } v[3]{};   // of the file, not of the program
-    for (int i = 0; i < 3; ++i) { v[i].place[0] = i == 1 ? .1f : 0; v[i].place[1] = i == 2 ? .1f : 0; v[i].normal[2] = 32767; v[i].weights[0] = 255; }
+    for (int i = 0; i < 3; ++i) { v[i].place[0] = i == 1 ? side : 0; v[i].place[1] = i == 2 ? side : 0; v[i].normal[2] = 32767; v[i].weights[0] = 255; }
     const std::uint32_t corners[3] = {0, 1, 2};
     write(folder / "Pack/body.bin", "UZBD" + std::string(reinterpret_cast<const char*>(head), 28) + text + std::string(reinterpret_cast<const char*>(v), sizeof v) + std::string(reinterpret_cast<const char*>(corners), 12));
     Picture grey{8, 8, std::vector<std::uint8_t>(8 * 8 * 4, 128)};
@@ -5414,6 +5414,7 @@ void test_restless(const fs::path& work) {
 }
 
 #include "hues_test.inl"
+#include "arms_test.inl"
 #include "film_test.inl"
 
 int main(int count, char** list) {
@@ -5445,7 +5446,7 @@ int main(int count, char** list) {
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}};
+                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}};
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }

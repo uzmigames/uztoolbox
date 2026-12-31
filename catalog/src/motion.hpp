@@ -27,6 +27,7 @@ struct Skeleton {
     std::vector<Twist> twist;
     std::vector<Finger> fingers;
     std::vector<std::pair<int, int>> follow;
+    float hip = 1;                           // the hips of the clips stand on legs of this length, against those of the man
     int bone(const std::string& name) const;   // throws when there is none
 };
 
@@ -98,7 +99,7 @@ private:
 struct Library3 { Skeleton skeleton; BodyMesh body; Moves moves; };
 std::vector<std::filesystem::path> move_files(const std::filesystem::path& folder);   // Pack/moves.bin, then every other .bin in the folders beside it: a set of clips can have a file of its own
 void read_moves(const std::filesystem::path& file, Moves& moves);   // one more file of clips, behind those that are there
-Library3 load_moves(const std::filesystem::path& folder);   // Races/Animations
+Library3 load_moves(const std::filesystem::path& folder, const std::string& body = "body.bin");   // Races/Animations; the body: in Pack/
 
 using Joints = std::vector<Vec3>;
 using Turned = std::vector<Quat>;

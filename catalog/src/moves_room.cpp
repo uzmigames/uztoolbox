@@ -39,7 +39,8 @@ const std::pair<const char*, WORD> kPad[] = {{"pad a", XINPUT_GAMEPAD_A}, {"pad 
 
 }  // namespace
 
-struct MovesRoom::Loaded { std::unique_ptr<Library3> library; std::map<std::string, Picture> maps; bool body = true; std::vector<Stamp> stamps; };
+struct MovesRoom::Loaded { std::unique_ptr<Library3> library; std::map<std::string, Picture> maps; bool body = true; std::vector<Stamp> stamps; std::string who = "Male", file = "body.bin"; };
+struct MovesRoom::Armory { std::vector<Arm> arms; std::map<std::string, FigureMesh> meshes; std::map<std::string, std::string> tiles; std::string wrong; bool table = false; };   // tiles: files by id; table: it could be read
 
 MovesRoom::MovesRoom(Renderer& renderer, std::filesystem::path folder, HWND window) : renderer_(&renderer), folder_(std::move(folder)), window_(window) {
     for (int i = -2; i <= 2; ++i) {   // a wall behind the stage, in five pieces: something to see the height against
@@ -55,14 +56,18 @@ void MovesRoom::load(Worker& worker) {
     if (worker_) return;
     worker_ = &worker;
     status_ = "The animations are being read.";
-    seen_ = stamps();
+    seen_ = stamps(hands_.body);
     read();
 }
 
-std::vector<MovesRoom::Stamp> MovesRoom::stamps() const {
+std::vector<MovesRoom::Stamp> MovesRoom::stamps(const std::string& body) const {
     std::vector<std::filesystem::path> files = move_files(folder_);
-    files.push_back(folder_ / "Pack/body.bin");
+    files.push_back(folder_ / "Pack" / body_file(body));
     for (const auto& map : maps_) files.push_back(folder_ / map);
+    return stamps_of(std::move(files));
+}
+
+std::vector<MovesRoom::Stamp> MovesRoom::stamps_of(std::vector<std::filesystem::path> files) {
     std::vector<Stamp> out;
     for (auto& file : files) {
         std::error_code no_time, no_size;
@@ -140,7 +145,7 @@ void MovesRoom::know_mount() {
 
 std::vector<TileRow> MovesRoom::rows() const {
     std::vector<TileRow> out;
-    if (mode_ != Mode::Game || held_ || !ready() || mounts_.empty() || game_->ground() != kRiding) return out;
+    if (!ready() || mode_ != Mode::Game || held_ || mounts_.empty() || game_->ground() != kRiding) return out;
     out.push_back({"Mount", &mount_tiles_, mount()->name, false});
     if (coat()) out.push_back({"Colour", &coat_tiles_, coat()->name, false});
     const auto on = worn();
@@ -153,7 +158,24 @@ std::vector<TileRow> MovesRoom::rows() const {
     return out;
 }
 
+std::vector<TileRow> MovesRoom::hand_rows() const {
+    std::vector<TileRow> out;
+    if (!ready() || (mode_ == Mode::Game && held_)) return out;
+    if (body_tiles_.size() > 1) out.push_back({"Body", &body_tiles_, hands_.body, false});
+    const auto* weapon = arm(false);
+    const auto* other = arm(true);
+    if (!weapon_tiles_.empty()) out.push_back({"Weapon", &weapon_tiles_, weapon ? weapon->name : ""});
+    if (!offhand_tiles_.empty() && !(weapon && weapon->hands > 1)) out.push_back({"Off hand", &offhand_tiles_, other ? other->name : ""});
+    return out;
+}
+
 void MovesRoom::pick(const std::string& row, const std::string& label) {
+    if (row == "Body" || row == "Weapon" || row == "Off hand") {
+        auto next = hands_;
+        const auto found = std::ranges::find_if(arms_, [&](const Arm& a) { return a.name == label && a.offhand == (row == "Off hand"); });
+        (row == "Body" ? next.body : row == "Weapon" ? next.weapon : next.offhand) = row == "Body" ? label : found == arms_.end() ? "" : found->id;
+        return arm_with(std::move(next));
+    }
     auto next = ride_;
     if (row == "Mount") next.mount = label;
     else if (row == "Colour") next.coat = label;
@@ -201,6 +223,118 @@ bool MovesRoom::watch_mounts() {
     if (file_of(kMount) != before) change_mount();
     else dress(), lay_coat();
     return true;
+}
+
+// ---- the body and what lies in its hands
+
+std::string MovesRoom::body_file(const std::string& body) const {
+    std::error_code gone;
+    return body == "Female" && std::filesystem::exists(folder_ / "Pack/body_female.bin", gone) ? "body_female.bin" : "body.bin";
+}
+
+const Arm* MovesRoom::arm(bool offhand) const {
+    const auto of = [&](const std::string& id, bool other) -> const Arm* {
+        const auto found = std::ranges::find_if(arms_, [&](const Arm& a) { return a.id == id && a.offhand == other; });
+        return id.empty() || found == arms_.end() ? nullptr : &*found;
+    };
+    const auto* weapon = of(hands_.weapon, false);
+    return !offhand ? weapon : weapon && weapon->hands > 1 ? nullptr : of(hands_.offhand, true);
+}
+
+void MovesRoom::arm_with(Hands next, bool at_once) {
+    if (next.body != "Female") next.body = "Male";
+    if (at_once) {
+        auto got = read_armory(folder_, tile_folder);
+        if (!got.wrong.empty()) throw std::runtime_error(got.wrong);
+        take_armory(got);
+        for (auto [id, other] : {std::pair{&next.weapon, false}, std::pair{&next.offhand, true}}) {   // by id or by name
+            if (id->empty()) continue;
+            const auto found = std::ranges::find_if(arms_, [&](const Arm& a) { return a.offhand == other && (same_piece(a.id, *id) || same_piece(a.name, *id)); });
+            if (found == arms_.end()) throw std::runtime_error((other ? "nothing for the off hand is called " : "no weapon is called ") + *id);
+            *id = found->id;
+        }
+        if (next.body == "Female" && body_file(next.body) == "body.bin") throw std::runtime_error("there is no body of the woman: Pack/body_female.bin");
+    }
+    const bool other = next.body != body_shown_;
+    hands_ = chosen = std::move(next);
+    if (!other || !ready()) return;
+    if (at_once) {
+        Loaded got{.stamps = stamps(hands_.body), .who = hands_.body, .file = body_file(hands_.body)};
+        load_all(folder_, got);
+        seen_ = got.stamps;
+        take_over(got);
+    } else if (worker_ && !reading_) seen_ = stamps(hands_.body), read();   // else the next look finds it
+}
+
+MovesRoom::Armory MovesRoom::read_armory(const std::filesystem::path& folder, const std::filesystem::path& tiles) {
+    Armory got;
+    const auto table = folder / "Weapons/weapons.json";
+    std::error_code gone;
+    if (!std::filesystem::exists(table, gone)) { got.table = true; return got; }
+    try { got.arms = read_arms(table); got.table = true; } catch (const std::exception& e) { got.wrong = e.what(); return got; }
+    for (const auto& a : got.arms) try {
+        const auto glb = folder / "Weapons" / std::filesystem::path(std::u8string(a.file.begin(), a.file.end()));
+        auto mesh = load_arm(glb);
+        if (!tiles.empty()) try {
+            const auto tile = tiles / ("arm-" + glb.stem().string() + ".png");
+            const auto made = std::filesystem::last_write_time(glb);
+            if (std::filesystem::last_write_time(tile, gone) != made || gone) {   // it has the time of the file that it shows
+                auto half = tile;
+                half += ".new";
+                std::filesystem::create_directories(tiles);
+                write_png(half, arm_tile(mesh, 192));
+                std::filesystem::last_write_time(half, made);
+                std::filesystem::rename(half, tile);
+            }
+            const auto name = tile.u8string();
+            got.tiles[a.id] = std::string(name.begin(), name.end());
+        } catch (const std::exception&) {}   // then its name stands there
+        got.meshes[a.id] = std::move(mesh);
+    } catch (const std::exception& e) { if (got.wrong.empty()) got.wrong = "weapons: " + a.file + ": " + e.what(); }
+    return got;
+}
+
+void MovesRoom::take_armory(Armory& got) {
+    if (got.table) try {
+        check_bones(library_->skeleton, got.arms);
+        for (auto& [id, mesh] : got.meshes) arena_->set_figure("arm:" + id, mesh, 1);
+        std::erase_if(got.arms, [&](const Arm& a) { return !got.meshes.contains(a.id) && std::ranges::none_of(arms_, [&](const Arm& old) { return old.id == a.id; }); });   // of a broken file the last good one stays
+        arms_ = std::move(got.arms);
+        weapon_tiles_.clear();
+        offhand_tiles_.clear();
+        for (const auto& a : arms_) (a.offhand ? offhand_tiles_ : weapon_tiles_).push_back({a.name, got.tiles[a.id]});
+    } catch (const std::exception& e) { got.wrong = e.what(); }
+    arms_wrong_ = got.wrong;
+    body_tiles_.clear();
+    for (const char* body : {"Male", "Female"}) if (*body == 'M' || body_file(body) != "body.bin") body_tiles_.push_back({body, ""});
+}
+
+void MovesRoom::watch_arms() {
+    if (arming_) return;
+    std::vector<std::filesystem::path> files{folder_ / "Weapons/weapons.json", folder_ / "Pack/body_female.bin"};
+    std::error_code gone;
+    for (const auto& one : std::filesystem::directory_iterator(folder_ / "Weapons", gone)) if (one.path().extension() == ".glb") files.push_back(one.path());
+    std::sort(files.begin() + 2, files.end());
+    auto seen = stamps_of(std::move(files));
+    if (arms_known_ && seen == arms_read_ && (arms_wrong_.empty() || arms_tries_ >= 3)) return;
+    if (arms_known_ && seen != arms_seen_) { arms_seen_ = std::move(seen); arms_tries_ = 0; return; }   // it may still be written: the next look tells
+    arms_known_ = arming_ = true;
+    ++arms_tries_;
+    arms_seen_ = arms_read_ = std::move(seen);
+    worker_->post([this, folder = folder_, tiles = tile_folder]() -> Worker::Apply {
+        auto got = std::make_shared<Armory>(read_armory(folder, tiles));
+        return [this, got] { arming_ = false; take_armory(*got); };
+    });
+}
+
+void MovesRoom::hold_arms(std::vector<Arena::Shown>& shown) {
+    const Arm* held[] = {arm(false), arm(true)};
+    for (const auto* a : held) if (a) if (const auto f = a->fingers.find(body_shown_); f != a->fingers.end()) lay_fingers(library_->skeleton, f->second, places_, turns_);
+    for (int i = 0; i < 2; ++i) {
+        if (!held[i]) continue;
+        held_at_[i] = {arm_place(library_->skeleton, *held[i], body_shown_, places_, turns_)};
+        shown.push_back({"arm:" + held[i]->id, &held_at_[i], true});
+    }
 }
 
 // The maps of a coat: first their files, then their pictures.
@@ -318,9 +452,10 @@ bool MovesRoom::watch() {
     const auto now = GetTickCount64();
     if (!worker_ || reading_ || now < next_look_) return false;
     next_look_ = now + 500;
+    if (ready()) watch_arms();
     const bool news = ready() && watch_mounts();
     if (reading_ || (ready() && watch_figures())) return news;
-    auto seen = stamps();
+    auto seen = stamps(hands_.body);
     if (seen != seen_) { seen_ = std::move(seen); return news; }   // it may still be written: the next look tells
     if (ready() && seen == read_) return !std::exchange(refused_, {}).empty() || news;
     if (seen == not_taken_ && tries_ >= 3) return false;
@@ -333,15 +468,14 @@ void MovesRoom::read() {
     const auto same = [&](const Stamp& s) { return std::find(read_.begin(), read_.end(), s) != read_.end(); };
     const auto clips = move_files(folder_).size();
     const bool body = !ready() || !std::all_of(seen_.begin() + std::min(clips, seen_.size()), seen_.end(), same);
-    worker_->post([this, folder = folder_, stamps = seen_, body]() -> Worker::Apply {
+    worker_->post([this, folder = folder_, stamps = seen_, body, who = hands_.body, file = body_file(hands_.body)]() -> Worker::Apply {
         auto got = std::make_shared<Loaded>();
         got->body = body;
         got->stamps = stamps;
+        got->who = who;
+        got->file = file;
         std::string failed;
-        try {
-            got->library = std::make_unique<Library3>(load_moves(folder));
-            if (body) for (const auto& [kind, file] : got->library->body.maps) got->maps[kind] = read_picture(folder / file);
-        } catch (const std::exception& e) { failed = e.what(); }
+        try { load_all(folder, *got); } catch (const std::exception& e) { failed = e.what(); }
         return [this, got, failed] {
             reading_ = false;
             std::string why = failed;
@@ -354,6 +488,11 @@ void MovesRoom::read() {
             else status_ = why;
         };
     });
+}
+
+void MovesRoom::load_all(const std::filesystem::path& folder, Loaded& got) {
+    got.library = std::make_unique<Library3>(load_moves(folder, got.file));
+    if (got.body) for (const auto& [kind, file] : got.library->body.maps) got.maps[kind] = read_picture(folder / file);
 }
 
 void MovesRoom::take_over(Loaded& got) {
@@ -382,7 +521,8 @@ void MovesRoom::take_over(Loaded& got) {
     }
     if (arena) { arena_ = std::move(arena); world_shown_ = -1; picture_ = nullptr; }
     library_ = std::move(got.library);
-    if (maps != maps_) { maps_ = maps; got.stamps = seen_ = stamps(); }   // the maps are looked at from now on
+    if (got.body) body_shown_ = got.who;
+    if (maps != maps_) { maps_ = maps; got.stamps = seen_ = stamps(got.who); }   // the maps are looked at from now on
     read_ = got.stamps;
     if (const auto* clip = library_->moves.clip(wanted_)) { choose(*clip); wanted_.clear(); }
 }
@@ -582,17 +722,21 @@ void MovesRoom::clip_scene(int width, int height) {
     const Vec3 to = (on_its_way_ && follow_ ? root_ : Vec3{}) + Vec3{0, .92f, 0};
     eye_ = {to + Vec3{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), std::cos(yaw_) * std::cos(pitch_)} * away_, to, 32};
     eye_.at.y = std::max(eye_.at.y, .06f);
+    std::vector<Arena::Shown> held;
+    hold_arms(held);
     skin(library_->skeleton, places_, turns_, skin_);
-    picture_ = arena_->draw({eye_, root_, true}, skin_, width, height);
+    picture_ = arena_->draw({eye_, root_, true, true, std::move(held)}, skin_, width, height);
 }
 
 void MovesRoom::game_scene(int width, int height) {
     if (world_shown_ != game_->world_version()) { arena_->set_world(game_->world()); world_shown_ = game_->world_version(); }
     eye_ = game_->eye();
     places_ = game_->places();
+    turns_ = game_->turns();
     root_ = game_->at();
-    skin(library_->skeleton, places_, game_->turns(), skin_);
     std::vector<Arena::Shown> figures;
+    hold_arms(figures);
+    skin(library_->skeleton, places_, turns_, skin_);
     for (auto& [name, figure] : game_->figures()) if (figure.placed() && game_->asked().contains(name)) figures.push_back({name, &figure.matrices()});
     picture_ = arena_->draw({eye_, root_, false, true, std::move(figures)}, skin_, width, height);
 }
@@ -685,6 +829,7 @@ void MovesRoom::middle(ImVec2 at, ImVec2 size, float bar) {
     };
     if (!refused_.empty()) say(refused_, lo.y + px(20), kWarn);
     else if (!mounts_wrong_.empty() && mode_ == Mode::Game && game_->ground() == kRiding) say(mounts_wrong_, lo.y + px(56), kWarn);
+    else if (!arms_wrong_.empty()) say(arms_wrong_, lo.y + px(56), kWarn);
     if (mode_ == Mode::Game) {
         if (refused_.empty() && !game_->error().empty()) say(game_->error(), lo.y + px(20), kWarn);
         if (const auto keys = game_->help(); game_->ground() == kRiding && !keys.empty()) {   // a ride has more keys than one guesses: they stay on the picture
@@ -810,6 +955,8 @@ void MovesRoom::clip_data() {
     if (c.way > .05f) { line("Speed", text_of("%.2f m/s", c.speed)); line("Way", text_of(c.loop ? "%.2f m a round" : "%.2f m", c.way)); }
     if (std::abs(c.turn) >= 1) line("Turn", text_of("%.0f degrees", std::abs(c.turn)) + (c.turn > 0 ? " to the left" : " to the right"));
     line("Feet slide", text_of("%.1f cm/s while they carry", c.slip));
+    for (const bool other : {false, true})
+        if (const auto* a = arm(other)) line(other ? "Off hand" : "Weapon", a->name + text_of(", %.2f m", a->length) + text_of(", %.1f kg", a->weight) + (a->pace.empty() ? "" : ", " + a->pace));
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -898,6 +1045,7 @@ void MovesRoom::game_data() {
 void MovesRoom::data(ImVec2 at, ImVec2 size, const std::function<void()>& hues) {
     column("moves data", at, size);
     GetWindowDrawList()->AddLine(at, {at.x, at.y + size.y}, kLine);
+    if (ready() && hand_tiles) hand_tiles();
     if (ready() && mode_ == Mode::Game && hues && game_->figures().contains(kMount)) hues();
     if (ready()) mode_ == Mode::Clip ? clip_data() : game_data();
     ImGui::End();

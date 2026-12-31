@@ -28,6 +28,19 @@ int FigureModel::node(const std::string& name) const {
     return -1;
 }
 
+FigureMesh::Part part_of(const Material& look) {
+    FigureMesh::Part part;
+    part.material = look.name;
+    part.middle = look.middle;
+    part.colour = look.base; part.normal = look.normal; part.orm = look.orm;
+    const float tint[] = {look.color.x, look.color.y, look.color.z, look.color.w};
+    std::copy(std::begin(tint), std::end(tint), part.tint);
+    part.cutoff = look.cutoff; part.strands = look.hair || look.strand ? 1.f : 0.f;
+    part.metal = look.metallic; part.rough = look.roughness;
+    part.two_sided = look.two_sided || look.cutoff > 0;
+    return part;
+}
+
 FigureFile load_figure(const std::filesystem::path& glb) {
     FigureFile out;
     out.model = std::make_shared<FigureModel>();
@@ -56,19 +69,11 @@ FigureFile load_figure(const std::filesystem::path& glb) {
             XMStoreFloat4x4(&f.bones.back().inverse_bind, XMMatrixIdentity());
         }
         const auto& look = m.materials[d.material];
-        FigureMesh::Part part;
-        part.material = look.name;
-        part.middle = look.middle;
+        auto part = part_of(look);
         if (d.object >= 0 && static_cast<std::size_t>(d.object) < m.objects.size()) part.choice = m.objects[d.object].choice, part.label = m.objects[d.object].label;
         part.by_default = k >= unworn.size() || !unworn[k];
         part.first = static_cast<unsigned>(mesh.indices.size());
         part.count = d.index_count;
-        part.colour = look.base; part.normal = look.normal; part.orm = look.orm;
-        const float tint[] = {look.color.x, look.color.y, look.color.z, look.color.w};
-        std::copy(std::begin(tint), std::end(tint), part.tint);
-        part.cutoff = look.cutoff; part.strands = look.hair || look.strand ? 1.f : 0.f;
-        part.metal = look.metallic; part.rough = look.roughness;
-        part.two_sided = look.two_sided || look.cutoff > 0;
         std::unordered_map<std::uint32_t, std::uint32_t> taken;
         for (std::uint32_t i = 0; i < d.index_count; ++i) {
             const auto from = d.base_vertex + m.indices[d.first_index + i];

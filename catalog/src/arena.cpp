@@ -209,7 +209,7 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
         at.y = std::floor(at.y / texel) * texel;
         return turn * XMMatrixTranslation(-at.x, -at.y, -at.z) * XMMatrixOrthographicRH(reach * 2, reach * 2, -reach * 1.5f - 4, reach * 1.5f + 4);
     };
-    const float near_reach = shot.figures.empty() ? kNearReach : kNearReachWide;
+    const float near_reach = std::ranges::all_of(shot.figures, &Shown::held) ? kNearReach : kNearReachWide;
     XMStoreFloat4x4(&f.sun_near, light(near_reach));
     XMStoreFloat4x4(&f.sun_far, light(kFarReach));
     f.eye = shot.eye.at;

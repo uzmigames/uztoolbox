@@ -1,6 +1,7 @@
 // The room of the player animations, in the tab Players: the clips by category in a fixed scene, and a game to try the controller in.
 #pragma once
 #include "arena.hpp"
+#include "arms.hpp"
 #include "background.hpp"
 #include "mounts.hpp"
 #include "pieces.hpp"
@@ -37,6 +38,7 @@ public:
     void middle(ImVec2 at, ImVec2 size, float bar);
     void data(ImVec2 at, ImVec2 size, const std::function<void()>& hues = {});   // hues: draws the colours of the mount
     // ---- the mount of the riding ground, its colour and what it wears
+    std::vector<TileRow> hand_rows() const;    // the body and what it holds
     std::vector<TileRow> rows() const;         // what can be chosen now: nothing outside of the riding ground and while one rides
     void pick(const std::string& row, const std::string& label);
     const Ride& ride() const { return ride_; }
@@ -47,7 +49,14 @@ public:
     std::map<std::string, std::string> mount_worn() const { return worn(); }
     void dye(const std::vector<Dyeing>& parts);
     bool changing() const { return laying_ || reading_; }
+    // ---- the body, and what lies in its hands
+    static inline Hands chosen;                // before there is a room, and for the next one
+    const Hands& hands() const { return hands_; }
+    void arm_with(Hands next, bool at_once = false);   // at once: read here, for the checks without a window; throws when it is not there
+    const Arm* arm(bool offhand) const;        // null: the hand is empty, or the other one needs both
+    std::filesystem::path tile_folder;         // where the small pictures of the weapons are kept; empty: they have none
     std::function<void(ImVec2 at, ImVec2 size)> tiles;   // draws the rows over the picture
+    std::function<void()> hand_tiles;          // draws the hand rows in the panel
     std::size_t clips() const { return library_ ? library_->moves.clips.size() : 0; }
 
     // ---- for the checks without a window
@@ -66,9 +75,17 @@ public:
 private:
     struct Loaded;
     struct Stamp { std::filesystem::path file; std::filesystem::file_time_type time; std::uintmax_t size = 0; bool operator==(const Stamp&) const = default; };
-    std::vector<Stamp> stamps() const;         // of the clips, the body and its maps
+    static std::vector<Stamp> stamps_of(std::vector<std::filesystem::path> files);
+    std::vector<Stamp> stamps(const std::string& body) const;   // of the clips, the body and its maps
     void read();                               // all of it, on the thread of the files
+    static void load_all(const std::filesystem::path& folder, Loaded& got);
     void take_over(Loaded& got);
+    std::string body_file(const std::string& body) const;   // in Pack/; the man's when there is no other
+    struct Armory;
+    void watch_arms();
+    static Armory read_armory(const std::filesystem::path& folder, const std::filesystem::path& tiles);
+    void take_armory(Armory& got);
+    void hold_arms(std::vector<Arena::Shown>& shown);   // the fingers over places_ and turns_, and the pieces
     bool watch_figures();                      // true: one of them is being read
     void read_figure(const std::string& name);
     void take_figure(FigureFile& got);
@@ -118,6 +135,15 @@ private:
     bool mounts_known_ = false, laying_ = false;
     std::string mounts_wrong_;                 // why the newest table or the coat is not in use
     Ride ride_;
+    Hands hands_ = chosen;
+    std::string body_shown_ = "Male";          // of the library that is there
+    std::vector<Arm> arms_;                    // those that can be shown
+    std::vector<Option> body_tiles_, weapon_tiles_, offhand_tiles_;
+    std::vector<Stamp> arms_seen_, arms_read_;
+    bool arms_known_ = false, arming_ = false;
+    int arms_tries_ = 0;                       // of files that were refused
+    std::string arms_wrong_;                   // why the newest table or a piece is not in use
+    std::array<std::vector<Matrix34>, 2> held_at_;
     std::vector<Option> mount_tiles_, coat_tiles_, only_;   // only: the saddle of a full skin
     std::vector<WornOne> gear_;                // of the figure that is there
     std::shared_ptr<const FigureModel> mounted_;   // the mount that is there: which of its pieces lock others

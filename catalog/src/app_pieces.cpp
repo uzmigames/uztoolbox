@@ -211,6 +211,61 @@ void App::ride_tiles(ImVec2 at, ImVec2 size) {
     }
 }
 
+// The body and what it holds, small and in the panel: the figure stays free.
+void App::hand_tiles() {
+    hand_tile_at_.clear();
+    const auto rows = moves_->hand_rows();
+    if (rows.empty()) return;
+    ImGui::PushFont(bold(), 0);
+    const bool open = ImGui::CollapsingHeader("Body and weapons", ImGuiTreeNodeFlags_DefaultOpen);
+    ImGui::PopFont();
+    if (!open) return ImGui::Spacing();
+    const float side = px(44), gap = px(4), line = ImGui::GetTextLineHeight();
+    auto* draw = GetWindowDrawList();
+    std::optional<std::pair<std::string, std::string>> taken;
+    for (const auto& c : rows) {
+        const bool words = std::ranges::all_of(*c.options, [](const Option& o) { return o.picture.empty(); });
+        ImGui::TextDisabled("%s", c.name.c_str());
+        if (!words) { ImGui::SameLine(px(70)); ImGui::TextUnformatted(c.now.empty() ? "none" : c.now.c_str()); }
+        const auto origin = ImGui::GetCursorScreenPos();
+        const float wide = ImGui::GetContentRegionAvail().x, high = words ? line + px(8) : side;
+        float x = 0, y = 0;
+        ImGui::PushID(c.name.c_str());
+        for (std::size_t i = 0; i < c.options->size() + c.none; ++i) {
+            const bool none = i == c.options->size();
+            const std::string label = none ? std::string() : (*c.options)[i].label;
+            const float w = words ? std::max(side, ImGui::CalcTextSize(none ? "none" : label.c_str()).x + px(16)) : side;
+            if (x > 0 && x + w > wide) x = 0, y += high + gap;
+            const ImVec2 lo{origin.x + x, origin.y + y}, hi{lo.x + w, lo.y + high};
+            x += w + gap;
+            ImGui::SetCursorScreenPos(lo);
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::InvisibleButton("tile", {w, high}) && label != c.now) taken.emplace(c.name, label);
+            ImGui::PopID();
+            const bool over = ImGui::IsItemHovered(), on = label == c.now;
+            if (over && !words) ImGui::SetTooltip("%s", none ? "none" : label.c_str());
+            draw->AddRectFilled(lo, hi, over ? kHover : kRaised, px(4));
+            const auto* t = none || words || (*c.options)[i].picture.empty() ? nullptr : thumbnail(Shot{.name = label, .path = (*c.options)[i].picture}, 256);
+            if (t && t->texture.picture) picture(draw, t->texture, lo, hi, {0, 0}, {1, 1}, {1, 1, 1, 1});
+            else {
+                const auto name = clipped(none ? "none" : label, w - px(4));
+                draw->AddText({std::floor((lo.x + hi.x - ImGui::CalcTextSize(name.c_str()).x) / 2), std::floor((lo.y + hi.y - line) / 2)}, on ? kAccent : over ? kText : kDim, name.c_str());
+            }
+            draw->AddRect(lo, hi, on ? kAccent : over ? kDim : kLine, px(4), on ? px(2) : 1.f);
+            hand_tile_at_.push_back({lo, hi});
+        }
+        ImGui::PopID();
+        ImGui::SetCursorScreenPos({origin.x, origin.y + y + high + px(6)});
+        ImGui::Dummy({0, 0});
+    }
+    ImGui::Separator();
+    ImGui::Spacing();
+    if (taken) {
+        moves_->pick(taken->first, taken->second);
+        keep();
+    }
+}
+
 std::optional<std::pair<std::size_t, std::string>> App::tile_rows(const std::vector<TileRow>& rows, ImVec2 at, ImVec2 size, float foot) {
     const float beside = px(kGrip + 6), side = px(80), gap = px(6), line = ImGui::GetTextLineHeight(), strip = line + px(4);
     const float head = rows.size() > 1 ? line + px(4) : 0;   // the word of the choice, where there are several

@@ -275,6 +275,7 @@ public:
     void pick_hue(const std::string& area);                                                // for the checks: as a click on its row
     const std::string& hues_wrong() const { return hues_wrong_; }
     std::string wear(const std::string& choice, const std::string& label);                 // the empty label takes it off. Nothing is loaded; empty: it is there and it is worn
+    const std::vector<std::pair<ImVec2, ImVec2>>& hand_tiles_at() const { return hand_tile_at_; }   // the same of the small ones in the panel of the animations
     const std::vector<std::pair<ImVec2, ImVec2>>& tiles() const { return tile_at_; }       // the corners of each, choice after choice, the one for none after the others
     void pretend(std::vector<Job> jobs) { pretended_ = std::move(jobs); look_at_ = 0; }   // these are at work, whatever the notes say: to measure it
 
@@ -411,6 +412,7 @@ private:
     void piece_list(ImVec2 at, ImVec2 size);
     void wear_tiles(ImVec2 at, ImVec2 size);
     void ride_tiles(ImVec2 at, ImVec2 size);
+    void hand_tiles();
     std::optional<std::pair<std::size_t, std::string>> tile_rows(const std::vector<TileRow>& rows, ImVec2 at, ImVec2 size, float foot);   // which one was clicked, in which row
     Worn worn_here() const;
     void count_pieces(std::string& triangles, std::string& vertices) const;   // while one is hidden
@@ -488,7 +490,7 @@ private:
     Ride ride_;                                    // the mount of the riding ground as it was kept; the room holds it once it is there
     std::vector<WornOne> wardrobe_;
     std::map<std::string, std::string> worn_;      // by entry and choice, kept: all coats of a horse wear the same saddle
-    std::vector<std::pair<ImVec2, ImVec2>> tile_at_;
+    std::vector<std::pair<ImVec2, ImVec2>> tile_at_, hand_tile_at_;
     struct Hued {   // what takes hues: the open model, the mount of the riding ground
         std::string id, variant;                   // id: under which its hues are kept, a coat with its own
         std::filesystem::path file;                // of its areas
