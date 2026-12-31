@@ -31,6 +31,7 @@
 //   any of them with --list FILE     reads that list and not Pipeline/panel/cache/catalog.json, from the project folder: cache/catalog-work.json also has the photo sets still in work
 //   any of them with --backend d3d11|d3d12     how it talks to the video card (d3d12 when not said; on Linux there is only vulkan); with [--card-debug | --card-validate]: what the debug layer of Direct3D finds goes to stderr, and without a window the program ends with 3
 // Whoever falls starts the program again with --fell LOG and what belongs to it (fall.hpp); --again opens the window too.
+#include "agent/say.h"
 #include "app.hpp"
 #include "bench.hpp"
 #include "fall.hpp"
@@ -68,7 +69,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot"},
+    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -608,7 +609,7 @@ int start(const std::vector<std::string>& list) {
         const auto a = parse(list);
         if (fell && !a.has("again")) return 0;
         const char* run = "window";
-        for (const char* name : {"screenshot", "hologram-film", "bench", "check", "switches", "restless", "hidden-run", "crash-test"}) if (a.has(name)) { run = name; break; }
+        for (const char* name : {"screenshot", "hologram-film", "bench", "check", "switches", "restless", "hidden-run", "crash-test", "agent-say"}) if (a.has(name)) { run = name; break; }
         const bool windowless = std::strcmp(run, "window") && !a.has("hidden-run");
         quiet = windowless || a.has("hidden-run");
         if (fell && !fall::opens_again(*fell)) {   // a second time within a minute: it would go on like that
@@ -617,6 +618,13 @@ int start(const std::vector<std::string>& list) {
         }
         const auto root = find_root(a);
         fall::watch(root, run, !quiet);
+        if (a.has("agent-say")) {
+#ifdef _WIN32
+            return uz::editor::SayToAgent(root, a.get("agent-say"), a.get("agent-program"), a.get("agent-mode"));
+#else
+            throw std::runtime_error("the assistant is only for Windows");
+#endif
+        }
         App::index_file = wide(a.get("list"));
         if (a.has("list") && !std::filesystem::is_regular_file(root / App::index_file)) throw std::runtime_error("--list: no such file, " + a.get("list"));
         if (a.has("backend")) Renderer::wanted.backend = choose<uz::RHIBackend>(a.get("backend"), kBackends);
