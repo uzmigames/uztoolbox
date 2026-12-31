@@ -343,6 +343,7 @@ const std::vector<Family>& families() {
         export_family(),
         skin_family(),
         material_family(),
+        eye_family(),
         fbx_family(),
         blend_family(),
         blend_import_family(),

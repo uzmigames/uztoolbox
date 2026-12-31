@@ -643,6 +643,56 @@ try {
         ' Material: 3, "Material::Pano", "" {', '  Version: 102', ' }', '}', 'Connections:  {', ' C: "OO",2,0', ' C: "OO",1,2', ' C: "OO",3,2', '}'))
     Write-Json (Join-Path $fusao 'fusão.json') ([ordered]@{ schema = 'uzasset.material-merge/1'; name = 'pano'; sheet = [ordered]@{ size = 256 }
         materials = [ordered]@{ Pano = [ordered]@{ size = @(64, 64) } }; pieces = @([ordered]@{ id = 'Pano'; levels = @('pano.fbx') }) })
+    # The eye smoke: one old ball of 1.2 cm in a shell of lids that open 50 degrees to the sides and 32 up and down, as a text
+    # FBX (Y-up, centimetres, the look toward +Z), beside a uzasset.eye-fit/1 document in the Z-up metres of the toolbox.
+    # eye.fit reads binary FBX only, so the program writes it again as one: import.fbx, then export.fbx.
+    $olho = Join-Path $fixtures 'olho ação'
+    [IO.Directory]::CreateDirectory($olho) | Out-Null
+    $points = [Collections.Generic.List[double]]::new()
+    $normals = [Collections.Generic.List[double]]::new()
+    $uvs = [Collections.Generic.List[double]]::new()
+    $indices = [Collections.Generic.List[int]]::new()
+    $shell = { param([double]$Radius, [int]$Columns, [int]$Rows, [scriptblock]$From, [double]$To)
+        $base = [int]($points.Count / 3)
+        $unit = [Collections.Generic.List[double[]]]::new()
+        foreach ($y in 0..$Rows) { foreach ($x in 0..$Columns) {
+                $around = 2 * [Math]::PI * $x / $Columns; $first = & $From $around
+                $angle = $first + ($To - $first) * $y / $Rows
+                $n = [double[]]@(([Math]::Sin($angle) * [Math]::Cos($around)), ([Math]::Sin($angle) * [Math]::Sin($around)), [Math]::Cos($angle))
+                $unit.Add($n); foreach ($c in $n) { $points.Add($Radius * $c) }
+            } }
+        foreach ($y in 0..($Rows - 1)) { foreach ($x in 0..($Columns - 1)) {
+                $a = $y * ($Columns + 1) + $x; $b = $a + $Columns + 1
+                foreach ($face in @(@($a, $b, ($b + 1)), @($a, ($b + 1), ($a + 1)))) {
+                    foreach ($v in $face) {
+                        $normals.AddRange($unit[$v]); $uvs.Add(($v % ($Columns + 1)) / $Columns); $uvs.Add([Math]::Floor($v / ($Columns + 1)) / $Rows)
+                    }
+                    $indices.Add($base + $face[0]); $indices.Add($base + $face[1]); $indices.Add(-($base + $face[2]) - 1)
+                }
+            } }
+    }
+    & $shell 1.2 24 12 { param($around) 0.0 } ([Math]::PI)
+    & $shell 1.248 48 8 { param($around) [Math]::PI / 180 / [Math]::Sqrt([Math]::Pow([Math]::Cos($around) / 50, 2) + [Math]::Pow([Math]::Sin($around) / 32, 2)) } (108 * [Math]::PI / 180)
+    $array = { param([string]$Name, $Values) "  $($Name): *$($Values.Count) {"; '   a: ' + (@($Values | ForEach-Object { $_.ToString('R', [Globalization.CultureInfo]::InvariantCulture) }) -join ','); '  }' }
+    [IO.File]::WriteAllLines((Join-Path $work 'head-text.fbx'), [string[]]@('; FBX 7.4.0 project file', 'FBXHeaderExtension:  {', ' FBXHeaderVersion: 1003', ' FBXVersion: 7400', '}',
+        'GlobalSettings:  {', ' Version: 1000', ' Properties70:  {', (& $axis 'UpAxis' 1), (& $axis 'UpAxisSign' 1), (& $axis 'FrontAxis' 2),
+        (& $axis 'FrontAxisSign' 1), (& $axis 'CoordAxis' 0), (& $axis 'CoordAxisSign' 1), '  P: "UnitScaleFactor", "double", "Number", "",1', ' }', '}',
+        'Objects:  {', ' Geometry: 1, "Geometry::Head", "Mesh" {', (& $array 'Vertices' $points), (& $array 'PolygonVertexIndex' $indices),
+        '  LayerElementNormal: 0 {', '   MappingInformationType: "ByPolygonVertex"', '   ReferenceInformationType: "Direct"', (& $array 'Normals' $normals), '  }',
+        '  LayerElementUV: 0 {', '   Name: "UVMap"', '   MappingInformationType: "ByPolygonVertex"', '   ReferenceInformationType: "Direct"', (& $array 'UV' $uvs), '  }',
+        '  LayerElementMaterial: 0 {', '   MappingInformationType: "AllSame"', '   ReferenceInformationType: "IndexToDirect"', '   Materials: *1 {', '    a: 0', '   }', '  }',
+        '  Layer: 0 {', '   LayerElement:  {', '    Type: "LayerElementNormal"', '    TypedIndex: 0', '   }', '   LayerElement:  {', '    Type: "LayerElementUV"', '    TypedIndex: 0', '   }',
+        '   LayerElement:  {', '    Type: "LayerElementMaterial"', '    TypedIndex: 0', '   }', '  }', ' }', ' Model: 2, "Model::Head", "Mesh" {', '  Version: 232', ' }',
+        ' Material: 3, "Material::Skin", "" {', '  Version: 102', ' }', '}', 'Connections:  {', ' C: "OO",2,0', ' C: "OO",1,2', ' C: "OO",3,2', '}'))
+    $null = Invoke-Sanitized $exe @('op', 'import.fbx', (Join-Path $work 'head-text.fbx'), '--output-dir', (Join-Path $work 'head-read')) 300
+    $document = @(Get-ChildItem -LiteralPath (Join-Path $work 'head-read') -Filter '*.uzsource' -File -ErrorAction SilentlyContinue)
+    $headRun = Invoke-Sanitized $exe @('op', 'export.fbx', $document[0].FullName, '--output-dir', (Join-Path $work 'head-written')) 300
+    $written = @(Get-ChildItem -LiteralPath (Join-Path $work 'head-written') -Filter '*.fbx' -File -ErrorAction SilentlyContinue)
+    Check 'fixture.head_written' ($headRun.Code -eq 0 -and $written.Count -eq 1) @{ stderr = $headRun.Err.Trim() }
+    Copy-Item -LiteralPath $written[0].FullName -Destination (Join-Path $olho 'head.fbx')
+    Write-Json (Join-Path $olho 'olho.json') ([ordered]@{ schema = 'uzasset.eye-fit/1'; name = 'head'; levels = @('head.fbx')
+        eyes = @([ordered]@{ id = 'eye'; middle = @(0, 0, 0); radius = 0.012; look = @(0, -1, 0) })
+        picture = [ordered]@{ share = 0.66; iris = 0.5 }; materials = [ordered]@{ ball = 'Eye' }; knob = @{} })
     # One operation per registered namespace; each must complete (exit 0 clean, or 2 diagnostics found) and publish
     # its report. The grid uses the UDIM convention every operation reads (glTF v = 1 - v_udim; asset.inspect too since
     # 2026-10-20). Exit 2 still counts: a smoke run proves execution and publication, not a clean asset.
@@ -663,6 +713,7 @@ try {
         'import'     = @{ op = 'import.fbx'; args = @($triangle); dir = 'importação' }
         'rig'        = @{ op = 'rig.validate_skeleton'; args = @('--source', "skeleton=$(Join-Path $fixtures 'esqueleto.json')"); report = 'esqueleto.json' }
         'skin'       = @{ op = 'skin.trim'; args = @('--source', "manifest=$(Join-Path $recorte 'recorte.json')"); dir = 'recorte' }
+        'eye'        = @{ op = 'eye.fit'; args = @('--source', "manifest=$(Join-Path $olho 'olho.json')"); dir = 'olho' }
         'material'   = @{ op = 'material.merge'; args = @('--source', "manifest=$(Join-Path $fusao 'fusão.json')", '--threads', '1'); dir = 'fusão' }
         'delivery'   = @{ op = 'delivery.consolidate'; args = @('--source', "manifest=$(Join-Path $entrega 'entrega.json')"); dir = 'entrega' }
         'production' = @{ op = 'production.inspect'; args = @('--source', "log=$(Join-Path $fixtures 'produção/Creatures/Undead/Ghoul/Project/production.json')",

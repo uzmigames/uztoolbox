@@ -10,6 +10,9 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Added
 
+- **A good eye in a head that exists:** `eye.fit` takes the old eye balls out of a head and puts in a ball with a cornea and the shade of the lids in
+  its vertex colours, a wet edge and a knob of flesh, for every level of detail, leaving the rest of the head as it is; `UzPainter.exe eye` paints
+  the maps ([docs/eye-fit.md](docs/eye-fit.md)).
 - **One material for several pieces:** `material.merge` joins pieces and materials into one mesh with one material, on one skeleton, with the old UV
   beside the new in the meshes of a plan from which `UzPainter.exe merge` paints the maps ([docs/material-merge.md](docs/material-merge.md)).
 - **Packer of UV islands:** `uv::pack_clusters` lays the islands of several sources, over all their levels of detail, into one sheet

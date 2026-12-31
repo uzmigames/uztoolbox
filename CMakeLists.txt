@@ -111,6 +111,7 @@ target_sources(uzasset_core PRIVATE src/bake.cpp)            # phase22 normal/AO
 target_sources(uzasset_core PRIVATE src/skin_trim.cpp)       # phase54 1.8 the bones a worn piece uses
 target_sources(uzasset_core PRIVATE src/uv_pack.cpp)         # the UV clusters of several materials and levels on one sheet
 target_sources(uzasset_core PRIVATE src/material_merge.cpp)  # several pieces and materials as one
+target_sources(uzasset_core PRIVATE src/eye_fit.cpp)         # an eye with a cornea put into a head
 target_sources(uzasset_core PRIVATE src/assembly.cpp)        # phase19 1.3 rigid assembly
 target_sources(uzasset_core PRIVATE src/rig.cpp)             # phase25 skeleton, weights, contacts
 target_sources(uzasset_core PRIVATE src/hair.cpp)            # phase24 curves to cards
@@ -159,6 +160,7 @@ target_sources(UzAsset3D PRIVATE src/ops_production.cpp)     # phase27 productio
 target_sources(UzAsset3D PRIVATE src/ops_delivery.cpp)       # phase26 1.1-1.2 delivery.consolidate
 target_sources(UzAsset3D PRIVATE src/ops_skin.cpp)           # phase54 1.8 skin.trim
 target_sources(UzAsset3D PRIVATE src/ops_material.cpp)       # material.merge
+target_sources(UzAsset3D PRIVATE src/ops_eye.cpp)            # eye.fit
 target_sources(UzAsset3D PRIVATE src/fbx_ops.cpp)            # phase31 export.fbx
 target_sources(UzAsset3D PRIVATE src/blend_ops.cpp)          # phase31 export.blend
 target_sources(UzAsset3D PRIVATE src/blend_import_ops.cpp)   # import.blend
@@ -412,6 +414,13 @@ if(BUILD_TESTING)
     target_compile_definitions(material_merge_tests PRIVATE NOMINMAX)
     add_test(NAME material_merge_tests COMMAND material_merge_tests)
     set_tests_properties(material_merge_tests PROPERTIES TIMEOUT 60)
+    add_executable(eye_fit_tests tests/eye_fit_tests.cpp)
+    target_link_libraries(eye_fit_tests PRIVATE uzasset_core uzasset_third_party)
+    target_compile_options(eye_fit_tests PRIVATE ${UZASSET_WARNINGS})
+    target_include_directories(eye_fit_tests SYSTEM PRIVATE third_party)
+    target_compile_definitions(eye_fit_tests PRIVATE NOMINMAX)
+    add_test(NAME eye_fit_tests COMMAND eye_fit_tests)
+    set_tests_properties(eye_fit_tests PROPERTIES TIMEOUT 120)
     add_executable(fbx_tests tests/fbx_tests.cpp)
     target_link_libraries(fbx_tests PRIVATE uzasset_core uzasset_third_party)
     target_compile_options(fbx_tests PRIVATE ${UZASSET_WARNINGS})
@@ -560,6 +569,9 @@ if(BUILD_TESTING AND POWERSHELL_EXECUTABLE)
     add_test(NAME ops_material_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_material_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:material_merge_tests>)
     set_tests_properties(ops_material_integration PROPERTIES TIMEOUT 120)
+    add_test(NAME ops_eye_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/ops_eye_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:eye_fit_tests>)
+    set_tests_properties(ops_eye_integration PROPERTIES TIMEOUT 120)
     add_test(NAME fbx_ops_integration COMMAND "${POWERSHELL_EXECUTABLE}" -NoProfile
         -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/fbx_ops_tests.ps1" -Exe $<TARGET_FILE:UzAsset3D> -Fixture $<TARGET_FILE:fbx_tests>)
     set_tests_properties(fbx_ops_integration PROPERTIES TIMEOUT 120)

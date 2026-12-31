@@ -211,6 +211,7 @@ A report is a measurement. It does not say that a model looks good; a person sti
 | **Equipment** | `fit.ties`, `fit.shape` | One mesh on every body, as files and as morphs; needs a fitting body with the same points on each ([details](docs/fitting.md)) |
 | **Bones of a piece** | `skin.trim` | A worn piece with only the bones it uses, the same in every level; the bones of an outfit joined by name ([details](docs/skin-trim.md)) |
 | **One material** | `material.merge` | Several pieces and materials as one mesh with one material; FBX and `.uzsource` only; the maps are painted by UzPainter ([details](docs/material-merge.md)) |
+| **Eyes** | `eye.fit` | The old ball of each eye out; a ball with a cornea, a wet edge and a knob of flesh in, on every level; binary FBX only; the maps are painted by UzPainter ([details](docs/eye-fit.md)) |
 | **Bake** | `bake.normal_ao`, `bake.maps`, `bake.maps_cage` | CPU only; 16-bit PNG, no EXR ([details](docs/bake.md)) |
 | **References and assembly** | `references.readiness`, `assembly.measure`, `assembly.apply`, `assembly.evidence` | Rigid placement only ([details](docs/assembly.md)) |
 | **Hair** | `hair.atlas`, `hair.cards`, `hair.lod`, `hair.cards_glb`, `hair.cards_skinned_glb`, `hair.motion`, `hair.contracts` | Cards only; groom export is refused as not implemented ([details](docs/hair.md)) |
