@@ -28,8 +28,8 @@ struct ArmourSet {
     struct Bone { std::string name; Rigid from_rest; };        // from the pose it is bound in into its own axes
     struct Helper { int bone = 0, parent = 0, of = 0; Vec3 at, along; bool roll = true; float share[3]{}, least[3]{}, most[3]{}; };   // a share of the turn of `of` against `parent`; without roll only its swing
     struct Hang { int bone = 0, parent = 0; Vec3 at; float share = 1, most = 1; };                                                  // goes back to upright by a share
-    struct Column { std::vector<int> bones; std::vector<Vec3> points; std::vector<float> free; };   // one point more than bones: the hem. free: how far each point may go from its place on the parent, metres; empty: any way
-    struct Flap { int parent = 0; std::vector<Column> columns; };          // a sheet of cloth between chains that hang side by side
+    struct Column { std::vector<int> bones; std::vector<Vec3> points; std::vector<float> free, leans; };   // one point more than bones: the hem. free: how far each point may go from its place on the parent, metres; empty: any way. leans: share by which its place goes along with the bone `with` of the sheet
+    struct Flap { int parent = 0; std::vector<Column> columns; std::vector<std::string> lies_on; float drive = 0, damping = -1; int with = -1; };   // a sheet of cloth between chains that hang side by side. lies_on: bones of the only rounds it meets (a collar over the shoulders): its limits are its own, no painted map is asked; empty: all. drive: share of the way back to its place in a 60th of a second; damping per second
     struct Round { std::string bone; Vec3 from, to; float radius = 0; };   // in the axes of the bone
     struct Arm { std::string arm; int bone = 0; Rigid at; std::size_t first = 0, count = 0, round = 0, rounds = 0; };   // what the hands can take: the weapon; where it is worn, as the set is bound; its part of `drawn` and of `rounds`
     std::vector<Bone> bones;
@@ -76,7 +76,7 @@ public:
     std::vector<Vec3> cloth(std::size_t flap) { std::vector<Vec3> out; for (std::size_t i = 0; i < cloths_[flap].count(); ++i) out.push_back({cloths_[flap].points()[i].x, cloths_[flap].points()[i].y, cloths_[flap].points()[i].z}); return out; }   // its points as they lie now, a row after the other from the top
 
 private:
-    struct State { std::vector<Rigid> parents; std::vector<std::pair<Vec3, Vec3>> rounds; };
+    struct State { std::vector<Rigid> parents, with; std::vector<std::pair<Vec3, Vec3>> rounds; };
     void aim(const State& state, std::size_t flap, Cloth::Pose& pose) const;
     void step(const State& to, const Vec3& wind);
     void carry(const State& to);                               // the cloth goes along as it is
@@ -96,6 +96,7 @@ private:
     bool changed_ = false;                                     // one was taken or came back since the cloth moved last
     Rigid place_;
     std::vector<Matrix34> matrices_;
+    std::vector<std::vector<float>> leans_;                    // of the points of each cloth; empty: they stay with the parent
     std::vector<std::vector<Vec3>> rest_;                      // the points of each cloth, a fine net between those of the chains
     std::vector<Cloth> cloths_;
     std::vector<Cloth::Pose> aimed_;

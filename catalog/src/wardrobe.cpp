@@ -108,11 +108,14 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         }
         for (const auto& h : list("hangs")) o.hangs.push_back({bone(h.at("bone")), bone(h.at("parent")), vec(h.at("at")), h.at("share"), h.at("most").get<float>() * kDegree});
         for (const auto& s : list("sheets")) {
-            ArmourSet::Flap flap{bone(s.at("parent"))};
+            ArmourSet::Flap flap{bone(s.at("parent")), {}, s.value("lies_on", std::vector<std::string>{}), s.value("drive", 0.f), s.value("damping", -1.f), s.contains("with") ? bone(s.at("with")) : -1};
             for (const auto& c : s.at("columns")) {
                 ArmourSet::Column column;
                 for (const auto& b : c.at("bones")) column.bones.push_back(bone(b));
                 for (const auto& p : c.at("points")) column.points.push_back(vec(p));
+                column.free = c.value("free", column.free), column.leans = c.value("leans", column.leans);
+                if (column.leans.size() != (flap.with < 0 ? 0 : column.points.size())) throw std::runtime_error("a sheet that leans says by how much at every point of its chains");
+                if (!column.free.empty() && column.free.size() != column.points.size()) throw std::runtime_error("a chain has a limit for every point");
                 if (column.bones.empty() || column.points.size() != column.bones.size() + 1) throw std::runtime_error("a chain has one point more than bones");
                 if (!flap.columns.empty() && flap.columns[0].points.size() != column.points.size()) throw std::runtime_error("the chains of a sheet are of one length");
                 flap.columns.push_back(std::move(column));
@@ -231,17 +234,19 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
             const std::size_t c = std::min(x / kFine, flap.columns.size() - 2);
             return mix(along(c), along(c + 1), static_cast<float>(x - c * kFine) / kFine);
         };
-        const auto free = [&](std::size_t x, std::size_t y) {
-            const auto along = [&](std::size_t c) { const auto& p = flap.columns[c].free; if (p.empty()) return kFree; const std::size_t r = std::min(y / kFine, p.size() - 2); return std::lerp(p[r], p[r + 1], static_cast<float>(y - r * kFine) / kFine); };
+        const auto share = [&](auto of, float none, std::size_t x, std::size_t y) {
+            const auto along = [&](std::size_t c) { const auto& p = flap.columns[c].*of; if (p.empty()) return none; const std::size_t r = std::min(y / kFine, p.size() - 2); return std::lerp(p[r], p[r + 1], static_cast<float>(y - r * kFine) / kFine); };
             const std::size_t c = std::min(x / kFine, flap.columns.size() - 2);
             return std::lerp(along(c), along(c + 1), static_cast<float>(x - c * kFine) / kFine);
         };
         Sheet s;
         std::vector<Vec3> rest;
+        std::vector<float> leans;
         for (std::size_t y = 0; y < high; ++y) for (std::size_t x = 0; x < wide; ++x) {
             rest.push_back(at(x, y));
             s.points.push_back(float3(rest.back()));
-            s.max_distance.push_back(y ? free(x, y) : 0);
+            s.max_distance.push_back(y ? share(&ArmourSet::Column::free, kFree, x, y) : 0);
+            if (flap.with >= 0) leans.push_back(share(&ArmourSet::Column::leans, 0.f, x, y));
             if (!x || !y) continue;
             const auto i = static_cast<std::uint32_t>(y * wide + x), up = i - static_cast<std::uint32_t>(wide);
             for (const auto corner : {up - 1, i - 1, i, up - 1, i, up}) s.triangles.push_back(corner);
@@ -254,6 +259,8 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
         s.mass = o.mass, s.friction = o.friction, s.thickness = o.thickness, s.damping = o.damping, s.substeps = o.substeps;
         cloths_.emplace_back(s);
         reach_.push_back(s.max_distance);
+        leans_.push_back(std::move(leans));
+        if (!flap.lies_on.empty()) cloths_.back().motion({}, {}, 0, 1, std::vector<float>(rest.size(), flap.drive), std::vector<float>(rest.size(), flap.damping));
         Cloth::Pose hangs;
         for (const auto& p : rest) hangs.at.push_back(mass_of(p));
         cloths_.back().posed(hangs);
@@ -283,6 +290,7 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
 std::size_t Dressed::wide(std::size_t flap) const { return (outfit_->flaps[flap].columns.size() - 1) * kFine + 1; }
 
 void Dressed::motion(std::size_t flap, std::vector<float> reach, const std::vector<float>& inward, float ball, const std::vector<float>& drive, const std::vector<float>& damping) {
+    if (!outfit_->flaps[flap].lies_on.empty()) return;
     const auto& free = free_[flap];
     reach.resize(free.size(), kFree);
     for (std::size_t i = 0; i < free.size(); ++i) reach[i] = std::min(free[i], std::max(0.f, reach[i]));
@@ -293,11 +301,14 @@ void Dressed::motion(std::size_t flap, std::vector<float> reach, const std::vect
 void Dressed::aim(const State& state, std::size_t flap, Cloth::Pose& pose) const {
     const auto& o = *outfit_;
     pose.at.clear(), pose.from.clear(), pose.to.clear();
-    for (const auto& p : rest_[flap]) {
+    const auto& only = o.flaps[flap].lies_on;
+    for (std::size_t i = 0; i < rest_[flap].size(); ++i) {
+        const auto& p = rest_[flap][i];
         // The place a point is held to gives way to the animal and lies on top of it. Held inside it, as under a shield on his back that reaches down to the saddle,
         // the cloth could not be pushed out, because what holds it has the last word, and what hung from it stayed there in a heap.
         Vec3 at = state.parents[flap] * p;
-        for (int again = 0; again < 2; ++again) for (std::size_t r = 0; r < o.mount_rounds.size(); ++r) {
+        if (!leans_[flap].empty()) at = mix(at, state.with[flap] * p, leans_[flap][i]);
+        for (int again = 0; again < 2 && only.empty(); ++again) for (std::size_t r = 0; r < o.mount_rounds.size(); ++r) {
             const auto& [from, to] = state.rounds[o.rounds.size() + r];
             const Vec3 axis = to - from, on = from + axis * std::clamp(dot(at - from, axis) / std::max(dot(axis, axis), 1e-12f), 0.f, 1.f);
             const float out = o.mount_rounds[r].radius + o.thickness, beside = std::hypot(at.x - on.x, at.z - on.z);
@@ -305,7 +316,10 @@ void Dressed::aim(const State& state, std::size_t flap, Cloth::Pose& pose) const
         }
         pose.at.push_back(mass_of(at));
     }
-    for (const auto& [from, to] : state.rounds) pose.from.push_back(float3(from)), pose.to.push_back(float3(to));
+    for (std::size_t r = 0; r < state.rounds.size(); ++r) {
+        const bool meets = only.empty() || (r < o.rounds.size() && std::ranges::find(only, o.rounds[r].bone) != only.end());
+        pose.from.push_back(meets ? float3(state.rounds[r].first) : DirectX::XMFLOAT3{0, -1e3f, 0}), pose.to.push_back(meets ? float3(state.rounds[r].second) : DirectX::XMFLOAT3{0, -1e3f, 0});   // the others: far away
+    }
     cloths_[flap].posed(pose);
 }
 
@@ -327,16 +341,19 @@ void Dressed::step(const State& to, const Vec3& wind) {
     Cloth::Pose next;
     for (std::size_t f = 0; f < cloths_.size(); ++f) {
         const Rigid by = to.parents[f] * held_.parents[f].back();
+        const Rigid with = to.with[f] * held_.with[f].back();
         auto& points = cloths_[f].points();
         for (std::size_t i = 0; i < cloths_[f].count(); ++i) {
             auto& p = points[i];
             if (p.w <= 0) continue;
-            const Vec3 at{p.x, p.y, p.z}, moved = mix(at, by * at, seated_ ? 0 : outfit_->along);   // on an animal it flies as the air takes it
+            const Vec3 at{p.x, p.y, p.z};
+            Vec3 moved = mix(at, by * at, seated_ ? 0 : outfit_->along);   // on an animal it flies as the air takes it
+            if (!leans_[f].empty()) moved = mix(moved, with * at, leans_[f][i]);   // a plate that swings up takes along what lies on it, instead of passing through
             p.x = moved.x, p.y = moved.y, p.z = moved.z;
         }
         aim(to, f, next);
-        cloths_[f].backstop = cloths_[f].driven = !seated_;   // on an animal the cloth lies behind him, not where the clip has it
-        if (lay_ && seated_ && outfit_->laid > 0) lay(f, next, to.parents[f]);
+        cloths_[f].backstop = cloths_[f].driven = !seated_ || !outfit_->flaps[f].lies_on.empty();   // on an animal the cloth lies behind him, not where the clip has it
+        if (lay_ && seated_ && outfit_->laid > 0 && outfit_->flaps[f].lies_on.empty()) lay(f, next, to.parents[f]);
         cloths_[f].step(aimed_[f], next, float3(air), 0, clock_, 0);
         std::swap(aimed_[f], next);
     }
@@ -413,7 +430,7 @@ void Dressed::fall(const State& now, float seconds, const Vec3& wind) {
     }
     const auto on_the_way = [&](float t) {
         State to = now;
-        for (std::size_t i = 0; i < to.parents.size(); ++i) to.parents[i] = {mix(last_.parents[i].turn, now.parents[i].turn, t), mix(last_.parents[i].at, now.parents[i].at, t)};
+        for (std::size_t i = 0; i < to.parents.size(); ++i) for (auto part : {&State::parents, &State::with}) (to.*part)[i] = {mix((last_.*part)[i].turn, (now.*part)[i].turn, t), mix((last_.*part)[i].at, (now.*part)[i].at, t)};
         for (std::size_t i = 0; i < to.rounds.size(); ++i) to.rounds[i] = {mix(last_.rounds[i].first, now.rounds[i].first, t), mix(last_.rounds[i].second, now.rounds[i].second, t)};
         return to;
     };
@@ -484,7 +501,7 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
     }
     if (!cloths_.empty()) {
         State now;
-        for (const auto& f : o.flaps) now.parents.push_back(worn_[f.parent]);
+        for (const auto& f : o.flaps) now.parents.push_back(worn_[f.parent]), now.with.push_back(worn_[f.with < 0 ? f.parent : f.with]);
         for (std::size_t i = 0; i < o.rounds.size(); ++i) {
             const Rigid at = round_of_[i] >= 0 ? Rigid{turns[round_of_[i]], places[round_of_[i]]} : worn_[round_own_[i]] * o.bones[round_own_[i]].from_rest.back();
             now.rounds.emplace_back(at * o.rounds[i].from, at * o.rounds[i].to);

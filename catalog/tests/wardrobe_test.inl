@@ -73,6 +73,29 @@ void test_wardrobe(const fs::path& work) {
     three.pose(stands, still, {}, 0, {}, 0);
     const Vec3 pushed = three.cloth(0)[4 * 3];
     CHECK(std::hypot(pushed.x + .1f, pushed.z + .19f) > .045f);
+    // A collar that names the rounds it lies on meets no other one, and goes no farther than its own limits.
+    const auto strays = [&](std::vector<std::string> on, std::vector<float> free, float drive) {
+        auto collar = std::make_shared<ArmourSet>(*plated);
+        collar->flaps[0].lies_on = std::move(on), collar->flaps[0].drive = drive;
+        for (auto& c : collar->flaps[0].columns) c.free = free;
+        Dressed worn(collar, s);
+        worn.pose(stands, still, {}, 0, {}, 0);
+        for (int i = 0; i < 60; ++i) worn.pose(stands, still, {}, 1 / 60.f, {}, 0);
+        return length(worn.cloth(0)[4 * 3] + Vec3{.1f, -1.f, .2f});                 // how far the hem of the left chain is from its place
+    };
+    CHECK(strays({"arm"}, {.1f, .1f, .1f}, .1f) < .01f);
+    CHECK(strays({"plate"}, {.1f, .1f, .1f}, .1f) > .03f);
+    CHECK(strays({"plate"}, {.01f, .01f, .01f}, .1f) < .015f);
+    // And its place goes along with the plate by its share.
+    auto leaning = std::make_shared<ArmourSet>(*plated);
+    leaning->flaps[0].lies_on = {"none"}, leaning->flaps[0].with = 2;
+    for (auto& c : leaning->flaps[0].columns) c.leans = {0, .5f, .5f}, c.free = {0, 0, 0};
+    Dressed leant(leaning, s);
+    Turned raised = still;
+    raised[2] = from_vector({0, 0, .2f});
+    leant.pose(stands, raised, {}, 0, {}, 0);
+    const Vec3 low{-.1f, 1.f, -.2f}, along = leant.worn(2) * low;
+    CHECK(length(along - low) > .02f && near_to(leant.cloth(0)[4 * 3], low + (along - low) * .5f, .002f));
     plated->rounds[0].bone = "nowhere";
     CHECK(told([&] { Dressed(plated, s); }));
 
