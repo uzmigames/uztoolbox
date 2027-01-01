@@ -5,6 +5,7 @@
 #include "figure.hpp"
 #include "motion.hpp"
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -30,7 +31,9 @@ struct ArmourSet {
     struct Column { std::vector<int> bones; std::vector<Vec3> points; std::vector<float> free; };   // one point more than bones: the hem. free: how far each point may go from its place on the parent, metres; empty: any way
     struct Flap { int parent = 0; std::vector<Column> columns; };          // a sheet of cloth between chains that hang side by side
     struct Round { std::string bone; Vec3 from, to; float radius = 0; };   // in the axes of the bone
+    struct Arm { std::string arm; int bone = 0; Rigid at; std::size_t first = 0, count = 0, round = 0, rounds = 0; };   // what the hands can take: the weapon; where it is worn, as the set is bound; its part of `drawn` and of `rounds`
     std::vector<Bone> bones;
+    std::vector<Arm> arms;
     std::vector<Helper> helpers;
     std::vector<Hang> hangs;
     std::vector<Flap> flaps;
@@ -47,6 +50,7 @@ struct ArmourSet {
     std::vector<int> drawn;                                    // the bones as its vertices count them, into `bones`
 };
 std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb);   // with the .json beside it; throws std::runtime_error
+Matrix34 rows(const Rigid& r);
 std::vector<std::uint32_t> skin_left(const ArmourSet& outfit, const std::vector<std::uint32_t>& body);   // indices; throws when it was made for another body
 
 class Dressed {   // one that wears it
@@ -55,6 +59,10 @@ public:
     struct Place { Vec3 at; Quat turn; };
     // The body stands so now, `seconds` after the last time. mount: where the bones of mount_rounds are, empty: none. wind: metres a second.
     void pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);
+    // A piece that the hands can take: where it is worn while the body stands so; null: this set has no place for it. What is taken is not shown there, and the cloth does not feel it.
+    const Rigid* place(const std::string& arm, const Joints& places, const Turned& turns);
+    void take(const std::vector<std::string>& arms);
+    void lean(const std::string& arm, const std::array<float, 4>& by);   // a hand leans what the piece lies in: HandOver::home
     void start_again() { fresh_ = true, seated_ = false; }
     // On an animal: the cloth is laid out behind him once, as one does who sits down on it, and stays there. behind: to the tail of the animal; his own back still shows to the side when he comes down on the saddle.
     void seat(bool on, const Vec3& behind = {}) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false, lay_ = true; seated_ = on, behind_ = behind; }
@@ -81,7 +89,12 @@ private:
     std::vector<Slit> slits_;
     std::vector<std::vector<float>> reach_, free_;             // how far each point of a cloth may go from its place; and as the set itself says
     std::vector<float> outward_;                               // of each cloth: 1 or -1, the side of its normal that looks away from the body
+    void bodily(const Joints& places, const Turned& turns);    // what follows the body alone: its own bones and the helpers
     std::vector<Rigid> worn_;
+    std::vector<std::array<float, 4>> lean_;                   // of each of its arms
+    std::vector<char> taken_;                                  // of each of its arms
+    bool changed_ = false;                                     // one was taken or came back since the cloth moved last
+    Rigid place_;
     std::vector<Matrix34> matrices_;
     std::vector<std::vector<Vec3>> rest_;                      // the points of each cloth, a fine net between those of the chains
     std::vector<Cloth> cloths_;

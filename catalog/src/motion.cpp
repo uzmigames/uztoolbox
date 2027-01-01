@@ -121,6 +121,23 @@ void read_moves(const std::filesystem::path& file, Moves& m) {
             if (m.clip(i.id)) throw wrong("has a second clip called " + i.id);
             if (i.path.size() == 1) i.path.push_back(i.path[0]);
             if (const auto marks = c.find("marks"); marks != c.end()) for (const auto& [mark, at] : marks->items()) if (at.is_number()) i.marks.emplace_back(mark, at.get<float>());
+            if (const auto arms = c.find("arms"); arms != c.end()) for (const auto& a : *arms) {
+                HandOver h;
+                const auto piece = a.at("piece").get<std::string>(), to = a.at("to").get<std::string>();
+                if (piece != "weapon" && piece != "offhand") throw std::runtime_error(i.id + " hands over \"" + piece + "\", which is neither weapon nor offhand");
+                if (to != "hand" && to != "worn" && to != "free") throw std::runtime_error(i.id + " hands a piece over to \"" + to + "\", which is neither hand nor worn nor free");
+                h.piece = piece == "offhand";
+                h.to = to == "hand" ? HandOver::To::Hand : to == "worn" ? HandOver::To::Worn : HandOver::To::Free;
+                h.at = a.at("at");
+                h.lead = a.value("lead", h.to == HandOver::To::Free ? 0.f : h.lead), h.reach = a.value("reach", h.reach);
+                if (const auto track = a.find("track"); track != a.end()) for (const auto& k : *track) h.track.emplace_back(Vec3{k.at(0), k.at(1), k.at(2)}, unit(Quat{k.at(3), k.at(4), k.at(5), k.at(6)}));
+                h.rail = h.track.empty() ? a.value("rail", h.rail) : static_cast<float>(h.track.size() - 1) / kMotionRate;
+                if (h.to == HandOver::To::Free && h.track.empty()) throw std::runtime_error(i.id + " lets a piece go without saying where it goes");
+                if (const auto lean = a.find("lean"); lean != a.end()) for (std::size_t k = 0; k < 4 && k < lean->size(); ++k) h.home[k] = h.leave[k] = lean->at(k);
+                if (const auto leave = a.find("leave"); leave != a.end()) for (std::size_t k = 0; k < 4 && k < leave->size(); ++k) h.leave[k] = leave->at(k);
+                i.arms.push_back(std::move(h));
+            }
+            std::ranges::stable_sort(i.arms, {}, &HandOver::at);
             if (const auto w = c.find("weapons"); w != c.end()) i.weapons = words(*w);
             i.all = c.dump();
             m.clips.push_back(std::move(i));
@@ -490,6 +507,33 @@ void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, 
     turns[a] = foot;
     places[b] = end + foot * s.place[b];
     turns[b] = foot * toes;
+}
+
+void reach_arm(const Skeleton& s, int side, const Vec3& wrist, const Quat& hand, Joints& places, Turned& turns) {
+    const std::string end = side ? "_r" : "_l";
+    const int h = s.bone("upperarm" + end), k = s.bone("lowerarm" + end), a = s.bone("hand" + end);
+    const float upper = length(s.place[k]), lower = length(s.place[a]);
+    const Vec3 to = wrist - places[h], was = unit(places[a] - places[h]);
+    const float far_off = std::max(length(to), 1e-4f), d = std::clamp(far_off, std::abs(upper - lower) + .01f, (upper + lower) * kReach);
+    const Vec3 way = to * (1 / far_off);
+    Vec3 pole = between(was, way) * (places[k] - places[h]);   // the elbow keeps its side
+    pole = unit(pole - way * dot(pole, way));
+    const float c = std::clamp((upper * upper + d * d - lower * lower) / (2 * upper * d), -1.f, 1.f);
+    const Vec3 elbow = places[h] + way * (upper * c) + pole * (upper * std::sqrt(1 - c * c)), ends = places[h] + way * d;
+    const Turned before = turns;
+    turns[h] = between(places[k] - places[h], elbow - places[h]) * turns[h];
+    turns[k] = between(places[a] - places[k], ends - elbow) * turns[k];
+    turns[a] = hand;
+    std::vector<char> moved(s.names.size());
+    moved[h] = 1;
+    for (std::size_t i = h + 1; i < s.names.size(); ++i) {   // parents come first
+        const int p = s.parent[i];
+        if (p < 0 || !moved[p]) continue;
+        moved[i] = 1;
+        places[i] = places[p] + turns[p] * s.place[i];
+        if (static_cast<int>(i) != k && static_cast<int>(i) != a) turns[i] = turns[p] * (back(before[p]) * before[i]);
+    }
+    dress(s, places, turns);
 }
 
 void skin(const Skeleton& s, const Joints& places, const Turned& turns, std::vector<Matrix34>& out) {

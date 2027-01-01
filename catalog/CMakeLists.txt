@@ -135,7 +135,7 @@ endif()
 add_custom_target(catalog_version COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" VERBATIM)
 add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/tailor.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/stage_light.cpp
-    src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/arms.cpp src/wardrobe.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
+    src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/arms.cpp src/handover.cpp src/wardrobe.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(catalog_core SYSTEM PUBLIC ../third_party PRIVATE ${MESHOPT})
@@ -268,6 +268,10 @@ if(BUILD_TESTING)
     add_executable(rein_probe EXCLUDE_FROM_ALL tests/rein_probe.cpp)   # the riding ground without a window, for whoever changes a rein or the clips
     target_link_libraries(rein_probe PRIVATE catalog_core)
     target_compile_options(rein_probe PRIVATE ${WARNINGS})
+    add_executable(handover_tests tests/handover_tests.cpp)
+    target_link_libraries(handover_tests PRIVATE catalog_core)
+    target_compile_options(handover_tests PRIVATE ${WARNINGS})
+    add_test(NAME handover_tests COMMAND handover_tests)
     add_executable(rein_tests tests/rein_tests.cpp)
     target_link_libraries(rein_tests PRIVATE catalog_core)
     target_compile_options(rein_tests PRIVATE ${WARNINGS})

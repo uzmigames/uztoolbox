@@ -238,13 +238,13 @@ Hands hands_for(const std::vector<std::string>& made_for, Hands hands, const std
     return hands;
 }
 
-void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, float weight, BodyPose& pose) {
+void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, const std::array<float, 2>& weight, BodyPose& pose) {
     const auto lay = [&](const std::string& hold, const char* from, float much) {
         if (const auto* clip = hold.empty() || much <= 0 ? nullptr : moves.clip(hold)) lay_over(s, s.bone(from), moves.pose(*clip, 0), much, pose);
     };
-    lay(held.hold, "clavicle_r", held.hands > 1 ? weight : weight * .85f);
-    if (held.hands > 1) lay(held.hold, "clavicle_l", weight);
-    else lay(held.offhand_hold, "clavicle_l", weight * .85f);
+    lay(held.hold, "clavicle_r", held.hands > 1 ? weight[0] : weight[0] * .85f);
+    if (held.hands > 1) lay(held.hold, "clavicle_l", weight[0]);
+    else lay(held.offhand_hold, "clavicle_l", weight[1] * .85f);
 }
 
 void check_bones(const Skeleton& s, const std::vector<Arm>& arms) {
@@ -255,8 +255,8 @@ void check_bones(const Skeleton& s, const std::vector<Arm>& arms) {
     }
 }
 
-void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, Joints& places, Turned& turns) {
-    if (fingers.empty()) return;
+void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, Joints& places, Turned& turns, float much) {
+    if (fingers.empty() || much <= 0) return;
     std::vector<const Quat*> given(s.names.size());
     for (const auto& [bone, q] : fingers) given[s.bone(bone)] = &q;
     std::vector<char> moved(s.names.size());
@@ -266,18 +266,17 @@ void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, 
         if (p < 0 || (!given[i] && !moved[p])) continue;
         moved[i] = 1;
         places[i] = places[p] + turns[p] * s.place[i];
-        turns[i] = turns[p] * (given[i] ? *given[i] : back(before[p]) * before[i]);
+        const Quat own = back(before[p]) * before[i];
+        turns[i] = turns[p] * (!given[i] ? own : much < 1 ? mix(own, *given[i], much) : *given[i]);
     }
     for (const auto& [bone, of] : s.follow) { places[bone] = places[of]; turns[bone] = turns[of]; }
 }
 
-Matrix34 arm_place(const Skeleton& s, const Arm& arm, const std::string& body, const Joints& places, const Turned& turns) {
+Arm::At arm_at(const Skeleton& s, const Arm& arm, const std::string& body, const Joints& places, const Turned& turns) {
     const int bone = s.bone(arm.bone);
     const auto own = arm.at.find(body);
     const auto& at = own != arm.at.end() ? own->second : arm.at.begin()->second;
-    const Quat q = turns[bone] * at.q;
-    const Vec3 t = places[bone] + turns[bone] * at.p, x = q * Vec3{1, 0, 0}, y = q * Vec3{0, 1, 0}, z = q * Vec3{0, 0, 1};
-    return {{{x.x, y.x, z.x, t.x}, {x.y, y.y, z.y, t.y}, {x.z, y.z, z.z, t.z}}};
+    return {places[bone] + turns[bone] * at.p, turns[bone] * at.q};
 }
 
 }  // namespace catalog

@@ -474,6 +474,8 @@ void MovesRoom::run_up() {
         const Root way = on_its_way_ ? library_->moves.way(led ? *led : clip, led ? legs_at_ : at_) : Root{};
         stand_body(library_->skeleton, {way.x, 0, way.z}, looking(way.look), pose_now(), places_, turns_);
         since_ = 1 / kMotionRate;
+        std::vector<Arena::Shown> held;
+        hold_arms(held);
         wear(wind_of_clip());
     }
     at_ = at, legs_at_ = legs_at, since_ = 1 / kMotionRate;
@@ -481,12 +483,29 @@ void MovesRoom::run_up() {
 
 void MovesRoom::hold_arms(std::vector<Arena::Shown>& shown) {
     const Arm* held[] = {arm(false), arm(true)};
-    for (const auto* a : held) if (a) if (const auto f = a->fingers.find(body_shown_); f != a->fingers.end()) lay_fingers(library_->skeleton, f->second, places_, turns_);
+    const auto& s = library_->skeleton;
+    const Rigid root{turns_[0], places_[0]};
+    const bool worn = armoured();
+    std::vector<std::string> taken;
     for (int i = 0; i < 2; ++i) {
         if (!held[i]) continue;
-        held_at_[i] = {arm_place(library_->skeleton, *held[i], body_shown_, places_, turns_)};
+        const auto at = arm_at(s, *held[i], body_shown_, places_, turns_);
+        const Rigid in_hand{at.q, at.p};
+        const auto now = carries(i);
+        if (worn) dressed_->lean(held[i]->id, leaning(now));
+        const auto led = lead(now, in_hand, worn ? dressed_->place(held[i]->id, places_, turns_) : nullptr, root);
+        if (led.hand > 0 && held[i]->bone.starts_with("hand")) {   // the hand goes with the piece
+            const int hand = s.bone(held[i]->bone);
+            const Rigid to = led.at * in_hand.back() * Rigid{turns_[hand], places_[hand]};
+            reach_arm(s, held[i]->bone == "hand_r", mix(places_[hand], to.at, led.hand), mix(turns_[hand], to.turn, led.hand), places_, turns_);
+        }
+        if (const auto f = held[i]->fingers.find(body_shown_); f != held[i]->fingers.end()) lay_fingers(s, f->second, places_, turns_, led.closed);
+        if (!led.shown || led.worn) continue;
+        taken.push_back(held[i]->id);
+        held_at_[i] = {catalog::rows(led.at)};
         shown.push_back({"arm:" + held[i]->id, &held_at_[i], true});
     }
+    if (worn) dressed_->take(taken);
 }
 
 // The maps of a coat: first their files, then their pictures.
@@ -714,8 +733,18 @@ Held MovesRoom::held() const {
     Held h;
     if (const auto* a = arm(false)) h.weapon = a->id, h.hold = a->hold, h.hands = a->hands;
     if (const auto* a = arm(true)) h.offhand = a->id, h.offhand_hold = a->hold;
-    for (const auto& c : library_->moves.clips) if (!c.loop && !c.weapons.empty() && fits(c.weapons, hands_, arms_)) h.clips.push_back(c.id);
+    for (const auto& c : library_->moves.clips) {
+        if (c.loop || c.weapons.empty() || !fits(c.weapons, hands_, arms_)) continue;
+        if (c.arms.empty()) h.clips.push_back(c.id);
+        else if (const auto& a = c.arms.back(); a.to != HandOver::To::Free && a.piece == c.arms.front().piece)
+            if (auto& over = h.over[a.piece][a.to == HandOver::To::Worn]; over.empty()) over = c.id;
+    }
     return h;
+}
+
+Carried MovesRoom::carries(int piece) const {
+    if (mode_ == Mode::Game) return game_->carries()[piece];
+    return carried(&library_->moves.clips[clip_], piece, at_ / kMotionRate, HandOver::To::Hand);
 }
 
 // Hips and legs of the movement, the arms as they carry what lies in the hands, over it from the waist up the clip of the trunk: it comes and goes softly.
@@ -727,9 +756,12 @@ BodyPose MovesRoom::pose_now() {
     const auto& under = led ? *led : clip;
     auto pose = m.pose(under, led ? legs_at_ : at_);
     const auto holds = held();
-    if (under.weapons.empty() && !under.path[0].starts_with("Riding")) lay_holds(s, m, holds, 1, pose);
-    if (led && clip.id != holds.hold && clip.id != holds.offhand_hold)
-        lay_over(s, s.bone("spine_01"), m.pose(clip, at_), clip.loop ? 1 : smooth(at_ / 8) * smooth((clip.frames - 1 - at_) / 15), pose);
+    const std::array<HandOver::To, 2> places{carries(0).place, carries(1).place};
+    const auto in_hand = [&](int k) { return places[k] == HandOver::To::Hand ? 1.f : 0.f; };
+    if (under.weapons.empty() && !under.path[0].starts_with("Riding")) lay_holds(s, m, holds, {in_hand(0), in_hand(1)}, pose);
+    const float much = led && !clip.loop ? smooth(at_ / 8) * smooth((clip.frames - 1 - at_) / 15) : 1;
+    if (led && clip.id != holds.hold && clip.id != holds.offhand_hold) lay_over(s, s.bone("spine_01"), m.pose(clip, at_), much, pose);
+    lay_other(s, m, holds, clip, places, much, pose);
     if (fade_ > 0) {
         const float old = smooth(fade_ / kFade);
         if (!fade_all_) lay_over(s, s.bone("spine_01"), before_, old, pose);

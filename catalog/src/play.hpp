@@ -3,6 +3,7 @@
 #pragma once
 #include "arms.hpp"
 #include "blockout.hpp"
+#include "handover.hpp"
 #include "hang.hpp"
 #include "motion.hpp"
 
@@ -56,7 +57,12 @@ public:
     const Joints& places() const { return places_; }
     void tick(const Input& input, float seconds);      // one picture further; a long one in parts
 
-    void set_held(Held held) { held_ = std::move(held); }   // the arms carry it while the body moves; the script asks with anim.weapon()
+    void set_held(Held held) {
+        if (held.weapon != held_.weapon) lies_[0] = {};
+        if (held.offhand != held_.offhand) lies_[1] = {};
+        held_ = std::move(held);
+    }
+    const std::array<Carried, 2>& carries() const { return carries_; }   // the weapon and the off hand   // the arms carry it while the body moves; the script asks with anim.weapon()
 
     const std::string& error() const { return error_; }
     const Turned& turns() const { return turns_; }
@@ -101,7 +107,9 @@ private:
     float rate_ = 1;                           // of the clip that anim.play began
     std::vector<Layer> layers_;
     Held held_;
-    float holds_ = 1;                          // 0: a clip of its own plays on the whole body, or he rides
+    std::array<HandOver::To, 2> lies_{};     // where the last clip that spoke of it left each piece
+    std::array<Carried, 2> carries_;
+    std::array<float, 2> holds_{1, 1};                          // 0: a clip of its own plays on the whole body, or he rides
     Feet feet_;
     bool feet_on_ = true;                      // false: the body is as the clip says, whatever lies under it
     Blockout world_;

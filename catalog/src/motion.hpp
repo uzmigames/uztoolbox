@@ -45,6 +45,15 @@ inline Root moved(const Root& r, const Root& step) {   // the step as it is seen
 }
 struct BodyPose { Vec3 hip; std::array<Quat, kMoving> turn; std::array<float, 2> curl{}; };   // hip: the pelvis seen from the root; curl: how far each hand is closed, 0 to 1
 
+struct HandOver {   // a piece changes its place in a clip: Races/Animations/README.md, "arms"
+    enum class To { Hand, Worn, Free };
+    int piece = 0;                       // 0 the weapon, 1 the off hand
+    To to = To::Hand;
+    float at = 0;                        // the second of it
+    float rail = 0, lead = .12f, reach = .2f;   // seconds: on the line of the sheath or on the track, from the place or into it; between there and the hand; of the empty hand to the grip or from it
+    std::vector<std::pair<Vec3, Quat>> track;   // a frame each. Free: where it goes from then on, seen from the root, it stays at the last. Else the way from its place or to it, seen from there
+    std::array<float, 4> home{}, leave{};   // how the other hand leans the sheath: with the piece home in it, with its end in the mouth. Degrees its mouth goes to the front, to the middle of the body, round its own length; metres it is brought forward
+};
 struct ClipInfo {
     std::string id, title, take, source;
     std::vector<std::string> path;       // category, subcategory
@@ -52,6 +61,7 @@ struct ClipInfo {
     int first = 0, frames = 0;
     float speed = 0, way = 0, turn = 0, slip = 0;
     std::vector<std::pair<std::string, float>> marks;   // what happens in it and when, in seconds: "hit", "hands on the ledge"
+    std::vector<HandOver> arms;          // in the order of time
     std::vector<std::string> weapons;    // what it is made for: ids of weapons, kinds of them, "none" for bare hands; empty: a movement, with anything
     std::string all;                     // everything its maker wrote about it, as JSON: a script reads it (anim.info)
     float seconds() const { return frames / kMotionRate; }
@@ -109,6 +119,7 @@ void lay_over(const Skeleton& s, int from, const BodyPose& over, float weight, B
 void dress(const Skeleton& s, Joints& places, Turned& turns);          // twist and IK bones after the limbs were changed
 void bend_leg(const Skeleton& s, int side, const Vec3& ankle, const Quat& foot, Joints& places, Turned& turns);
 struct Matrix34 { float m[3][4]; };
+void reach_arm(const Skeleton& s, int side, const Vec3& wrist, const Quat& hand, Joints& places, Turned& turns);   // side: 0 the left one. The wrist to this place; what hangs on the arm goes along
 void skin(const Skeleton& s, const Joints& places, const Turned& turns, std::vector<Matrix34>& out);
 
 // What plays, and the way from one clip into the next: the new one starts at once, and the difference to what was shown fades (inertialization).

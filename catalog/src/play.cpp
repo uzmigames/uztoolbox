@@ -307,7 +307,7 @@ struct Bridge {   // the functions of the scripts; the Game is in the registry o
         for (const float x : {r.x, r.z, r.look}) lua_pushnumber(L, x);
         return 3;
     }
-    static int weapon(lua_State* L) {   // anim.weapon(): {weapon, offhand: ids, "" for none; hands; clips: made for it and played once}
+    static int weapon(lua_State* L) {   // anim.weapon(): {weapon, offhand: ids, "" for none; hands; clips: made for it and played once; drawn, offhand_drawn: it is in the hand; out, away, offhand_out, offhand_away: the clips that bring it there and back, "" without one}
         const auto& held = of(L).held_;
         lua_newtable(L);
         lua_pushstring(L, held.weapon.c_str()); lua_setfield(L, -2, "weapon");
@@ -316,6 +316,11 @@ struct Bridge {   // the functions of the scripts; the Game is in the registry o
         lua_newtable(L);
         for (std::size_t i = 0; i < held.clips.size(); ++i) { lua_pushstring(L, held.clips[i].c_str()); lua_rawseti(L, -2, static_cast<int>(i) + 1); }
         lua_setfield(L, -2, "clips");
+        const char* names[2][3] = {{"drawn", "out", "away"}, {"offhand_drawn", "offhand_out", "offhand_away"}};
+        for (int k = 0; k < 2; ++k) {
+            lua_pushboolean(L, !(k ? held.offhand : held.weapon).empty() && of(L).lies_[k] == HandOver::To::Hand); lua_setfield(L, -2, names[k][0]);
+            for (int to = 0; to < 2; ++to) { lua_pushstring(L, held.over[k][to].c_str()); lua_setfield(L, -2, names[k][to + 1]); }
+        }
         return 1;
     }
     static int now(lua_State* L) {   // anim.now(), anim.now("upper"): what plays there; an empty table when nothing does
@@ -848,16 +853,40 @@ void Game::place_body(float dt) {
     if (moved_far_ || !feet_on_) { feet_.forget(); moved_far_ = false; }
     if (!animator_->playing()) animator_->play(0, 2, true, 0, .1f);
     BodyPose pose = animator_->pose();
-    const int playing = animator_->frame();
-    const bool own = ride_.figure || std::ranges::any_of(moves_->clips, [&](const ClipInfo& c) { return !c.weapons.empty() && playing >= c.first && playing < c.first + c.frames; });
-    holds_ = std::clamp(holds_ + (own ? -dt : dt) / .2f, 0.f, 1.f);
-    lay_holds(*skeleton_, *moves_, held_, holds_ * holds_ * (3 - 2 * holds_), pose);
+    const auto clip_of = [&](const Animator& a) -> const ClipInfo* {
+        const auto it = std::ranges::find_if(moves_->clips, [now = a.frame()](const ClipInfo& c) { return now >= c.first && now < c.first + c.frames; });
+        return it == moves_->clips.end() ? nullptr : &*it;
+    };
+    const auto speaks_of = [](const ClipInfo* c, int piece) { return c && std::ranges::find(c->arms, piece, &HandOver::piece) != c->arms.end(); };
+    const auto hand_over = [&](const ClipInfo* clip, const Animator& a, float weight) {
+        for (int k = 0; k < 2; ++k) {
+            if (!speaks_of(clip, k)) continue;
+            carries_[k] = carried(clip, k, a.at() / kMotionRate, lies_[k]);
+            carries_[k].weight = weight;
+            if (carries_[k].place != HandOver::To::Free) lies_[k] = carries_[k].place;
+        }
+    };
+    const auto* playing = clip_of(*animator_);
+    const bool own = ride_.figure || (playing && !playing->weapons.empty());
+    carries_ = {Carried{lies_[0]}, Carried{lies_[1]}};
+    hand_over(playing, *animator_, 1);
+    std::array<float, 2> much{};
+    for (int k = 0; k < 2; ++k) {
+        const bool other = !ride_.figure && playing && !playing->arms.empty() && !speaks_of(playing, k);   // he draws the one and goes on carrying the other
+        holds_[k] = std::clamp(holds_[k] + ((own && !other) || lies_[k] != HandOver::To::Hand ? -dt : dt) / .2f, 0.f, 1.f);
+        much[k] = holds_[k] * holds_[k] * (3 - 2 * holds_[k]);
+    }
+    lay_holds(*skeleton_, *moves_, held_, much, pose);
     for (auto& l : layers_) {
         l.animator.step(dt, l.rate);
         if (!l.animator.loops() && l.animator.left() <= l.fade) l.goal = 0;
         l.weight = std::clamp(l.weight + (l.goal > l.weight ? dt : -dt) / l.fade, std::min(l.weight, l.goal), std::max(l.weight, l.goal));
         const float eased = l.weight * l.weight * (3 - 2 * l.weight);
         lay_over(*skeleton_, l.bone, l.animator.pose(), eased, pose);
+        if (const auto* clip = clip_of(l.animator)) {   // what plays on a part of the body speaks last
+            hand_over(clip, l.animator, eased);
+            lay_other(*skeleton_, *moves_, held_, *clip, lies_, eased, pose);
+        }
     }
     std::erase_if(layers_, [](const Layer& l) { return l.goal == 0 && l.weight == 0; });
     stand_body(*skeleton_, at_, looking(look_), pose, places_, turns_);

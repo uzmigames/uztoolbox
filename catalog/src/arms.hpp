@@ -4,6 +4,7 @@
 #include "motion.hpp"
 #include "picture.hpp"
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -41,11 +42,12 @@ struct Held {   // what lies in the hands while something else moves: the clips 
     std::string weapon, offhand, hold, offhand_hold;
     int hands = 1;
     std::vector<std::string> clips;          // made for this and played once: the attacks
+    std::array<std::array<std::string, 2>, 2> over;   // of the weapon and of the off hand: the clip that brings it out, the one that puts it away; "": none
 };
-void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, float weight, BodyPose& pose);   // the arms as they carry it, over a movement; with one hand it swings a little
+void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, const std::array<float, 2>& weight, BodyPose& pose);   // the arms as they carry it, over a movement; with one hand it swings a little
 
 void check_bones(const Skeleton& s, const std::vector<Arm>& arms);   // throws when one names a bone that is not there
-void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, Joints& places, Turned& turns);   // over the pose; the wrist stays
-Matrix34 arm_place(const Skeleton& s, const Arm& arm, const std::string& body, const Joints& places, const Turned& turns);   // in the world
+void lay_fingers(const Skeleton& s, const std::map<std::string, Quat>& fingers, Joints& places, Turned& turns, float much = 1);   // over the pose; the wrist stays
+Arm::At arm_at(const Skeleton& s, const Arm& arm, const std::string& body, const Joints& places, const Turned& turns);   // in the world
 
 }  // namespace catalog

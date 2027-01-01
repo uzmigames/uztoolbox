@@ -46,8 +46,8 @@ void test_arms(const fs::path& work) {
         const int hand = s.bone("hand_r"), one = s.bone("one_r"), two = s.bone("two_r"), left = s.bone("one_l");
         CHECK(about(length(places[hand] - as_it_was[hand]), 0) && about(length(places[left] - as_it_was[left]), 0) && about(turns[one].x, .7071f) && about(turns[hand].x, 0));
         CHECK(about(places[two].y, places[one].y, .001f) && about(std::abs(places[two].z - places[one].z), .05f, .001f));   // the next joint goes along
-        const auto at = arm_place(s, read[0], "Male", places, turns), hers = arm_place(s, read[0], "Female", places, turns);
-        CHECK(about(at.m[0][3] - places[hand].x, .1f) && about(hers.m[0][3] - places[hand].x, .05f));
+        const auto at = arm_at(s, read[0], "Male", places, turns), hers = arm_at(s, read[0], "Female", places, turns);
+        CHECK(about(at.p.x - places[hand].x, .1f) && about(hers.p.x - places[hand].x, .05f));
         bool told = false;
         try { check_bones(small_body(), read); } catch (const std::runtime_error&) { told = true; }
         CHECK(told);

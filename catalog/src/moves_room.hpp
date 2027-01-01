@@ -133,6 +133,7 @@ private:
     bool listed(const ClipInfo& clip) const;
     const ClipInfo* legs() const;              // the clip of the legs while they go apart
     Held held() const;
+    Carried carries(int piece) const;      // in the clip that is shown, or in the game
     BodyPose pose_now();
     void fade_from(bool whole);                // what is shown now leads over into what comes
     void to_the_hold();                        // when what plays does not go with what lies in the hands

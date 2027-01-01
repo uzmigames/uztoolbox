@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <numbers>
 #include <stdexcept>
 
 using namespace DirectX;
@@ -39,11 +40,14 @@ XMMATRIX matrix(const Rigid& r) {
     return XMMatrixRotationQuaternion(XMVectorSet(r.turn.x, r.turn.y, r.turn.z, r.turn.w)) * XMMatrixTranslation(r.at.x, r.at.y, r.at.z);
 }
 
+}  // namespace
+
 Matrix34 rows(const Rigid& r) {
     const Vec3 x = r.turn * Vec3{1, 0, 0}, y = r.turn * Vec3{0, 1, 0}, z = r.turn * Vec3{0, 0, 1};
     return {{{x.x, y.x, z.x, r.at.x}, {x.y, y.y, z.y, r.at.y}, {x.z, y.z, z.z, r.at.z}}};
 }
 
+namespace {
 // From two directions to two others: the first is met, the second as near as it can be.
 Quat turned(const Vec3& down, const Vec3& side, const Vec3& to_down, const Vec3& to_side) {
     const Vec3 d = unit(to_down);
@@ -118,8 +122,10 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         }
         for (auto [key, to] : {std::pair{"capsules", &o.rounds}, std::pair{"mount_capsules", &o.mount_rounds}})
             for (const auto& c : list(key)) to->push_back({c.at("bone"), vec(c.at("from")), vec(c.at("to")), c.at("radius")});
+        std::vector<std::tuple<std::string, std::size_t, std::size_t>> over;   // of each: its first round, and how many
         for (const auto& c : list("carried")) {   // what is worn over the cloth: it lies on it, and the part under it stays where it is held
             o.carries = true;
+            over.emplace_back(c.at("name").get<std::string>(), o.rounds.size(), c.at("capsules").size());
             for (const auto& r : c.at("capsules")) o.rounds.push_back({c.at("bone"), vec(r.at("from")), vec(r.at("to")), r.at("radius")});
             const auto free = c.at("free").get<std::vector<std::vector<std::vector<float>>>>();
             if (free.size() != o.flaps.size()) throw std::runtime_error("what is carried tells of every sheet");
@@ -151,6 +157,18 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         o.mesh = mesh_of(m, drawn, name);
         o.mesh.images = std::move(m.images);
         for (const auto& b : drawn) o.drawn.push_back(bone(m.nodes[b.node].name));
+        for (const auto& a : list("arms")) {
+            ArmourSet::Arm arm{a.at("arm"), bone(a.at("bone"))};
+            const auto& q = a.at("q");
+            arm.at = {unit(Quat{q.at(0), q.at(1), q.at(2), q.at(3)}), vec(a.at("p"))};
+            const auto slot = a.at("slot").get<std::string>();
+            const auto shows = std::ranges::find_if(m.draws, [&](const Draw& d) { return d.skin >= 0 && d.object >= 0 && m.objects[d.object].name == slot; });
+            if (shows == m.draws.end()) throw std::runtime_error("the set has no " + slot);
+            for (int s = 0; s < shows->skin; ++s) arm.first += m.skins[s].joints.size();   // mesh_of: the bones of all skins in one row
+            arm.count = m.skins[shows->skin].joints.size();
+            for (const auto& [called, first, count] : over) if (slot == "Slot_" + called) arm.round = first, arm.rounds = count;
+            o.arms.push_back(std::move(arm));
+        }
         for (const auto& t : list("motion")) {   // the map lies in the project, named from its root: the first folder above this file that has the first part of the name
             ArmourSet::Motion piece{t.at("material").get<std::string>()};
             const std::filesystem::path map = std::filesystem::u8path(t.at("map").get<std::string>());
@@ -203,6 +221,8 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
         if (round_of_.back() < 0 && round_own_.back() < 0) throw std::runtime_error("outfits: neither the body nor the set has the bone " + r.bone);
     }
     worn_.resize(o.bones.size());
+    taken_.resize(o.arms.size());
+    lean_.resize(o.arms.size());
     matrices_.resize(o.drawn.size());
     for (const auto& flap : o.flaps) {
         const std::size_t wide = (flap.columns.size() - 1) * kFine + 1, high = (flap.columns[0].points.size() - 1) * kFine + 1;
@@ -410,7 +430,26 @@ void Dressed::fall(const State& now, float seconds, const Vec3& wind) {
     last_ = now;
 }
 
-void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor) {
+const Rigid* Dressed::place(const std::string& arm, const Joints& places, const Turned& turns) {
+    const auto a = std::ranges::find(outfit_->arms, arm, &ArmourSet::Arm::arm);
+    if (a == outfit_->arms.end()) return nullptr;
+    bodily(places, turns);
+    return &(place_ = worn_[a->bone] * a->at);
+}
+
+void Dressed::take(const std::vector<std::string>& arms) {
+    for (std::size_t i = 0; i < taken_.size(); ++i) {
+        const char taken = std::ranges::find(arms, outfit_->arms[i].arm) != arms.end();
+        changed_ |= taken != taken_[i];
+        taken_[i] = taken;
+    }
+}
+
+void Dressed::lean(const std::string& arm, const std::array<float, 4>& by) {
+    if (const auto a = std::ranges::find(outfit_->arms, arm, &ArmourSet::Arm::arm); a != outfit_->arms.end()) lean_[static_cast<std::size_t>(a - outfit_->arms.begin())] = by;
+}
+
+void Dressed::bodily(const Joints& places, const Turned& turns) {
     const auto& o = *outfit_;
     for (std::size_t i = 0; i < worn_.size(); ++i) if (const int b = of_body_[i]; b >= 0) worn_[i] = Rigid{turns[b], places[b]} * o.bones[i].from_rest;
     for (const auto& h : o.helpers) {
@@ -421,7 +460,20 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
         for (int k = 0; k < 3; ++k) *part[k] = std::clamp(*part[k] * h.share[k], h.least[k], h.most[k]);
         const Quat own = from_vector(v);
         worn_[h.bone] = parent * Rigid{own, h.at - own * h.at};
+        for (std::size_t i = 0; i < lean_.size(); ++i) {
+            if (o.arms[i].bone != h.bone || lean_[i] == std::array<float, 4>{}) continue;
+            constexpr float kDegree = std::numbers::pi_v<float> / 180;
+            const auto& [ahead, inward, round, forward] = lean_[i];
+            const float side = h.at.x > 0 ? 1.f : -1.f;
+            const Quat by = about({1, 0, 0}, ahead * kDegree) * about({0, 0, side}, inward * kDegree) * about({0, side, 0}, round * kDegree);
+            worn_[h.bone] = worn_[h.bone] * Rigid{by, h.at + Vec3{0, 0, forward} - by * h.at};
+        }
     }
+}
+
+void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor) {
+    const auto& o = *outfit_;
+    bodily(places, turns);
     for (const auto& h : o.hangs) {
         const Rigid& parent = worn_[h.parent];
         Vec3 v = as_vector(between(parent.turn * Vec3{0, -1, 0}, {0, -1, 0})) * h.share;
@@ -437,16 +489,18 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
             const Rigid at = round_of_[i] >= 0 ? Rigid{turns[round_of_[i]], places[round_of_[i]]} : worn_[round_own_[i]] * o.bones[round_own_[i]].from_rest.back();
             now.rounds.emplace_back(at * o.rounds[i].from, at * o.rounds[i].to);
         }
+        for (std::size_t i = 0; i < taken_.size(); ++i) if (taken_[i]) for (std::size_t r = 0; r < o.arms[i].rounds; ++r) now.rounds[o.arms[i].round + r] = {{0, -1e3f, 0}, {0, -1e3f, 0}};   // far away
         const bool mounted = !mount.empty() && mount.size() == o.mount_rounds.size();
         for (std::size_t i = 0; i < o.mount_rounds.size(); ++i) {
             const Rigid at = mounted ? Rigid{mount[i].turn, mount[i].at} : Rigid{{0, 0, 0, 1}, {0, -1e3f, 0}};   // nothing under it: far away
             now.rounds.emplace_back(at * o.mount_rounds[i].from, at * o.mount_rounds[i].to);
         }
-        if (mounted != mounted_ && !fresh_) {   // it is there at once, and does not fly in from afar
+        if ((mounted != mounted_ || changed_) && !fresh_) {   // it is there at once, and does not fly in from afar
             last_.rounds = held_.rounds = now.rounds;
             for (std::size_t f = 0; f < cloths_.size(); ++f) aim(held_, f, aimed_[f]);
         }
         mounted_ = mounted;
+        changed_ = false;
         for (auto& c : cloths_) c.floor = floor, c.friction = seated_ ? std::max(o.friction, kOnAnimal) : o.friction;
         fall(now, seconds, wind);
         for (std::size_t f = 0; f < cloths_.size(); ++f) {
@@ -464,6 +518,7 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
         }
     }
     for (std::size_t i = 0; i < matrices_.size(); ++i) matrices_[i] = rows(worn_[o.drawn[i]]);
+    for (std::size_t i = 0; i < taken_.size(); ++i) if (taken_[i]) std::fill_n(matrices_.begin() + static_cast<std::ptrdiff_t>(o.arms[i].first), o.arms[i].count, Matrix34{});
 }
 
 }  // namespace catalog
