@@ -408,6 +408,14 @@ Composer::Asked Composer::DrawFooter(App& app, Assistant& assistant, ImVec2 corn
     }
     ImGui::SameLine();
     if (FooterButton("slash", icon::kSquareSlash, "Show command menu (/)", true)) OpenList(assistant, "/");
+    if (app.askPicture) {
+        ImGui::SameLine();
+        if (FooterButton("camera", icon::kCamera, "Picture of the view (F7)", true)) app.askPicture(false);
+        if (app.hasClip && app.hasClip()) {
+            ImGui::SameLine();
+            if (FooterButton("strip", icon::kImage, "Strip of the clip round this moment (Shift+F7)", true)) app.askPicture(true);
+        }
+    }
     ImGui::SameLine(0, Px(metric::kMargin));
     if (ModelPill(ModelName(assistant)) || std::exchange(m_opensModel, false)) ImGui::OpenPopup("##model");
     DrawModelMenu(assistant, corner, width);

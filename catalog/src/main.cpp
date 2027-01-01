@@ -69,13 +69,14 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
+    static const std::set<std::string> valued{"cloth-motion", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
         plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
         std::string name = list[i];
         if (!name.starts_with("--")) throw std::runtime_error("unexpected argument " + name);
         name.erase(0, 2);
+        if (name.starts_with("agent-") && i + 1 < list.size()) { out.values[name] = list[++i]; continue; }   // of the assistant, in runs that nobody sees
         if (plain.contains(name)) out.values[name] = "1";
         else if (valued.contains(name) && i + 1 < list.size()) out.values[name] = list[++i];
         else throw std::runtime_error("unknown or incomplete option --" + name);
@@ -160,6 +161,13 @@ int moves_live(App& app, MovesRoom& room, const Arguments& a, int width, int hei
     return 0;
 }
 
+// --agent-say WORDS --agent-program FILE [--agent-wait SECONDS] beside a picture: the column of the assistant is in it, with the answer of that program.
+void tell_agent(App& app, const Arguments& a) {
+    if (!a.has("agent-program")) return;
+    app.agent_say(a.get("agent-say"), std::stod(a.get("agent-wait", "0")));
+    std::printf("%s\n", app.agent_state().c_str());
+}
+
 int moves_picture(App& app, const Arguments& a, int width, int height) {
     app.show_area(kAreas[1]);
     app.show_moves(true);
@@ -172,6 +180,7 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
     if (a.has("mount")) room.ride_with(ride_of(a.get("mount").substr(0, a.get("mount").find(','))));
     if (a.has("ground")) room.set_ground(a.get("ground"));
     if (a.has("weapon") || a.has("offhand") || a.has("body") || a.has("outfit")) room.arm_with({a.get("body", "Male"), a.get("weapon"), a.get("offhand"), a.get("outfit")}, true);
+    if (a.has("cloth-motion")) std::printf("%s\n", room.cloth_motion(a.get("cloth-motion")).c_str());
     if (a.has("live")) {
         if (a.get("moves") == "game") room.show_game();
         else room.start_with(a.get("moves"));
@@ -197,6 +206,7 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
         room.turn_eye(yaw / 57.29578f, pitch / 57.29578f, away);
     }
     if (a.has("bench")) return bench_of(app, a, width, height, false, [&](int) { room.draw_clip(width, height); });
+    tell_agent(app, a);
     write_png(wide(a.get("screenshot")), picture_of(app, width, height));
     return 0;
 }
@@ -510,6 +520,7 @@ int screenshot(App& app, const Arguments& a) {
         app.seek_hologram(std::stod(a.get("hologram-time", "9")));
     }
     if (a.has("effect-time")) app.seek_effect(std::stod(a.get("effect-time")));   // of the effect that is open in the interface
+    tell_agent(app, a);
     if (a.has("screenshot")) write_png(file, picture_of(app, width, height));
     return 0;
 }
@@ -618,7 +629,8 @@ int start(const std::vector<std::string>& list) {
         }
         const auto root = find_root(a);
         fall::watch(root, run, !quiet);
-        if (a.has("agent-say")) {
+        App::agent_start = {std::strcmp(run, "window") != 0, wide(a.get("agent-program")), wide(a.get("agent-store"))};
+        if (!std::strcmp(run, "agent-say")) {
 #ifdef _WIN32
             return uz::editor::SayToAgent(root, a.get("agent-say"), a.get("agent-program"), a.get("agent-mode"));
 #else

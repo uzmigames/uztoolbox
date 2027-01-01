@@ -16,6 +16,8 @@ class Host;
 bool CanSeeFile(const std::filesystem::path& file);
 /// A picture ready to be sent with a message, made smaller when it is larger than what the model looks at.
 std::optional<Attachment> PictureFromBytes(const std::vector<unsigned char>& file, std::string name);
+/// A picture of four bytes a pixel, top line first.
+Attachment PictureFromPixels(const unsigned char* pixels, int width, int height, std::string name);
 std::optional<Attachment> PictureFromFile(const std::filesystem::path& file);
 
 /// The pictures of the conversations on the GPU, for as long as they are on the screen.

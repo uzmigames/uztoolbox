@@ -133,6 +133,60 @@ void test_wardrobe(const fs::path& work) {
     for (int i = 0; i < 240; ++i) five.pose(stands, still, animal, 1 / 60.f, {}, 0);
     CHECK(inside(five) == 0);
 
+    // The painted map of its movement (cloth_motion.hpp): a cloth whose reach is painted to 0 stays where the clip has it whatever blows; one touch of the brush changes the map,
+    // undo takes it back, what is saved is read as it was written, and a file that is saved anew outside is taken over.
+    {
+        auto painted = std::make_shared<ArmourSet>();
+        painted->bones = halves->bones;
+        sheet(*painted, 1, 4, 8, .13f);
+        ArmourSet::Motion piece{"M_Cape", work / "Cape_ClothMotion.png"};
+        const auto& columns = painted->flaps[0].columns;
+        for (std::size_t c = 0; c < 4; ++c) for (std::size_t r = 0; r < 8; ++r) {
+            piece.at.push_back(columns[c].points[r]);
+            piece.uv.push_back((c + .5f) / 4), piece.uv.push_back((r + .5f) / 8);
+            if (c && r) for (const std::size_t v : {(c - 1) * 8 + r - 1, c * 8 + r - 1, c * 8 + r, (c - 1) * 8 + r - 1, c * 8 + r, (c - 1) * 8 + r}) piece.triangles.push_back(static_cast<std::uint32_t>(v));
+        }
+        painted->motion.push_back(piece);
+        std::filesystem::remove(piece.map);
+        ClothMotion map;
+        CHECK(map.open(*painted));
+        CHECK(!ClothMotion().open(*halves));
+        const auto hem = [&](const Vec3& wind) {
+            Dressed worn(painted, s);
+            for (int i = 0; i < 180; ++i) map.follow(worn), worn.pose(stands, still, {}, 1 / 60.f, wind, 0);
+            return worn.cloth(0).back();
+        };
+        map.command("reload");
+        const Vec3 hangs = hem({});
+        map.command("reload");
+        const float free = length(hem({0, 0, -8}) - hangs);
+        for (const char* line : {"view r", "value 0", "fill"}) map.command(line);
+        const float held = length(hem({0, 0, -8}) - hangs);
+        std::printf("wardrobe: a wind of 8 m/s takes the hem %.3f m along, %.4f m with its reach painted to 0\n", free, held);
+        CHECK(free > .15f);
+        CHECK(held < .01f);
+        const std::size_t last = painted->flaps[0].columns.size() * 2 - 2 + ((8 - 1) * 2) * ((4 - 1) * 2 + 1);   // the last point of the net
+        CHECK(map.at_point(0, last)[0] == 0);
+        const Vec3 corner = columns[3].points[7];
+        for (const std::string line : {std::string("strength 1"), std::string("size 12"), "dab " + std::to_string(corner.x) + " " + std::to_string(corner.y) + " " + std::to_string(corner.z)}) map.command(line);
+        CHECK(map.at_point(0, last)[0] > .2f);   // a point reads its four nearest corners; the touch was on one of them
+        CHECK(map.at_point(0, 0)[0] == 0);
+        map.command("undo");
+        CHECK(map.at_point(0, last)[0] == 0);
+        map.command("save");
+        CHECK(read_picture(piece.map).rgba == map.picture().rgba);
+        Picture outside = map.picture();
+        for (std::size_t i = 0; i < outside.rgba.size(); i += 4) outside.rgba[i] = 200;
+        write_png(piece.map, outside, true);
+        for (const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400); std::chrono::steady_clock::now() < until;) {}
+        Dressed worn(painted, s);
+        map.follow(worn);
+        CHECK(map.at_point(0, last)[0] > .78f && map.at_point(0, last)[0] < .79f);
+        bool refused = false;
+        try { map.command("paint everything"); } catch (const std::runtime_error&) { refused = true; }
+        CHECK(refused);
+    }
+
     // What it costs: two sheets of the size of a real cape, with the rounds of a knight on a horse.
     const auto costs = [&](int rounds, float overlap, float laid) {
         auto set = std::make_shared<ArmourSet>();

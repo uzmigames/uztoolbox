@@ -64,8 +64,12 @@ std::optional<Attachment> PictureFromBytes(const std::vector<unsigned char>& fil
     int width = 0, height = 0;
     const Pixels pixels = ReadPixels(file, width, height);
     if (!pixels) return {};
+    return PictureFromPixels(pixels.get(), width, height, std::move(name));
+}
+
+Attachment PictureFromPixels(const unsigned char* pixels, int width, int height, std::string name) {
     const int widest = height > width ? std::max(1, kWidest * width / height) : kWidest;
-    return Attachment{Attachment::Kind::Picture, std::move(name), "", MakePng(pixels.get(), width, height, width * 4, widest).data, "image/png"};
+    return Attachment{Attachment::Kind::Picture, std::move(name), "", MakePng(pixels, width, height, width * 4, widest).data, "image/png"};
 }
 
 std::optional<Attachment> PictureFromFile(const std::filesystem::path& file) {

@@ -388,6 +388,7 @@ void MovesRoom::take_wardrobe(Wardrobe& got) {
         arena_->set_figure("outfit", got.outfit->mesh, got.outfit->drawn.size());
         got.outfit->mesh = {};
         outfit_ = std::move(got.outfit), outfit_id_ = got.id, dressed_ = std::move(fresh), cut_ = false, dressed_clip_ = -1;
+        cloth_motion_.open(*outfit_);
         if (!body_triangles_.empty()) arena_->show_body(body_triangles_);
     } catch (const std::exception& e) { outfits_wrong_ = e.what(); }
 }
@@ -421,6 +422,16 @@ bool MovesRoom::armoured() {
     return on;
 }
 
+std::string MovesRoom::cloth_motion(const std::string& lines) {
+    std::string said;
+    for (std::size_t from = 0; from <= lines.size();) {
+        const std::size_t to = std::min(lines.find(';', from), lines.size());
+        if (const auto one = lines.substr(from, to - from); one.find_first_not_of(' ') != std::string::npos) said = cloth_motion_.command(one);
+        from = to + 1;
+    }
+    return said;
+}
+
 void MovesRoom::wear(const Vec3& wind) {
     std::vector<Dressed::Place> under;
     if (mode_ == Mode::Game) if (const auto it = game_->figures().find(kMount); it != game_->figures().end() && it->second.placed() && game_->asked().contains(kMount))
@@ -430,6 +441,7 @@ void MovesRoom::wear(const Vec3& wind) {
             under.push_back(at);
         }
     const Vec3* saddle = mode_ == Mode::Game ? game_->saddle() : nullptr;
+    cloth_motion_.follow(*dressed_);
     dressed_->seat(saddle && std::hypot(places_[1].x - saddle->x, places_[1].z - saddle->z) < kOverSaddle);   // or the cape hangs between his back and the saddle
     dressed_->pose(places_, turns_, under, std::exchange(since_, 0.f), wind, places_[0].y);
 }
@@ -994,6 +1006,15 @@ void MovesRoom::list(float width) {
 
 // ---- the picture
 
+float MovesRoom::seconds() const { return library_ && clip_ >= 0 ? library_->moves.clips[clip_].seconds() : 0; }
+
+Picture MovesRoom::still(float at, int width, int height) {
+    const float kept = std::exchange(at_, at);
+    clip_scene(width, height);
+    at_ = kept;
+    return renderer_->read_back(arena_->drawn());
+}
+
 void MovesRoom::clip_scene(int width, int height) {
     if (world_shown_ != 0) { arena_->set_world(stage_); world_shown_ = 0; }
     const auto& m = library_->moves;
@@ -1031,6 +1052,7 @@ void MovesRoom::game_scene(int width, int height) {
 
 void MovesRoom::overlay(const Eye& eye, ImVec2 lo, ImVec2 hi) {
     auto* draw = GetWindowDrawList();
+    if (dressed_ && armoured()) cloth_motion_.overlay(eye, lo, hi, *dressed_);
     const float w = hi.x - lo.x, h = hi.y - lo.y;
     const auto line_to = [&](const Vec3& a, const Vec3& b, ImU32 colour, float thick) {
         float ax, ay, bx, by;
@@ -1098,11 +1120,11 @@ void MovesRoom::middle(ImVec2 at, ImVec2 size, float bar) {
     ImGui::InvisibleButton("view", {hi.x - lo.x, hi.y - lo.y}, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
     const auto& io = ImGui::GetIO();
     if (mode_ == Mode::Clip) {
-        if (ImGui::IsItemActive()) { yaw_ -= io.MouseDelta.x * .008f; pitch_ = std::clamp(pitch_ + io.MouseDelta.y * .008f, -.12f, 1.5f); }
+        if (ImGui::IsItemActive() && !(cloth_motion_.shown() && ImGui::IsMouseDown(ImGuiMouseButton_Left))) { yaw_ -= io.MouseDelta.x * .008f; pitch_ = std::clamp(pitch_ + io.MouseDelta.y * .008f, -.12f, 1.5f); }
         if (ImGui::IsItemHovered() && io.MouseWheel != 0) away_ = std::clamp(away_ * std::pow(.88f, io.MouseWheel), 1.2f, 16.f);
         clip_scene(w, h);
     } else {
-        if (ImGui::IsItemClicked()) hold_mouse(true);
+        if (ImGui::IsItemClicked() && !cloth_motion_.shown()) hold_mouse(true);   // while the cloth is painted the mouse stays free
         if (held_) { wheel_ += io.MouseWheel; ImGui::SetMouseCursor(ImGuiMouseCursor_None); }
         game_scene(w, h);
     }
@@ -1345,6 +1367,7 @@ void MovesRoom::data(ImVec2 at, ImVec2 size, const std::function<void()>& hues) 
     if (ready() && hand_tiles) hand_tiles();
     if (ready() && mode_ == Mode::Game && hues && game_->figures().contains(kMount)) hues();
     if (ready()) mode_ == Mode::Clip ? clip_data() : game_data();
+    if (ready() && dressed_) cloth_motion_.panel();
     ImGui::End();
 }
 

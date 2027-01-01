@@ -1,4 +1,5 @@
 // The blocks of the window, what pulls and closes them, and the line at the foot. What is in the side bar of the activities: app_activity.cpp.
+#include "agent/panel.h"
 #include "app.hpp"
 #include "icons.hpp"
 #include "recorder.hpp"
@@ -219,12 +220,20 @@ void App::ui() {
     }
     GetBackgroundDrawList()->AddRectFilled({0, 0}, screen, kBehind);
     const Sides sides = sides_;   // of this picture; a click changes the next one
+    const float beside = agent_wide();
     bool clips = false;
     const auto divided = [&] {
         clips = renderer_.model() && !in_process() && !in_screenshots() && !renderer_.model()->clips.empty();
         has_below_ = !in_moves() && in_area() && (clips || in_effect());
         has_panel_ = in_moves() || in_area();
-        return frame_of(screen, scale_, sides, bar, has_below_ ? 1 + clips : 0, has_panel_);
+        if (!beside) return frame_of(screen, scale_, sides, bar, has_below_ ? 1 + clips : 0, has_panel_);
+        const float room = screen.x - beside - std::round(px(kGap));
+        if (room < px(900)) has_panel_ = false;   // the model needs the place
+        auto left = sides;
+        if (room < px(620)) left.list = false;
+        auto part = frame_of({room, screen.y}, scale_, left, bar, has_below_ ? 1 + clips : 0, has_panel_);
+        part.status.size.x = screen.x;
+        return part;
     };
     Frame f = divided();
     activity_bar(f.activity.at, f.activity.size);
@@ -264,6 +273,7 @@ void App::ui() {
         return;
     }
     block_frames(f);
+    if (beside) agent_column({screen.x - beside, 0}, {beside, f.activity.size.y});
     layout_buttons(f.model, bar);
     if (f.list.there()) pull_edge(true, f);
     if (f.panel.there()) pull_edge(false, f);
@@ -274,6 +284,10 @@ void App::ui() {
 
 void App::side_keys() {
     const auto& io = GetIO();
+    if (!covered() && !io.KeyCtrl && !io.KeyAlt) {
+        if (IsKeyPressed(ImGuiKey_F7, false)) ask_picture(io.KeyShift);
+        if (!full_ && !io.KeyShift && IsKeyPressed(ImGuiKey_F6, false)) show_agent(!agent_open_);
+    }
     if (full_ || covered() || io.KeyShift) return;
     if (io.KeyCtrl) {   // as in VS Code and in the editor of the engine
         if (IsKeyPressed(ImGuiKey_Z) && in_adjust() && !tailoring_.held && !io.WantTextInput && !io.KeyAlt) undo_move();
@@ -292,6 +306,35 @@ void App::show_below(bool below) {
     sides_.below = below;
     keep();
     wake();
+}
+
+float App::agent_wide() const {
+    if (!agent_open_) return 0;
+    const float screen = GetIO().DisplaySize.x;
+    return std::min(std::round(px(agent_wide_)), std::max(px(320), std::round(screen - px(560))));
+}
+
+void App::agent_column(ImVec2 at, ImVec2 size) {
+    agent().draw(at, size, scale_);
+    const float gap = std::round(px(kGap)), reach = std::round(px(2));
+    begin_loose("frame of the assistant", at, size, ImGuiWindowFlags_NoInputs);
+    block_edge(GetWindowDrawList(), at, {at.x + size.x, at.y + size.y}, px(kCorner));
+    End();
+    begin_loose("edge of the assistant", {at.x - gap - reach, 0}, {gap + reach * 2, size.y});
+    InvisibleButton("edge", {gap + reach * 2, size.y});
+    const bool held = IsItemActive();
+    if (held || IsItemHovered()) {
+        SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        const float middle = std::floor(at.x - gap / 2);
+        GetWindowDrawList()->AddRectFilled({middle - px(1), px(kCorner)}, {middle + px(1), size.y - px(kCorner)}, held ? kAccent : kPulled, px(1));
+    }
+    if (held && GetIO().MouseDelta.x != 0) {
+        agent_wide_ = std::clamp((at.x + size.x - GetIO().MousePos.x - gap / 2) / scale_, 320.f, 900.f);
+        wake();
+    }
+    if (IsItemHovered() && IsMouseDoubleClicked(ImGuiMouseButton_Left)) { agent_wide_ = 420; wake(); }
+    if (IsItemDeactivated()) keep();
+    End();
 }
 
 void App::block_frames(const Frame& f) {
@@ -327,12 +370,12 @@ void App::bar_ends(const char* name, const Pane& bar) {
     }
 }
 
-float App::layout_buttons_wide() const { return std::round(px(32)) * 3 + px(4) + px(12); }
+float App::layout_buttons_wide() const { return std::round(px(32)) * 4 + px(6) + px(12); }
 
-// The three buttons of VS Code at the right end of the row over the model.
+// The three buttons of VS Code and the one of the assistant at the right end of the row over the model.
 void App::layout_buttons(const Pane& model, float bar) {
     const BarStyle style;
-    const float wide = std::round(px(32)) * 3 + px(4), high = GetFrameHeight();
+    const float wide = std::round(px(32)) * 4 + px(6), high = GetFrameHeight();
     begin_loose("layout", {std::floor(model.end().x - wide - px(6)), std::floor(model.at.y + (bar - high) / 2)}, {wide, high});
     PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(2), 0});
     if (icon_switch({Icon::SideBar, "side bar", "Ctrl+B or F2"}, sides_.list)) show_sides(!sides_.list, sides_.panel);
@@ -344,6 +387,8 @@ void App::layout_buttons(const Pane& model, float bar) {
     BeginDisabled(!has_panel_);
     if (icon_switch({Icon::Details, "details", "Ctrl+Alt+B or F3. Both sides: F4"}, has_panel_ && sides_.panel)) show_sides(sides_.list, !sides_.panel);
     EndDisabled();
+    SameLine();
+    if (icon_switch({Icon::Assistant, "assistant", "F6"}, agent_open_)) show_agent(!agent_open_);
     PopStyleVar();
     End();
 }

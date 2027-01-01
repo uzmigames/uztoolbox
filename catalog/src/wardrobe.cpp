@@ -151,6 +151,25 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         o.mesh = mesh_of(m, drawn, name);
         o.mesh.images = std::move(m.images);
         for (const auto& b : drawn) o.drawn.push_back(bone(m.nodes[b.node].name));
+        for (const auto& t : list("motion")) {   // the map lies in the project, named from its root: the first folder above this file that has the first part of the name
+            ArmourSet::Motion piece{t.at("material").get<std::string>()};
+            const std::filesystem::path map = std::filesystem::u8path(t.at("map").get<std::string>());
+            std::error_code gone;
+            for (auto up = std::filesystem::absolute(glb, gone).parent_path(); !map.empty() && up.has_relative_path(); up = up.parent_path())
+                if (std::filesystem::exists(up / *map.begin(), gone)) { piece.map = up / map; break; }
+            std::vector<std::uint32_t> own(o.mesh.vertices.size(), ~0u);
+            for (const auto& part : o.mesh.parts) if (part.material == piece.material) for (unsigned i = part.first; i < part.first + part.count; ++i) {
+                const auto v = o.mesh.indices[i];
+                if (own[v] == ~0u) {
+                    const auto& from = o.mesh.vertices[v];
+                    own[v] = static_cast<std::uint32_t>(piece.at.size());
+                    piece.at.push_back({from.place[0], from.place[1], from.place[2]});
+                    piece.uv.push_back(from.uv[0]), piece.uv.push_back(from.uv[1]);
+                }
+                piece.triangles.push_back(own[v]);
+            }
+            if (!piece.map.empty() && !piece.triangles.empty()) o.motion.push_back(std::move(piece));
+        }
     } catch (const std::exception& e) { throw std::runtime_error("outfits: " + name + ": " + e.what()); }
     return out;
 }
@@ -215,9 +234,16 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
         s.mass = o.mass, s.friction = o.friction, s.thickness = o.thickness, s.damping = o.damping, s.substeps = o.substeps;
         cloths_.emplace_back(s);
         reach_.push_back(s.max_distance);
+        Cloth::Pose hangs;
+        for (const auto& p : rest) hangs.at.push_back(mass_of(p));
+        cloths_.back().posed(hangs);
+        float back = 0;                                        // behind him is where the world is
+        for (std::size_t i = 0; i < rest.size(); ++i) back -= hangs.normal[i].z;
+        outward_.push_back(back < 0 ? -1.f : 1.f);
         rest_.push_back(std::move(rest));
     }
     aimed_.resize(cloths_.size());
+    free_ = reach_;
     for (std::size_t a = 0; a < o.flaps.size(); ++a) for (std::size_t b = a + 1; b < o.flaps.size(); ++b) {   // two on the same bone whose edges lie about a column apart are the halves of one cloth
         const auto &of_a = o.flaps[a].columns, &of_b = o.flaps[b].columns;
         if (o.flaps[a].parent != o.flaps[b].parent || of_a[0].points.size() != of_b[0].points.size()) continue;
@@ -232,6 +258,16 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
         s.across = unit(way - down * dot(way, down));
         slits_.push_back(s);
     }
+}
+
+std::size_t Dressed::wide(std::size_t flap) const { return (outfit_->flaps[flap].columns.size() - 1) * kFine + 1; }
+
+void Dressed::motion(std::size_t flap, std::vector<float> reach, const std::vector<float>& inward, float ball, const std::vector<float>& drive, const std::vector<float>& damping) {
+    const auto& free = free_[flap];
+    reach.resize(free.size(), kFree);
+    for (std::size_t i = 0; i < free.size(); ++i) reach[i] = std::min(free[i], std::max(0.f, reach[i]));
+    cloths_[flap].motion(reach, inward, ball, outward_[flap], drive, damping);
+    reach_[flap] = std::move(reach);
 }
 
 void Dressed::aim(const State& state, std::size_t flap, Cloth::Pose& pose) const {
@@ -279,6 +315,7 @@ void Dressed::step(const State& to, const Vec3& wind) {
             p.x = moved.x, p.y = moved.y, p.z = moved.z;
         }
         aim(to, f, next);
+        cloths_[f].backstop = cloths_[f].driven = !seated_;   // on an animal the cloth lies behind him, not where the clip has it
         if (lay_ && seated_ && outfit_->laid > 0) lay(f, next, to.parents[f]);
         cloths_[f].step(aimed_[f], next, float3(air), 0, clock_, 0);
         std::swap(aimed_[f], next);

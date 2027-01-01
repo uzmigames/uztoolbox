@@ -15,6 +15,7 @@ enum class Icon {
     Record, Halt, Folder,                           // a film of what is seen
     Creatures, Players, Maps, Effects, Items, Work, ToSee,        // the bar of activities
     SideBar, Below, Details,                        // the blocks of the window, the one that is meant filled
+    Assistant,
     Count
 };
 const char* name_of(Icon icon);

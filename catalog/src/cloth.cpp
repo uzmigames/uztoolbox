@@ -341,13 +341,25 @@ void Cloth::collide(const Pose& from, const Pose& to, float before, float now) {
     }
 }
 
+void Cloth::motion(const std::vector<float>& reach, const std::vector<float>& inward, float ball, float outward, const std::vector<float>& drive, const std::vector<float>& damping) {
+    const float h = step_ / substeps_;
+    if (!drive.empty()) drive_.assign(off_.size(), 0);
+    if (!damping.empty()) keep_.assign(off_.size(), std::pow(1 - std::min(damping_, .9999f), h));
+    for (std::size_t i = 0; i < count_; ++i) {
+        if (i < reach.size()) reach_[i] = std::max(0.f, reach[i]);
+        if (i < inward.size()) stop_[i] = inward[i] < 0 ? 0 : ball, stop_middle_[i] = outward * (std::max(0.f, inward[i]) + ball);
+        if (i < drive.size()) drive_[i] = 1 - std::pow(1 - std::clamp(drive[i], 0.f, 1.f), h * 60);
+        if (i < damping.size() && damping[i] >= 0) keep_[i] = std::exp(-damping[i] * h);
+    }
+}
+
 void Cloth::limit(const Pose& from, const Pose& to, float now) {
     const __m128 t = _mm_set1_ps(now), one = _mm_set1_ps(1), tiny = _mm_set1_ps(kTiny), ground = _mm_set1_ps(floor + thickness_), lost = _mm_set1_ps(kFar);
     for (std::size_t i = 0; i < off_.size(); i += 4) {
         Four p = take(&at_[i]);
         const Four start = take(&from.at[i]), goal = more(start, less(take(&to.at[i]), start), t);
         const __m128 ball = _mm_loadu_ps(&stop_[i]);
-        if (_mm_movemask_ps(_mm_cmpgt_ps(ball, _mm_setzero_ps()))) {
+        if (backstop && _mm_movemask_ps(_mm_cmpgt_ps(ball, _mm_setzero_ps()))) {
             const Four middle = more(goal, take(&to.normal[i]), _mm_sub_ps(_mm_setzero_ps(), _mm_loadu_ps(&stop_middle_[i]))), d = less(p, middle);
             const __m128 far = _mm_sqrt_ps(_mm_add_ps(dot(d, d), tiny)), in = _mm_cmplt_ps(far, ball);
             p = more(p, d, _mm_and_ps(in, _mm_sub_ps(_mm_div_ps(ball, far), one)));
@@ -393,9 +405,13 @@ void Cloth::step(const Pose& from, const Pose& to, XMFLOAT3 wind, float gusts, f
     for (int part = 0; part < substeps_; ++part) {
         const float before = static_cast<float>(part) / substeps_, now = static_cast<float>(part + 1) / substeps_;
         before_ = at_;
+        const bool pulled = driven && !drive_.empty();
         for (std::size_t i = 0; i < padded; ++i) {
-            const XMVECTOR p = load(at_[i]);
-            save(at_[i], at_[i].w > 0 ? p + XMVectorSetW((load(speeds_[i]) + falls) * keep * h, 0) : XMVectorSetW(XMVectorLerp(load(from.at[i]), load(to.at[i]), now), 0));
+            const XMVECTOR p = load(at_[i]), goal = XMVectorSetW(XMVectorLerp(load(from.at[i]), load(to.at[i]), now), 0);
+            if (at_[i].w <= 0) { save(at_[i], goal); continue; }
+            XMVECTOR next = p + XMVectorSetW((load(speeds_[i]) + falls) * (keep_.empty() ? keep : keep_[i] * (1 - calm)) * h, 0);
+            if (pulled && drive_[i] > 0) next = XMVectorSelect(p, XMVectorLerp(next, goal, drive_[i]), g_XMSelect1110);   // back to where the clip has it, softly: its mass stays
+            save(at_[i], next);
         }
         std::fill(pull_.begin(), pull_.end(), Mass{});
         for (int i = 0; i < iterations_; ++i) {

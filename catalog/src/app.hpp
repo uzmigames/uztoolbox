@@ -69,6 +69,8 @@ Stand stand_of(HWND window, const Stand& before = {});                  // befor
 std::optional<Stand> kept_stand(const std::filesystem::path& file);     // none: nothing was kept, or that screen is gone
 bool on_a_screen(const RECT& at);
 
+class AgentPanel;
+
 class App {
 public:
     App(std::filesystem::path root, HWND window, float scale);   // window null: windowless
@@ -76,6 +78,14 @@ public:
 
     // ---- what is open
     void open(const std::string& wanted);        // an id of the list, or a GLB file; empty: the newest creature
+    struct AgentStart { bool hidden = false; std::filesystem::path program, store; };   // of a run that nobody sees
+    static inline AgentStart agent_start;
+    AgentPanel& agent();                         // the conversation with Claude; there from the first time that it is shown
+    void show_agent(bool open);
+    void agent_say(const std::string& words, double seconds);   // waits so long for the answer; 0: they are only written
+    std::string agent_state() const;             // JSON
+    void agent_dropped(const std::vector<std::filesystem::path>& files);
+    void ask_picture(bool strip);                // of the view, for the message: the next frame gives it
     static inline std::filesystem::path index_file;    // --list: the file that is read for the list, from the project folder; empty: the one of the cache
     void read_index(bool beside = false);        // beside: on a thread of its own, and it takes its place when it is read; else it is there at once
     bool settled() const;                        // nothing loading (windowless runs wait for it)
@@ -347,6 +357,15 @@ private:
     void arrival(ImVec2 at, ImVec2 size);        // app_ui.cpp
     void say_what_is_open();
     void side_keys();
+    std::string agent_sees(bool brief) const;
+    bool has_moment() const;                     // a clip that a strip can be made of
+    void tend_agent();
+    void give_view();
+    void give_strip();
+    void poll_agent();
+    ULONGLONG agent_due() const;                 // 0: nothing is waited for
+    float agent_wide() const;                    // in pixels, of this picture; 0: it is closed
+    void agent_column(ImVec2 at, ImVec2 size);
     void activity_bar(ImVec2 at, ImVec2 size);   // app_activity.cpp
     void side_bar(ImVec2 at, ImVec2 size, float bar);
     void work_column(ImVec2 at, ImVec2 size);
@@ -638,6 +657,12 @@ private:
     Weather weather_ = Weather::Sun;
     Tab scene_tab_ = Tab::Render;                // the next scene like this one opens on it
     ImVec2 focus_mark_{-1, -1};
+    std::unique_ptr<AgentPanel> agent_;
+    bool agent_open_ = false;
+    float agent_wide_ = 420;
+    int agent_wants_ = 0;                        // 1: the view, 2: a strip of the clip
+    int agent_settle_ = 0;                       // rounds until nothing is asked any more: what changed is written in them
+    ULONGLONG agent_due_ = 0;
     Sides sides_;                                // the blocks that are open
     Beside side_ = Beside::Area;                 // what the side bar shows
     bool has_below_ = false, has_panel_ = true;  // there is something to show in them now

@@ -42,6 +42,8 @@ struct ArmourSet {
     std::vector<std::pair<unsigned, unsigned>> skin;           // triangles of the body that are still seen: first, count
     unsigned skin_of = 0;                                      // of so many
     FigureMesh mesh;                                           // until it is on the card
+    struct Motion { std::string material; std::filesystem::path map; std::vector<Vec3> at; std::vector<float> uv; std::vector<std::uint32_t> triangles; };   // a piece of cloth whose movement is painted (cloth_motion.hpp): its map, and its mesh in the pose it is bound in
+    std::vector<Motion> motion;
     std::vector<int> drawn;                                    // the bones as its vertices count them, into `bones`
 };
 std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb);   // with the .json beside it; throws std::runtime_error
@@ -58,6 +60,10 @@ public:
     const std::vector<Matrix34>& matrices() const { return matrices_; }
     const Rigid& worn(int bone) const { return worn_[bone]; }
     const ArmourSet& outfit() const { return *outfit_; }
+    const std::vector<Vec3>& rest(std::size_t flap) const { return rest_[flap]; }   // the points of a cloth in the pose the set is bound in, row after row from where it is held
+    std::size_t wide(std::size_t flap) const;                                       // points in a row
+    // What a painted map asks of each point of a cloth (Cloth::motion): the set's own limit stays the widest, and what is sewn on stays sewn on.
+    void motion(std::size_t flap, std::vector<float> reach, const std::vector<float>& inward, float ball, const std::vector<float>& drive, const std::vector<float>& damping);
     std::vector<Vec3> cloth(std::size_t flap) { std::vector<Vec3> out; for (std::size_t i = 0; i < cloths_[flap].count(); ++i) out.push_back({cloths_[flap].points()[i].x, cloths_[flap].points()[i].y, cloths_[flap].points()[i].z}); return out; }   // its points as they lie now, a row after the other from the top
 
 private:
@@ -72,7 +78,8 @@ private:
     std::vector<int> of_body_, round_of_, round_own_;          // into the skeleton, -1: worked out here; then into the bones of the set
     struct Slit { std::size_t a = 0, b = 0; bool a_last = false, b_last = false; Vec3 across; };   // two cloths that hang side by side: which edge of each faces the other, and the way from b to a
     std::vector<Slit> slits_;
-    std::vector<std::vector<float>> reach_;                    // how far each point of a cloth may go from its place
+    std::vector<std::vector<float>> reach_, free_;             // how far each point of a cloth may go from its place; and as the set itself says
+    std::vector<float> outward_;                               // of each cloth: 1 or -1, the side of its normal that looks away from the body
     std::vector<Rigid> worn_;
     std::vector<Matrix34> matrices_;
     std::vector<std::vector<Vec3>> rest_;                      // the points of each cloth, a fine net between those of the chains

@@ -3,6 +3,7 @@
 #include "arena.hpp"
 #include "arms.hpp"
 #include "background.hpp"
+#include "cloth_motion.hpp"
 #include "mounts.hpp"
 #include "wardrobe.hpp"
 #include "pieces.hpp"
@@ -64,6 +65,7 @@ public:
     static inline Hands chosen;                // before there is a room, and for the next one
     const Hands& hands() const { return hands_; }
     void arm_with(Hands next, bool at_once = false);   // at once: read here, for the checks without a window; throws when it is not there
+    std::string cloth_motion(const std::string& lines);   // the painted map of the cloth that is worn: commands of ClothMotion, with ; between them; answers the last; throws std::runtime_error
     const Arm* arm(bool offhand) const;        // null: the hand is empty, or the other one needs both
     std::filesystem::path tile_folder;         // where the small pictures of the weapons are kept; empty: they have none
     std::function<void(ImVec2 at, ImVec2 size)> tiles;   // draws the rows over the picture
@@ -79,6 +81,8 @@ public:
     Look look() const;
     void put_on(Look look);                    // as soon as everything is read
     gpu::Texture* drawn() const { return arena_ ? arena_->drawn() : nullptr; }
+    float seconds() const;                     // how long the clip is
+    Picture still(float at, int width, int height);   // the clip at this frame, as it is seen; nothing else changes
     void set_ground(const std::string& name);
     void set_value(const std::string& name, double value);   // one of the game; of a choice: its number
     void turn_eye(float yaw, float pitch, float away) { yaw_ = yaw; pitch_ = pitch; away_ = away; }
@@ -177,6 +181,7 @@ private:
     std::shared_ptr<ArmourSet> outfit_;           // on the card
     std::string outfit_id_;                    // which one it is
     std::unique_ptr<Dressed> dressed_;
+    ClothMotion cloth_motion_;                  // how its cloth moves, painted
     std::vector<std::uint32_t> body_triangles_;
     bool cut_ = false, dressing_ = false, outfits_known_ = false;
     std::vector<Stamp> outfits_seen_, outfits_read_;

@@ -309,6 +309,10 @@ void paint(const Pen& p, Icon icon) {
         else if (icon == Icon::Below) p.draw->AddRectFilled(p.sharp(2, 11), p.sharp(17, 16), p.ink);
         else p.draw->AddRectFilled(p.sharp(12, 3), p.sharp(17, 16), p.ink);
         break;
+    case Icon::Assistant:   // what is said, and a light in it
+        p.lines({{2, 3}, {18, 3}, {18, 14}, {10, 14}, {6, 18}, {6, 14}, {2, 14}}, true);
+        p.lines({{10, 5}, {11, 7.5f}, {13.5f, 8.5f}, {11, 9.5f}, {10, 12}, {9, 9.5f}, {6.5f, 8.5f}, {9, 7.5f}}, true);
+        break;
     case Icon::Count: break;
     }
 }
@@ -346,7 +350,7 @@ const char* name_of(Icon icon) {
     static const char* const names[] = {"textured", "clay", "wire", "UV", "render", "cinematic", "front", "three quarters", "side", "back", "above", "sun", "evening", "overcast",
                                         "skeleton", "grid", "cloth", "follow", "feet", "way", "play", "pause", "speed", "sound", "muted",
                                         "back to the view", "controls", "full screen", "take a picture", "change the scene", "done", "pieces", "shown", "hidden", "record", "stop", "open the folder",
-                                        "creatures", "players", "maps", "effects", "items", "at work", "to see", "side bar", "below", "details"};
+                                        "creatures", "players", "maps", "effects", "items", "at work", "to see", "side bar", "below", "details", "assistant"};
     static_assert(std::size(names) == static_cast<std::size_t>(Icon::Count));
     return names[static_cast<int>(icon)];
 }

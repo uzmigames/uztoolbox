@@ -36,6 +36,11 @@ public:
     std::size_t count() const { return count_; }
     float floor = -1e9f;                                // nothing goes below it, whatever the clip asks for, but what is sewn on
     float friction;                                     // on what it lies on
+    // What a painted map asks of each point (cloth_motion.hpp), set while it moves. reach: how far from its place, metres. inward: how far to the side of the body, negative: any way,
+    // against a ball of this radius behind the sheet; outward: 1 or -1, the side of the normal on which the world is. drive: the share by which a point is pulled back to its place
+    // in 1/60 s. damping: how fast its speed dies, per second, negative: as the sheet says. An empty list leaves what is there.
+    void motion(const std::vector<float>& reach, const std::vector<float>& inward, float ball, float outward, const std::vector<float>& drive, const std::vector<float>& damping);
+    bool backstop = true, driven = true;                // off: what holds it back and pulls it back rests, as on an animal, where the cloth lies elsewhere than the clip has it
 
 private:
     struct alignas(16) Links { float rest[4], give[4]; std::uint32_t a[4], b[4]; };   // four that share no point: solved at once
@@ -54,6 +59,7 @@ private:
     std::vector<std::uint32_t> triangles_;
     std::vector<float> share_;                          // of each triangle in each of its points, for the air
     std::vector<float> reach_, stop_middle_, stop_;     // of each point: its limits
+    std::vector<float> drive_, keep_;                   // of each point, in one part of a step: the share it is pulled back by, and what is left of its speed; empty: none, and the sheet's
     std::vector<std::uint32_t> held_by_;                // the nearest point that is sewn on, and how far the cloth lets one go from it
     std::vector<float> leash_;
     std::vector<float> radius_;

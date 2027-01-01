@@ -204,6 +204,7 @@ if(WIN32)
         src/agent/host/ui/widgets.cpp
         src/agent/markdown.cpp
         src/agent/mentions.cpp
+        src/agent/panel.cpp
         src/agent/pictures.cpp
         src/agent/question_box.cpp
         src/agent/say.cpp
@@ -218,15 +219,16 @@ if(WIN32)
     target_link_libraries(catalog_agent PUBLIC catalog_imgui ole32 user32 shell32 version)
 endif()
 
-add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/app_tailor.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
+add_library(catalog_app STATIC src/cloth_motion.cpp src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/app_tailor.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)
 target_include_directories(catalog_app PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(catalog_app PUBLIC catalog_core catalog_imgui catalog_package)
+target_sources(catalog_app PRIVATE src/app_agent.cpp)
 if(WIN32)
     target_link_libraries(catalog_app PUBLIC catalog_agent ole32 dwmapi user32 shell32 xinput)
     add_executable(UzCatalog WIN32 src/main.cpp src/UzCatalog.rc src/UzCatalog.manifest)
     target_link_libraries(UzCatalog PRIVATE shell32)
 else()
-    target_sources(catalog_app PRIVATE src/background_linux.cpp src/window_linux.cpp)
+    target_sources(catalog_app PRIVATE src/agent/panel_linux.cpp src/background_linux.cpp src/window_linux.cpp)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/UzCatalog.ico)
     file(READ src/UzCatalog.ico ICON HEX)   # Windows has it as a resource
     string(REGEX REPLACE "(..)" "0x\\1," ICON "${ICON}")
@@ -262,7 +264,7 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(catalog_tests tests/catalog_tests.cpp)
     target_link_libraries(catalog_tests PRIVATE catalog_app)
-    target_compile_options(catalog_tests PRIVATE ${WARNINGS})
+    target_compile_options(catalog_tests PRIVATE ${WARNINGS} $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)   # the tests of every room are one file
     add_executable(rein_probe EXCLUDE_FROM_ALL tests/rein_probe.cpp)   # the riding ground without a window, for whoever changes a rein or the clips
     target_link_libraries(rein_probe PRIVATE catalog_core)
     target_compile_options(rein_probe PRIVATE ${WARNINGS})

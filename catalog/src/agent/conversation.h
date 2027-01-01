@@ -144,6 +144,8 @@ public:
     void Rest() { CloseProcess(); }
 
     bool IsWorking() const { return m_isWorking; }
+    /// Claude is there, and can speak by itself when something in the background ends.
+    bool HasProcess() const { return m_process.IsRunning(); }
     bool IsStopping() const { return m_stopBy > 0; }
     /// Ends its answer before it goes on with the account in use.
     bool WillLeave() const { return m_leaves; }

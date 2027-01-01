@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "agent/panel.h"
 #include "recorder.hpp"
 #include "vfx.hpp"
 #include "fall.hpp"
@@ -11,6 +12,7 @@
 #ifdef _WIN32
 #include <imgui_impl_win32.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #endif
 
 #include <nlohmann/json.hpp>
@@ -65,6 +67,7 @@ App::App(std::filesystem::path root, HWND window, float scale)
 }
 
 App::~App() {
+    agent_.reset();
     packages_.reset();
     ++load_;
     ++source_load_;
@@ -296,6 +299,7 @@ void App::keep() const {
     const auto& ride = moves_ ? moves_->ride() : ride_;
     nlohmann::json all{{"folded", folded_}, {"list", sides_.list}, {"panel", sides_.panel}, {"below", sides_.below}, {"list wide", sides_.list_wide}, {"panel wide", sides_.panel_wide}, {"below high", sides_.below_high}, {"work", side_ == Beside::Work}, {"to see", side_ == Beside::ToSee}, {"worn", worn_}, {"ride", {{"mount", ride.mount}, {"coat", ride.coat}, {"worn", ride.worn}}}, {"upscale", kUpscales[upscale_].name}, {"volume", sounds_.volume()}, {"follow", work_.on}, {"mode", kModes[static_cast<int>(view_.mode == Mode::Cinematic ? Mode::Cinematic : Mode::Textured)]}};   // the others are for a look in between
     all["hues"] = hues_;
+    all["assistant"] = {{"open", agent_open_}, {"wide", agent_wide_}};
     all["hands"] = {{"body", MovesRoom::chosen.body}, {"weapon", MovesRoom::chosen.weapon}, {"offhand", MovesRoom::chosen.offhand}, {"outfit", MovesRoom::chosen.outfit}, {"all", MovesRoom::everything}};
     all["last hues"] = last_hues_;
     all["step aside"] = steps_aside_;
@@ -419,6 +423,10 @@ void App::remember(const std::filesystem::path& file, bool keep) {
     try {
         const auto kept = nlohmann::json::parse(in);
         folded_ = kept.value("folded", folded_);
+        if (const auto told = kept.value("assistant", nlohmann::json::object()); told.is_object()) {
+            agent_wide_ = std::clamp(told.value("wide", agent_wide_), 320.f, 900.f);
+            agent_open_ = window_ && !agent_start.hidden && told.value("open", false);
+        }
         sides_ = {kept.value("list", sides_.list), kept.value("below", sides_.below), kept.value("panel", sides_.panel), std::clamp(kept.value("list wide", sides_.list_wide), kNarrowest, kWidest),
                   std::clamp(kept.value("panel wide", sides_.panel_wide), kNarrowest, kWidest), std::clamp(kept.value("below high", sides_.below_high), 0.f, kHighest)};
         side_ = kept.value("to see", false) ? Beside::ToSee : kept.value("work", false) ? Beside::Work : Beside::Area;
@@ -1101,7 +1109,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
-    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due()}) if (due && !aside_.on) at = at ? std::min(at, due) : due;
+    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due(), agent_due()}) if (due && !aside_.on) at = at ? std::min(at, due) : due;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -1131,6 +1139,7 @@ void App::poll() {
     }
     if (const auto code = tailor_.finished()) fit_done(*code);
     look_at_fit();
+    poll_agent();
     if (!helpers_) return;
     watch_folders();
     if (folder_changed()) {
@@ -1336,6 +1345,7 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     if (const auto item = std::exchange(to_open_, {})) show_item(*item);   // before anything is drawn: opening lets go of the pictures that the frame of the click still holds
     come_back();
     say_what_is_open();
+    tend_agent();
     const auto now = std::chrono::steady_clock::now();
     const std::chrono::duration<float> counted = now - pace_from_;
     if (now - frame_at_ > std::chrono::milliseconds(250)) {   // it stood still: a new count
@@ -1509,6 +1519,18 @@ LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
         if (ImGui_ImplWin32_WndProcHandler(window, message, w, l)) return 1;
     }
     switch (message) {
+    case WM_DROPFILES: {
+        const auto drop = reinterpret_cast<HDROP>(w);
+        std::vector<std::filesystem::path> files(DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0));
+        for (UINT i = 0; i < files.size(); ++i) {
+            std::wstring name(DragQueryFileW(drop, i, nullptr, 0), L'\0');
+            DragQueryFileW(drop, i, name.data(), static_cast<UINT>(name.size()) + 1);
+            files[i] = name;
+        }
+        DragFinish(drop);
+        if (shell && shell->app && !files.empty()) shell->app->agent_dropped(files);
+        return 0;
+    }
     case WM_SIZE:
         if (shell && shell->screen && w != SIZE_MINIMIZED) {
             shell->size(LOWORD(l), HIWORD(l));
@@ -1644,6 +1666,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     }
     if (!hidden) app.tell_fall(fall::untold(root / "Pipeline/panel/cache/crash"));
     app.start_helpers();
+    DragAcceptFiles(shell.window, TRUE);
     shell.frame();
     if (then != std::string::npos) {
         for (int i = 0; i < 60 || !app.settled(); ++i) {

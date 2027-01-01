@@ -84,7 +84,7 @@ Picture read_picture(const std::uint8_t* bytes, std::size_t size) {
     return decode(decoder.Get(), 0, Cut::Whole);
 }
 
-void write_png(const std::filesystem::path& file, const Picture& picture) {
+void write_png(const std::filesystem::path& file, const Picture& picture, bool alpha) {
     ComPtr<IWICStream> stream;
     check(factory()->CreateStream(&stream), "no stream");
     check(stream->InitializeFromFilename(file.c_str(), GENERIC_WRITE), "cannot write the file");
@@ -98,7 +98,7 @@ void write_png(const std::filesystem::path& file, const Picture& picture) {
     ComPtr<IWICBitmap> bitmap;
     check(factory()->CreateBitmapFromMemory(picture.width, picture.height, GUID_WICPixelFormat32bppRGBA, picture.width * 4,
                                             static_cast<UINT>(picture.rgba.size()), const_cast<BYTE*>(picture.rgba.data()), &bitmap), "no pixels");
-    WICPixelFormatGUID format = GUID_WICPixelFormat24bppBGR;
+    WICPixelFormatGUID format = alpha ? GUID_WICPixelFormat32bppBGRA : GUID_WICPixelFormat24bppBGR;
     check(frame->SetPixelFormat(&format), "no pixel format");
     ComPtr<IWICFormatConverter> bgr;
     check(factory()->CreateFormatConverter(&bgr), "no converter");

@@ -113,10 +113,11 @@ Picture read_picture(const std::filesystem::path& file, int side, Cut cut) {
 
 Picture read_picture(const std::uint8_t* bytes, std::size_t size) { return decode(bytes, size, 0, Cut::Whole); }
 
-void write_png(const std::filesystem::path& file, const Picture& picture) {
+void write_png(const std::filesystem::path& file, const Picture& picture, bool alpha) {
     const std::size_t pixels = std::size_t(picture.width) * picture.height;
-    std::vector<std::uint8_t> rgb(pixels * 3);
-    for (std::size_t i = 0; i < pixels; ++i) std::memcpy(&rgb[i * 3], &picture.rgba[i * 4], 3);
+    std::vector<std::uint8_t> rgb(alpha ? 0 : pixels * 3);
+    for (std::size_t i = 0; i < pixels && !alpha; ++i) std::memcpy(&rgb[i * 3], &picture.rgba[i * 4], 3);
+    const std::vector<std::uint8_t>& written = alpha ? picture.rgba : rgb;
     const std::unique_ptr<std::FILE, int (*)(std::FILE*)> out(std::fopen(file.c_str(), "wb"), std::fclose);
     if (!out) throw std::runtime_error("Picture: cannot write the file");
     const Context ctx(spng_ctx_new(SPNG_CTX_ENCODER), spng_ctx_free);
@@ -125,10 +126,10 @@ void write_png(const std::filesystem::path& file, const Picture& picture) {
     head.width = static_cast<std::uint32_t>(picture.width);
     head.height = static_cast<std::uint32_t>(picture.height);
     head.bit_depth = 8;
-    head.color_type = SPNG_COLOR_TYPE_TRUECOLOR;
+    head.color_type = alpha ? SPNG_COLOR_TYPE_TRUECOLOR_ALPHA : SPNG_COLOR_TYPE_TRUECOLOR;
     check(spng_set_png_file(ctx.get(), out.get()), "cannot write");
     check(spng_set_ihdr(ctx.get(), &head), "no size");
-    check(spng_encode_image(ctx.get(), rgb.data(), rgb.size(), SPNG_FMT_PNG, SPNG_ENCODE_FINALIZE), "cannot write");
+    check(spng_encode_image(ctx.get(), written.data(), written.size(), SPNG_FMT_PNG, SPNG_ENCODE_FINALIZE), "cannot write");
     if (std::fflush(out.get())) throw std::runtime_error("Picture: cannot write");
 }
 
