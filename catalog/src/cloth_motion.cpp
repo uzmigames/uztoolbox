@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace catalog {
 namespace {
@@ -51,10 +52,14 @@ const std::vector<ClothMotion::Command>& ClothMotion::commands() {
 }
 
 bool ClothMotion::open(const ArmourSet& outfit) {
-    *this = {};
+    ClothMotion before = std::exchange(*this, {});
     if (outfit.motion.empty()) return false;
     const auto& piece = outfit.motion.front();
     file_ = piece.map;
+    if (before.file_ == file_) {   // the files of the set were read again: what is shown and the brush stay, and what was painted and not saved
+        view_ = before.view_, brush_ = before.brush_, size_ = before.size_, strength_ = before.strength_, value_ = before.value_;
+        if (before.unsaved_) map_ = std::move(before.map_), before_ = std::move(before.before_), seen_ = before.seen_, unsaved_ = true;
+    }
     auto told = file_;
     if (std::ifstream in(told.replace_extension(".json"), std::ios::binary); in) {
         try {
@@ -66,7 +71,7 @@ bool ClothMotion::open(const ArmourSet& outfit) {
             scale_.damping = j.at("a").value("per_second_at_255", scale_.damping);
         } catch (const std::exception& e) { said_ = std::string("the scale beside the map cannot be read: ") + e.what(); }
     }
-    read();
+    if (!unsaved_) read();
     bind(outfit);
     dirty_ = true;
     return true;
@@ -359,6 +364,7 @@ void ClothMotion::panel() {
 void ClothMotion::overlay(const Eye& eye, ImVec2 lo, ImVec2 hi, Dressed& dressed) {
     if (!shown()) { stroke_ = false; return; }
     auto* draw = ImGui::GetWindowDrawList();
+    const auto flags = std::exchange(draw->Flags, draw->Flags & ~ImDrawFlags_AAFill);   // soft edges would draw the net of the quads
     const float w = hi.x - lo.x, h = hi.y - lo.y;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const bool inside = mouse.x >= lo.x && mouse.y >= lo.y && mouse.x < hi.x && mouse.y < hi.y && ImGui::IsWindowHovered();
@@ -401,6 +407,7 @@ void ClothMotion::overlay(const Eye& eye, ImVec2 lo, ImVec2 hi, Dressed& dressed
             }
         }
     }
+    draw->Flags = flags;
     const float ring = std::max(4.f, size_ * per_metre);
     const bool on = inside && nearest < (ring + 24) * (ring + 24);
     if (inside) draw->AddCircle(mouse, ring, on ? IM_COL32(255, 255, 255, 230) : IM_COL32(255, 255, 255, 90), 40, 1.5f);
