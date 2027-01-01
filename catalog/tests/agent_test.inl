@@ -4,12 +4,17 @@
 void test_agent(const fs::path& work) {
     const auto root = work / "agent", cache = root / "Pipeline/panel/cache";
     fs::create_directories(cache / "glb");
-    write_glb(cache / "glb/alive.glb", {196, 148, 122}, false);
+    write_glb(cache / "glb/alive.glb", {196, 148, 122});
     write(cache / "catalog.json", index_of({entry("Creatures/Demons/Alive", "Alive", 50, {listed("00-Body", glb_of("alive"), 12, 2)})}));
     const auto kept = std::exchange(App::agent_start, {true, fs::absolute(fs::path(__FILE__)).parent_path() / "fake_claude.py", cache / "assistant.json"});
     const auto state = [](App& app) { return json::parse(app.agent_state()); };
     const auto last = [&](App& app) { return state(app).value("agentLast", std::string()); };
-    const auto said = [&](App& app, const char* words) { app.agent_say(words, 20); return last(app); };
+    const auto said = [&](App& app, const char* words) {
+        const auto from = std::chrono::steady_clock::now();
+        app.agent_say(words, 20);
+        if (std::getenv("AGENT_TEST_LOUD")) std::printf("%s: %.1f s, %s\n", words, std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count(), app.agent_state().c_str());
+        return last(app);
+    };
     {
         App app(root, nullptr, 1);
         CHECK(app.agent_state() == "{}");           // nothing of it is there until somebody asks for it
@@ -48,6 +53,7 @@ void test_agent(const fs::path& work) {
         app.agent().show(false);                    // closed while it asks: the conversation stays
         CHECK(state(app).value("agentWaiting", 0) == 1);
     }
+    _putenv_s("UZCATALOG_TEST_HOME", (root / "home").string().c_str());     // the conversation is kept there, as the real one keeps its own
     {
         App app(root, nullptr, 1);
         said(app, "cai");                           // the program falls in the middle; the next message starts it again
@@ -55,6 +61,7 @@ void test_agent(const fs::path& work) {
         const auto after = said(app, "e agora");
         CHECK(after.find("o pé esquerdo") != after.npos && after.find("retomada: sim") != after.npos);
     }
+    _putenv_s("UZCATALOG_TEST_HOME", "");
     App::agent_start = kept;
 }
 #else

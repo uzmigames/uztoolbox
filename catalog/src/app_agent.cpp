@@ -88,7 +88,7 @@ std::string App::agent_sees(bool brief) const {
     if (brief) return !in_area() ? area_ : clip ? std::format("{} {:.2f} s", m->clips[view_.clip].name, view_.time) : shown_.name.empty() ? area_ : shown_.name;
     if (!in_area()) return "Seen in UzCatalog now: the tab " + area_ + ", nothing is open.";
     const char* tab = in_screenshots() ? "screenshots" : in_render() ? "render" : in_process() ? "process" : "model";
-    std::string text = std::format("Seen in UzCatalog now: {} ({}), tab {}, view {}, level of detail {}", shown_.name, open_id(), tab, kModeNames[std::clamp(static_cast<int>(view_.mode), 0, 5)], level_);
+    std::string text = std::format("Seen in UzCatalog now: {} ({}), tab {}, view {}, level of detail {}", shown_.name.empty() || shown_.name == shown_name_ ? shown_name_ : shown_name_ + ", " + shown_.name, open_id(), tab, kModeNames[std::clamp(static_cast<int>(view_.mode), 0, 5)], level_);
     if (in_process()) text += std::format(", step {}", step_);
     if (!shown_.glb.empty()) text += ", file " + shown_.glb;
     text += ".";

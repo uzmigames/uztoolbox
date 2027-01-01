@@ -27,7 +27,8 @@ AgentPanel::AgentPanel(AgentHooks hooks) : in_(std::make_unique<Inside>()) {
     app.askPicture = std::move(hooks.ask);
     const wchar_t* home = _wgetenv(L"USERPROFILE");
     const bool isTest = !hooks.program.empty(); // what stands for Claude Code must not see the accounts
-    in_->assistant.Open(app, {.program = hooks.program, .home = home && !isTest ? home : L"", .isOwnHome = home && !isTest, .store = hooks.store});
+    const wchar_t* own = isTest ? _wgetenv(L"UZCATALOG_TEST_HOME") : home; // a folder of its own, where a test wants conversations kept
+    in_->assistant.Open(app, {.program = hooks.program, .home = own ? own : L"", .isOwnHome = home && !isTest, .store = hooks.store});
     in_->assistant.Trust(hooks.root); // the project of the catalogue itself
 }
 
@@ -89,6 +90,15 @@ void AgentPanel::dropped(const std::vector<std::filesystem::path>& files) {
 
 void AgentPanel::type(const std::string& text) { in_->assistant.Propose(in_->app, text); }
 void AgentPanel::send() { in_->assistant.Send(in_->app); }
-std::string AgentPanel::state() const { return in_->assistant.State(); }
+std::string AgentPanel::state() const {
+    const Assistant& assistant = in_->assistant;
+    std::string why; // what keeps the window awake for it
+    const auto add = [&](bool is, const char* what) { if (is) why += why.empty() ? what : std::string(", ") + what; };
+    for (const auto& account : assistant.shared.accounts.All())
+        add(account->isAskingStatus, "status"), add(account->isAskingUsage, "usage"), add(account->isLoggingIn, "login");
+    add(assistant.IsLooking(), "conversations"), add(assistant.IsLookingForAccount(), "account"), add(!in_->app.Notice().empty(), "notice");
+    for (const auto& tab : assistant.Tabs()) add(tab->IsWorking(), "working"), add(tab->IsReading(), "reading"), add(tab->IsStopping(), "stopping");
+    return assistant.State() + ",\"agentBusy\":\"" + why + "\"";
+}
 
 } // namespace catalog

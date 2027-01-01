@@ -5,6 +5,8 @@ rule, "cai" falls in the middle, "lixo" writes a line that is no JSON, "longo" g
 with what it was told (the line of the view and the number of pictures), a tool and accented text.
 """
 import json
+import os
+import pathlib
 import queue
 import sys
 import threading
@@ -18,6 +20,10 @@ sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 def option(name):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv and sys.argv.index(name) + 1 < len(sys.argv) else ""
 
+
+if sys.argv[1:3] == ["auth", "status"]:          # who it is: said at once, and the program ends
+    print(json.dumps({"loggedIn": True, "email": "stand-in", "subscriptionType": "none"}))
+    sys.exit(0)
 
 session = option("--resume") or option("--session-id") or str(uuid.uuid4())
 mode = option("--permission-mode") or "default"
@@ -107,6 +113,11 @@ while True:
     if line["type"] != "user":
         continue
     stopped.clear()
+    if os.environ.get("UZCATALOG_TEST_HOME"):           # a conversation goes on only when its file is there, as with the real one
+        kept = pathlib.Path(os.environ["UZCATALOG_TEST_HOME"]) / ".claude" / "projects" / "stand-in" / f"{session}.jsonl"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        with kept.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(line | {"sessionId": session}) + "\n")
     content = line["message"]["content"]
     parts = [{"type": "text", "text": content}] if isinstance(content, str) else content
     text = "\n".join(each["text"] for each in parts if each["type"] == "text")
