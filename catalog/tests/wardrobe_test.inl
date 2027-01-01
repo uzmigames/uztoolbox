@@ -225,6 +225,7 @@ void test_wardrobe(const fs::path& work) {
         CHECK(read_picture(piece.map).rgba == map.picture().rgba);
         Picture outside = map.picture();
         for (std::size_t i = 0; i < outside.rgba.size(); i += 4) outside.rgba[i] = 200;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));   // the time of a file moves in steps of 16 ms, and what is written in the step of the save looks as if nobody had written
         write_png(piece.map, outside, true);
         for (const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(400); std::chrono::steady_clock::now() < until;) {}
         Dressed worn(painted, s);
