@@ -299,7 +299,7 @@ void Dressed::step(const State& to, const Vec3& wind) {
         else if (rides_ && speed_ < kHalts) rides_ = false, thrown_ = 1, lay_ = true;   // at the halt it falls behind him as when he sat down: left to its own speed it goes on over his back and stays on the saddle
     }
     if (thrown_ > 0) {
-        const Vec3 behind = to.parents[0].turn * Vec3{0, 0, -1};
+        const Vec3 behind = this->behind(to.parents[0]);
         const float much = std::min(1.f, thrown_ * 3);
         air = air + Vec3{behind.x, 0, behind.z} * (kThrownBack * much) + Vec3{0, outfit_->carries ? 0 : kThrownUp * much, 0};   // what lies on the cape keeps it down
         thrown_ -= kStep / kThrown;
@@ -330,7 +330,7 @@ void Dressed::lay(std::size_t flap, const Cloth::Pose& pose, const Rigid& parent
     // Left where it hung when he got on, it is inside the animal and is pushed out of it to whichever side is nearer: both halves on one flank.
     const auto& o = *outfit_;
     const std::size_t wide = (o.flaps[flap].columns.size() - 1) * kFine + 1, high = rest_[flap].size() / wide;
-    const Vec3 behind = parent.turn * Vec3{0, 0, -1};
+    const Vec3 behind = this->behind(parent);
     const Vec3 out = Vec3{0, -std::cos(o.laid * kDegree), 0} + unit(Vec3{behind.x, 0, behind.z}) * std::sin(o.laid * kDegree);
     const auto& reach = reach_[flap];
     const auto& rest = rest_[flap];

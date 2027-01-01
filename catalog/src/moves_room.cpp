@@ -434,15 +434,18 @@ std::string MovesRoom::cloth_motion(const std::string& lines) {
 
 void MovesRoom::wear(const Vec3& wind) {
     std::vector<Dressed::Place> under;
-    if (mode_ == Mode::Game) if (const auto it = game_->figures().find(kMount); it != game_->figures().end() && it->second.placed() && game_->asked().contains(kMount))
+    Vec3 tail{};
+    if (mode_ == Mode::Game) if (const auto it = game_->figures().find(kMount); it != game_->figures().end() && it->second.placed() && game_->asked().contains(kMount)) {
+        tail = it->second.look() * Vec3{0, 0, -1};
         for (const auto& r : outfit_->mount_rounds) {
             Dressed::Place at{{0, -1e3f, 0}, {0, 0, 0, 1}};   // an animal without this bone
             if (const int node = it->second.model().node(r.bone); node >= 0) it->second.bone(node, at.at, at.turn);
             under.push_back(at);
         }
+    }
     const Vec3* saddle = mode_ == Mode::Game ? game_->saddle() : nullptr;
     cloth_motion_.follow(*dressed_);
-    dressed_->seat(saddle && std::hypot(places_[1].x - saddle->x, places_[1].z - saddle->z) < kOverSaddle);   // or the cape hangs between his back and the saddle
+    dressed_->seat(saddle && std::hypot(places_[1].x - saddle->x, places_[1].z - saddle->z) < kOverSaddle, tail);   // or the cape hangs between his back and the saddle
     dressed_->pose(places_, turns_, under, std::exchange(since_, 0.f), wind, places_[0].y);
 }
 

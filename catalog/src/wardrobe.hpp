@@ -56,7 +56,8 @@ public:
     // The body stands so now, `seconds` after the last time. mount: where the bones of mount_rounds are, empty: none. wind: metres a second.
     void pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);
     void start_again() { fresh_ = true, seated_ = false; }
-    void seat(bool on) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false, lay_ = true; seated_ = on; }   // on an animal: the cloth is laid out behind him once, as one does who sits down on it, and stays there
+    // On an animal: the cloth is laid out behind him once, as one does who sits down on it, and stays there. behind: to the tail of the animal; his own back still shows to the side when he comes down on the saddle.
+    void seat(bool on, const Vec3& behind = {}) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false, lay_ = true; seated_ = on, behind_ = behind; }
     const std::vector<Matrix34>& matrices() const { return matrices_; }
     const Rigid& worn(int bone) const { return worn_[bone]; }
     const ArmourSet& outfit() const { return *outfit_; }
@@ -87,6 +88,8 @@ private:
     std::vector<Cloth::Pose> aimed_;
     State last_, held_;                                        // as shown last, and at the last step of the cloth
     bool fresh_ = true, mounted_ = false, seated_ = false, rides_ = false, lay_ = false;
+    Vec3 behind_{};                            // of the animal under him; nothing: his own
+    Vec3 behind(const Rigid& parent) const { return length(behind_) > 0 ? behind_ : parent.turn * Vec3{0, 0, -1}; }
     float left_ = 0, clock_ = 0, speed_ = 0, thrown_ = 0;                  // thrown_: 1 .. 0 while it is thrown back
 };
 
