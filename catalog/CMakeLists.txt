@@ -173,10 +173,49 @@ endif()
 
 # The assistant: the panel of UzEngine, with thin pieces of the editor round it in host/ (src/agent/ORIGIN.md). Only for Windows.
 if(WIN32)
-    add_library(catalog_agent STATIC src/agent/claude_link.cpp src/agent/say.cpp src/agent/host/platform/process.cpp src/agent/host/platform/files.cpp src/agent/host/platform/json_text.cpp)
+    add_library(catalog_agent STATIC
+        src/agent/account_change.cpp
+        src/agent/accounts.cpp
+        src/agent/accounts_page.cpp
+        src/agent/agent_words.cpp
+        src/agent/assistant.cpp
+        src/agent/assistant_pages.cpp
+        src/agent/assistant_view.cpp
+        src/agent/claude_link.cpp
+        src/agent/composer.cpp
+        src/agent/composer_menus.cpp
+        src/agent/conversation.cpp
+        src/agent/diff.cpp
+        src/agent/draw_entries.cpp
+        src/agent/draw_markdown.cpp
+        src/agent/elsewhere.cpp
+        src/agent/history_list.cpp
+        src/agent/host/app/app.cpp
+        src/agent/host/code/syntax.cpp
+        src/agent/host/platform/clipboard.cpp
+        src/agent/host/platform/files.cpp
+        src/agent/host/platform/host.cpp
+        src/agent/host/platform/json_text.cpp
+        src/agent/host/platform/png.cpp
+        src/agent/host/platform/process.cpp
+        src/agent/host/platform/stb.cpp
+        src/agent/host/settings/settings.cpp
+        src/agent/host/ui/theme.cpp
+        src/agent/host/ui/widgets.cpp
+        src/agent/markdown.cpp
+        src/agent/mentions.cpp
+        src/agent/pictures.cpp
+        src/agent/question_box.cpp
+        src/agent/say.cpp
+        src/agent/text_page.cpp
+        src/agent/timeline.cpp
+        src/agent/tool_look.cpp
+        src/agent/transcripts.cpp
+        ${IMGUI}/misc/cpp/imgui_stdlib.cpp)
+    set_target_properties(catalog_agent PROPERTIES CXX_STANDARD 23)
     target_include_directories(catalog_agent PUBLIC src src/agent/host)
-    target_include_directories(catalog_agent SYSTEM PUBLIC ../third_party ../third_party/nlohmann)
-    target_link_libraries(catalog_agent PUBLIC catalog_imgui user32 shell32 version)
+    target_include_directories(catalog_agent SYSTEM PUBLIC ../third_party ../third_party/nlohmann third_party third_party/stb ${IMGUI}/misc/cpp)
+    target_link_libraries(catalog_agent PUBLIC catalog_imgui ole32 user32 shell32 version)
 endif()
 
 add_library(catalog_app STATIC src/ui_draw.cpp src/icons.cpp src/app.cpp src/app_ui.cpp src/app_frame.cpp src/app_activity.cpp src/app_aside.cpp src/app_stage.cpp src/app_edit.cpp src/app_render.cpp src/app_vfx.cpp src/app_hologram.cpp src/app_pieces.cpp src/app_hues.cpp src/app_tryon.cpp src/app_tailor.cpp src/outfit.cpp src/pieces.cpp src/app_record.cpp src/app_package.cpp src/package_desk.cpp src/background.cpp src/hidden_run.cpp src/mounts.cpp src/moves_room.cpp src/restless.cpp)

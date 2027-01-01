@@ -174,6 +174,20 @@ window, the controllers and the sound, is not here: it comes from the system.
 
 - `wuffs/wuffs-v0.4.c` `5b2475dcc2488cace29dc9e62d94b509c2176b8a5e0529387c8c4d369784ad6b`
 
+## stb, Lucide, imgui_stdlib: the assistant
+
+- Copied on 2026-12-31 from `runtime/thirdparty` of UzEngine, for `src/agent` only
+- stb (stb_image.h 2.25, stb_image_resize2.h 2.17, stb_image_write.h 1.16), https://github.com/nothings/stb, License: MIT or public domain, at the end of each file
+- Lucide, the icons as a font, https://lucide.dev, License: ISC, `lucide/LICENSE`
+- `misc/cpp/imgui_stdlib`, part of Dear ImGui, MIT, `imgui/LICENSE.txt`
+
+- `stb/stb_image.h` `82fc110fb92c088b7583cac02241c55d51e9ebc79dd59007c974fc2ef8a23dba`
+- `stb/stb_image_resize2.h` `23c54b2548867393797cc411ed2b09a205359229137d3c0a787750c05c92df4f`
+- `stb/stb_image_write.h` `17f339e7582ff4d4d56e40b0e87d77eda8d8f8e62806278ddf8fcf0b8b3d9a84`
+- `lucide/lucide.ttf` `0ff17e4ce16364d2dae72689336262960e7d5067cfcdb07ca283465a2a34af48`
+- `imgui/misc/cpp/imgui_stdlib.cpp` `04b990c9d26d4041fa64e582fa007d6ccc8628def33fd5af96d15295b5336d4f`
+- `imgui/misc/cpp/imgui_stdlib.h` `0712b39030b15b08be89d6c4f63a203af03f4e0f31fecd43f686a5ca69573c99`
+
 ## Why they are here
 
 They are kept here and not in `third_party` because that folder is the package list (SBOM) of `UzAsset3D.exe`, which
