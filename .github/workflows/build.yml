@@ -105,9 +105,13 @@ jobs:
           if-no-files-found: ignore
 
   uzcatalog:
-    name: UzCatalog (MSVC, Direct3D 11)
+    name: UzCatalog (MSVC, Direct3D 11, ${{ matrix.part }} of 4)
     runs-on: windows-2022
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]   # the tests in four shares side by side: together they had grown to the whole time limit
 
     steps:
       - name: Checkout
@@ -120,11 +124,12 @@ jobs:
       #                      minutes; 'heavy' repeats 'program', 'map', 'look' and 'beside' too, and those run here by themselves;
       #   catalog_tests_d3d12 (below) the software device of this image has no Shader Model 6.6, so the program falls back to
       #                      Direct3D 11 and the same tests would only run a second time.
-      # The limit: what is left takes 13 minutes on four cores (measured with the same options), and a runner may be slower.
+      # The limit: what is left took 25 minutes on one runner (2027-01-01), and each of the four shares has as much; every test says its time.
       - name: Configure
         run: >-
           cmake -S catalog -B out/catalog -G "Visual Studio 17 2022" -A x64
           -DCATALOG_TESTS_SOFTWARE=ON "-DCATALOG_TESTS_WITHOUT=film,scene,heavy" -DCATALOG_TESTS_SECONDS=1500
+          -DCATALOG_TESTS_PART=${{ matrix.part }}/4
 
       - name: Build
         run: cmake --build out/catalog --config Release --parallel 4

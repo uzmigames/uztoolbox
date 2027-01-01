@@ -75,6 +75,8 @@ class AgentPanel;
 class Command;
 class CommandPipe;
 
+struct AgentStart { bool hidden = false; std::filesystem::path program, store; bool door = false; };   // of a run that nobody sees
+
 class App {
 public:
     App(std::filesystem::path root, HWND window, float scale);   // window null: windowless
@@ -82,7 +84,6 @@ public:
 
     // ---- what is open
     void open(const std::string& wanted);        // an id of the list, or a GLB file; empty: the newest creature
-    struct AgentStart { bool hidden = false; std::filesystem::path program, store; bool door = false; };   // of a run that nobody sees
     static inline AgentStart agent_start;
     AgentPanel& agent();                         // the conversation with Claude; there from the first time that it is shown
     void show_agent(bool open);

@@ -5515,6 +5515,12 @@ int main(int count, char** list) {
         without = ',' + std::string(list[count - 1]) + ',';
         count -= 2;
     }
+    int part = 0, parts = 1;   // one of so many shares of the tests, for machines that work side by side
+    if (count > 3 && !std::strcmp(list[count - 2], "--part")) {
+        if (std::sscanf(list[count - 1], "%d/%d", &part, &parts) != 2 || part < 1 || part > parts) { std::printf("--part wants 1/4, 2/4 ...\n"); return 2; }
+        --part;
+        count -= 2;
+    }
     const bool software = count > 2 && !std::strcmp(list[count - 1], "--software");   // as on a machine without a card
     count -= software;
     if (count > 3 && !std::strcmp(list[count - 2], "--backend")) {
@@ -5524,7 +5530,7 @@ int main(int count, char** list) {
     }
     Renderer::wanted.software = software;
     if (count == 4 && !std::strcmp(list[1], "--crash-test")) return fallen(list[2], list[3]);
-    if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST] [--backend d3d11|d3d12|vulkan] [--software] [--without TEST,TEST]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
+    if (count < 2 || count > 3) { std::printf("usage: catalog_tests FOLDER [TEST] [--backend d3d11|d3d12|vulkan] [--software] [--part 1/4] [--without TEST,TEST]\n"); return 2; }   // a test starts this program as its own helper, with more words: that is refused
     const auto work = fs::absolute(list[1]);
     fs::remove_all(work);
     fs::create_directories(work);
@@ -5537,12 +5543,15 @@ int main(int count, char** list) {
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
                                                                       {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}, {"wardrobe", test_wardrobe}, {"adjust", test_adjust}};
+    int place = 0;
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;
         if (without.find(',' + std::string(name) + ',') != without.npos) { std::printf("left %s\n", name); continue; }
+        if (place++ % parts != part) continue;
         const int before = failures;
+        const auto began = std::chrono::steady_clock::now();
         try { run(work); } catch (const std::exception& e) { ++failures; std::printf("%s: %s\n", name, e.what()); }
-        std::printf("%s %s\n", failures == before ? "ok  " : "FAIL", name);
+        std::printf("%s %s %.1f s\n", failures == before ? "ok  " : "FAIL", name, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
     }
     return failures ? 1 : 0;
 }
