@@ -2102,6 +2102,8 @@ Picture side_of(const fs::path& file, Mode mode, float zoom, float sun = 0, Weat
     return r.read_back(r.drawn());
 }
 
+json stone_told() { return {{"colour", 1}, {"normal", 1}, {"orm", 1}, {"repeat", .5}, {"fine", .25}, {"normalStrength", 0}, {"fineStrength", 0}}; }   // ground that repeats, of stone.glb
+
 void test_told(const fs::path& work) {   // what the maker of a file says of it: the height of the ground, bare skin, a stone that repeats
     write_told(work / "scene.glb", work / "sunk.glb", {{"ground", .5}, {"other", "words"}}, nullptr);
     const auto plain = load_glb(work / "scene.glb"), sunk = load_glb(work / "sunk.glb");
@@ -2114,7 +2116,6 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
     stand_in(altar, stands_of(sunk), 0);
     CHECK(altar.ground && about(altar.stands_on(altar.objects[0].box), .5f));
 
-    write_glb(work / "bare.glb", {196, 148, 122}, false);
     write_told(work / "bare.glb", work / "skin.glb", nullptr, {{"skin", 1}});
     write_told(work / "blue.glb", work / "cloth.glb", nullptr, {{"skin", 1}});
     const auto front = [](const fs::path& file, Mode mode, float sun, Weather weather) { return at(side_of(file, mode, 1, sun, weather), 100, 100); };   // the light on the side that is looked at
@@ -2232,16 +2233,13 @@ void test_told(const fs::path& work) {   // what the maker of a file says of it:
     CHECK(about(height_at(slope, 1, 4).value_or(-1), 2) && about(height_at(slope, .2f, .2f).value_or(-1), 9) && !height_at(slope, 9, 9));   // the higher one, where two lie over each other
     CHECK(walked_on(plain).empty());   // two blocks
 
-    write_told(work / "bare.glb", work / "leaf.glb", nullptr, {{"leaf", 1}});
     write_told(work / "bare.glb", work / "thick.glb", nullptr, {{"leaf", 0}});
     CHECK(load_glb(work / "leaf.glb").materials[0].leaf == 1 && load_glb(work / "thick.glb").materials[0].leaf == 0 && load_glb(work / "bare.glb").materials[0].leaf == 0);
     CHECK(light(front(work / "leaf.glb", Mode::Render, 180, Weather::Sun)) > light(black) + 30);   // the sun behind it shines through
     CHECK(apart(front(work / "thick.glb", Mode::Render, 180, Weather::Sun), black) == 0);
     CHECK(apart(front(work / "leaf.glb", Mode::Textured, 0, Weather::Sun), front(work / "bare.glb", Mode::Textured, 0, Weather::Sun)) == 0);
 
-    json stone{{"colour", 1}, {"normal", 1}, {"orm", 1}, {"repeat", .5}, {"fine", .25}, {"normalStrength", 0}, {"fineStrength", 0}};
-    write_glb(work / "flat.glb", {120, 110, 100}, false, Made::Stone);
-    write_told(work / "flat.glb", work / "stone.glb", nullptr, {{"tiling", stone}});
+    json stone = stone_told();
     const auto told = load_glb(work / "stone.glb").materials[0].tiling;
     CHECK(told.repeat == .5f && told.fine == .25f && told.colour >= 0 && load_glb(work / "flat.glb").materials[0].tiling.repeat == 0);
     stone["orm"] = 7;
@@ -2306,8 +2304,6 @@ void test_photo(const fs::path& work) {   // a scene that is lit like a photogra
     CHECK(open(load_glb(work / "lid.glb")) == 16);   // of each of the two blocks four corners, each in two of the sides that are left
 
     // its picture: a light of its own out of doors, for a scene in which nothing has bones; in the studio it is as ever
-    write_told(from, work / "lit.glb", {{"photo", json::object()}}, nullptr);
-    write_told(work / "bare.glb", work / "alive.glb", {{"photo", json::object()}}, nullptr);
     const auto farthest = [&](const char* a, const char* b, Mode mode) {
         const auto one_ = side_of(work / a, mode, 1), other = side_of(work / b, mode, 1);
         int most = 0;
@@ -5541,6 +5537,13 @@ int main(int count, char** list) {
     write_glb(work / "lost.glb", {9, 9, 9}, false, Made::Lost);
     write_glb(work / "scene.glb", {200, 20, 20}, false, Made::Scene);
     write_glb(work / "rooms.glb", {200, 20, 20}, false, Made::Rooms);
+    write_glb(work / "bare.glb", {196, 148, 122}, false);
+    write_glb(work / "flat.glb", {120, 110, 100}, false, Made::Stone);
+    // what more than one test opens is written here: each test runs alone, and in any share
+    write_told(work / "bare.glb", work / "leaf.glb", nullptr, {{"leaf", 1}});
+    write_told(work / "flat.glb", work / "stone.glb", nullptr, {{"tiling", stone_told()}});
+    write_told(work / "scene.glb", work / "lit.glb", {{"photo", json::object()}}, nullptr);
+    write_told(work / "bare.glb", work / "alive.glb", {{"photo", json::object()}}, nullptr);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
                                                                       {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}, {"wardrobe", test_wardrobe}, {"adjust", test_adjust}};
     int place = 0;
