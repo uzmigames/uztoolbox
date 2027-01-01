@@ -296,7 +296,7 @@ GlbWriteResult write_collision(const CollisionShape& shape, const std::filesyste
 // explicit external gate. At this commit the engine also reads UZMS v3 (an optional UV1 stream, flag 0x2) and the texture
 // formats 6 (BC6H) and 7 (RGBA16F); neither is written here, and v2 and the formats 0 to 5 are read as before.
 
-inline constexpr const char* kUzEngineContractCommit = "a0705c4d883250c3c4b5ff553f9e42a3ab60dc20";
+inline constexpr const char* kUzEngineContractCommit = "23d62daf5a9be06c343710a484835f65e316614a";
 
 struct EngineHeaderPin {
     const char* relative_path;  // under the engine's runtime/ folder
