@@ -402,8 +402,11 @@ void Cloth::step(const Pose& from, const Pose& to, XMFLOAT3 wind, float gusts, f
     const float h = step_ / substeps_, keep = std::pow(1 - std::min(damping_, .9999f), h) * (1 - calm);
     const XMVECTOR falls = XMLoadFloat3(&gravity_) * h;
     __m128 fastest = _mm_setzero_ps();
+    along_by_.resize(padded);
+    const XMVECTOR share = XMVectorReplicate(1.f / substeps_);
     for (int part = 0; part < substeps_; ++part) {
         const float before = static_cast<float>(part) / substeps_, now = static_cast<float>(part + 1) / substeps_;
+        for (std::size_t i = 0; i < padded; ++i) save(at_[i], load(at_[i]) + load(along_by_[i]) * share);
         before_ = at_;
         const bool pulled = driven && !drive_.empty();
         for (std::size_t i = 0; i < padded; ++i) {
@@ -428,6 +431,7 @@ void Cloth::step(const Pose& from, const Pose& to, XMFLOAT3 wind, float gusts, f
         }
     }
     speed_ = std::min(XMVectorGetX(fastest), kFastest);
+    along_by_.clear();
     off_.swap(off_before_);
     for (std::size_t i = 0; i < padded; ++i) save(off_[i], XMVectorSetW(load(at_[i]) - load(to.at[i]), 0));
 }

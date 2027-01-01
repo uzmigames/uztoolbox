@@ -30,7 +30,7 @@ struct ArmourSet {
     struct Hang { int bone = 0, parent = 0; Vec3 at; float share = 1, most = 1; };                                                  // goes back to upright by a share
     struct Column { std::vector<int> bones; std::vector<Vec3> points; std::vector<float> free, leans; };   // one point more than bones: the hem. free: how far each point may go from its place on the parent, metres; empty: any way. leans: share by which its place goes along with the bone `with` of the sheet
     struct Flap { int parent = 0; std::vector<Column> columns; std::vector<std::string> lies_on; float drive = 0, damping = -1; int with = -1; };   // a sheet of cloth between chains that hang side by side. lies_on: bones of the only rounds it meets (a collar over the shoulders): its limits are its own, no painted map is asked; empty: all. drive: share of the way back to its place in a 60th of a second; damping per second
-    struct Round { std::string bone; Vec3 from, to; float radius = 0; };   // in the axes of the bone
+    struct Round { std::string bone; Vec3 from, to; float radius = 0; bool named_only = false; };   // in the axes of the bone. named_only: met only by a sheet that names it in lies_on; the others hang as if it were not there
     struct Arm { std::string arm; int bone = 0; Rigid at; std::size_t first = 0, count = 0, round = 0, rounds = 0; };   // what the hands can take: the weapon; where it is worn, as the set is bound; its part of `drawn` and of `rounds`
     std::vector<Bone> bones;
     std::vector<Arm> arms;

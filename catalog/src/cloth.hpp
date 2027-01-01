@@ -22,6 +22,7 @@ public:
     void reset(const Pose& pose);                       // on the pose, without speed
     void XM_CALLCONV carry(DirectX::FXMMATRIX by, Pose& pose);   // with the whole body to another place, as the start of a loop follows its end
     void step(const Pose& from, const Pose& to, DirectX::XMFLOAT3 wind, float gusts, float clock, float calm);   // 1 / rate seconds. gusts: share of the wind that comes and goes; calm: how much of the speed is taken away, 0 to 1
+    std::vector<Mass>& along() { return along_by_; }    // how far something takes each point along in the next step, metres: spread over its parts, as its place and what it lies on go. It gives no speed
     float speed() const { return speed_; }              // of the fastest point in the last step, metres a second
 
     // Where the sheet is between the last two steps, seen from the pose shown now, and what is drawn of it: vertices of the draw, in the world.
@@ -53,7 +54,7 @@ private:
     int substeps_, iterations_;
     float step_, damping_, thickness_, resist_;
     DirectX::XMFLOAT3 gravity_;
-    std::vector<Mass> at_, before_, speeds_, off_, off_before_;
+    std::vector<Mass> at_, before_, speeds_, off_, off_before_, along_by_;
     std::vector<Links> links_;
     std::vector<Mass> pull_;                            // what each link has pulled in this part of a step
     std::vector<std::uint32_t> triangles_;

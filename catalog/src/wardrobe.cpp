@@ -124,7 +124,7 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
             o.flaps.push_back(std::move(flap));
         }
         for (auto [key, to] : {std::pair{"capsules", &o.rounds}, std::pair{"mount_capsules", &o.mount_rounds}})
-            for (const auto& c : list(key)) to->push_back({c.at("bone"), vec(c.at("from")), vec(c.at("to")), c.at("radius")});
+            for (const auto& c : list(key)) to->push_back({c.at("bone"), vec(c.at("from")), vec(c.at("to")), c.at("radius"), c.value("named_only", false)});
         std::vector<std::tuple<std::string, std::size_t, std::size_t>> over;   // of each: its first round, and how many
         for (const auto& c : list("carried")) {   // what is worn over the cloth: it lies on it, and the part under it stays where it is held
             o.carries = true;
@@ -317,7 +317,7 @@ void Dressed::aim(const State& state, std::size_t flap, Cloth::Pose& pose) const
         pose.at.push_back(mass_of(at));
     }
     for (std::size_t r = 0; r < state.rounds.size(); ++r) {
-        const bool meets = only.empty() || (r < o.rounds.size() && std::ranges::find(only, o.rounds[r].bone) != only.end());
+        const bool meets = only.empty() ? r >= o.rounds.size() || !o.rounds[r].named_only : r < o.rounds.size() && std::ranges::find(only, o.rounds[r].bone) != only.end();
         pose.from.push_back(meets ? float3(state.rounds[r].first) : DirectX::XMFLOAT3{0, -1e3f, 0}), pose.to.push_back(meets ? float3(state.rounds[r].second) : DirectX::XMFLOAT3{0, -1e3f, 0});   // the others: far away
     }
     cloths_[flap].posed(pose);
@@ -348,7 +348,14 @@ void Dressed::step(const State& to, const Vec3& wind) {
             if (p.w <= 0) continue;
             const Vec3 at{p.x, p.y, p.z};
             Vec3 moved = mix(at, by * at, seated_ ? 0 : outfit_->along);   // on an animal it flies as the air takes it
-            if (!leans_[f].empty()) moved = mix(moved, with * at, leans_[f][i]);   // a plate that swings up takes along what lies on it, instead of passing through
+            if (!leans_[f].empty()) {   // a plate that swings up takes along what lies on it, instead of passing through
+                // Given in the parts of the step: the whole way at its start set the point ahead of its place and of the plate, and it was pushed out on the wrong side of it.
+                const Vec3 way = mix(moved, with * at, leans_[f][i]) - at;
+                auto& along = cloths_[f].along();
+                along.resize(cloths_[f].count());
+                along[i] = {way.x, way.y, way.z, 0};
+                continue;
+            }
             p.x = moved.x, p.y = moved.y, p.z = moved.z;
         }
         aim(to, f, next);

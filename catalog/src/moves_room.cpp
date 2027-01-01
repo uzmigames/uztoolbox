@@ -1453,6 +1453,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
         int turns_counted = 0, flutters = 0, deep_ticks = 0;
         float turned_at = 0, deep_at = 0;
         int most_bone = 0, leaps = 0;
+        std::vector<int> leaps_in;
         std::string deep_in;
         for (int i = 0; i < static_cast<int>(p.seconds * kMotionRate); ++i, ++tick) {
             input.turn_x = p.mouse / 57.29578f / kMotionRate / .0022f;
@@ -1463,7 +1464,9 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             if (armoured()) {   // the cloth that is worn: how fast its bones turn against what carries them, how that changes from tick to tick, how deep an arm stands in it
                 const auto& o = dressed_->outfit();
                 hung.clear();
-                for (const auto& flap : o.flaps) for (const auto& c : flap.columns) for (const int b : c.bones) hung.push_back(back(dressed_->worn(flap.parent).turn) * dressed_->worn(b).turn);
+                std::vector<std::size_t> sheet_of;
+                leaps_in.resize(o.flaps.size());
+                for (const auto& flap : o.flaps) for (const auto& c : flap.columns) for (const int b : c.bones) sheet_of.push_back(static_cast<std::size_t>(&flap - o.flaps.data())), hung.push_back(back(dressed_->worn(flap.parent).turn) * dressed_->worn(b).turn);
                 if (hung_before.size() == hung.size()) {
                     std::vector<float> now_swung(hung.size());
                     for (std::size_t b = 0; b < hung.size(); ++b) {
@@ -1472,7 +1475,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
                         const float v = 2 * std::acos(std::min(1.f, std::abs(q.x * r.x + q.y * r.y + q.z * r.z + q.w * r.w))) * 57.29578f * kMotionRate;
                         now_swung[b] = v, turned += v, ++turns_counted;
                         if (v > most_turned) most_turned = v, turned_at = tick / kMotionRate, most_bone = static_cast<int>(b);
-                        if (v > 30 * kMotionRate) ++leaps;
+                        if (v > 30 * kMotionRate) ++leaps, ++leaps_in[sheet_of[b]];
                         if (swung.size() == hung.size()) { const double d = std::abs(v - swung[b]); flutter += d, ++flutters, most_flutter = std::max(most_flutter, d); }
                     }
                     swung = std::move(now_swung);
@@ -1536,6 +1539,8 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             std::snprintf(line, sizeof line, "\ncloth, %.1f s: its bones turn %.1f degrees a second, at most %.0f at %.2f s; that changes by %.2f a tick, at most %.0f; an arm stands in it %.0f mm at most (%s at %.2f s), %d ticks over 5 mm; bone %d of the cloth turned most, %d times a bone leapt over 30 degrees in a tick",
                           p.seconds, turned / turns_counted, most_turned, turned_at, flutters ? flutter / flutters : 0., most_flutter, deep * 1000, deep_in.c_str(), deep_at, deep_ticks, most_bone, leaps);
             cloth += line;
+            cloth += ", sheet by sheet";
+            for (const int n : leaps_in) cloth += " " + std::to_string(n);
         }
     }
     char text[640];

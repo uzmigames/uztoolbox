@@ -73,6 +73,12 @@ void test_wardrobe(const fs::path& work) {
     three.pose(stands, still, {}, 0, {}, 0);
     const Vec3 pushed = three.cloth(0)[4 * 3];
     CHECK(std::hypot(pushed.x + .1f, pushed.z + .19f) > .045f);
+    // A round for the sheets that name it: one that names none hangs as if it were not there.
+    auto beside = std::make_shared<ArmourSet>(*plated), bare = std::make_shared<ArmourSet>(*plated);
+    beside->rounds[0].named_only = true, bare->rounds.clear();
+    Dressed passes(beside, s), free_of_it(bare, s);
+    passes.pose(stands, still, {}, 0, {}, 0), free_of_it.pose(stands, still, {}, 0, {}, 0);
+    CHECK(near_to(passes.cloth(0)[4 * 3], free_of_it.cloth(0)[4 * 3], 1e-5f) && length(passes.cloth(0)[4 * 3] - pushed) > .02f);
     // A collar that names the rounds it lies on meets no other one, and goes no farther than its own limits.
     const auto strays = [&](std::vector<std::string> on, std::vector<float> free, float drive) {
         auto collar = std::make_shared<ArmourSet>(*plated);
@@ -85,6 +91,9 @@ void test_wardrobe(const fs::path& work) {
     };
     CHECK(strays({"arm"}, {.1f, .1f, .1f}, .1f) < .01f);
     CHECK(strays({"plate"}, {.1f, .1f, .1f}, .1f) > .03f);
+    plated->rounds[0].named_only = true;
+    CHECK(strays({"plate"}, {.1f, .1f, .1f}, .1f) > .03f);
+    plated->rounds[0].named_only = false;
     CHECK(strays({"plate"}, {.01f, .01f, .01f}, .1f) < .015f);
     // And its place goes along with the plate by its share.
     auto leaning = std::make_shared<ArmourSet>(*plated);
@@ -96,6 +105,22 @@ void test_wardrobe(const fs::path& work) {
     leant.pose(stands, raised, {}, 0, {}, 0);
     const Vec3 low{-.1f, 1.f, -.2f}, along = leant.worn(2) * low;
     CHECK(length(along - low) > .02f && near_to(leant.cloth(0)[4 * 3], low + (along - low) * .5f, .002f));
+    // Carried along quickly it stays as it lies: moved the whole way at the start of a step, a point ran ahead of its place and of the plate, and came back from the wrong side of it.
+    auto carried = std::make_shared<ArmourSet>(*plated);
+    carried->flaps[0].lies_on = {"plate"}, carried->flaps[0].with = 2, carried->flaps[0].drive = .1f;
+    for (auto& c : carried->flaps[0].columns) c.leans = {0, 1, 1}, c.free = {.1f, .1f, .1f};
+    Dressed quick(carried, s);
+    Joints runs = stands;
+    for (int i = 0; i < 60; ++i) quick.pose(runs, still, {}, i ? 1 / 60.f : 0, {}, 0);
+    Vec3 lay = quick.cloth(0)[4 * 3] + runs[0] * -1.f;
+    float leapt = 0;
+    for (int i = 0; i < 60; ++i) {
+        for (auto& p : runs) p.z += .1f;
+        quick.pose(runs, still, {}, 1 / 60.f, {}, 0);
+        const Vec3 lies = quick.cloth(0)[4 * 3] + runs[0] * -1.f;
+        leapt = std::max(leapt, length(lies - lay)), lay = lies;
+    }
+    CHECK(leapt < .02f);
     plated->rounds[0].bone = "nowhere";
     CHECK(told([&] { Dressed(plated, s); }));
 
