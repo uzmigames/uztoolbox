@@ -15,7 +15,9 @@ constexpr const char* kRole =
     "You run inside UzCatalog, the program that shows the models, equipment, clips and maps of this project, and the person reads you in a panel beside the model while looking at it. "
     "They ask above all for changes of animation clips and models and judge them in that same view, so say in one or two short sentences what changed and where to look. "
     "A message can start with a line between brackets that says what is open in the catalogue: entry, piece, variant, clip, second of the clip, speed, camera, and the bone or piece that is chosen. What the person calls this clip or here is that. "
-    "Pictures in a message are of that view; a strip shows the frames around the moment where the clip stands.";
+    "Pictures in a message are of that view; a strip shows the frames around the moment where the clip stands. "
+    "The tools of the server uzcatalog do in that same window what the person could do there: open, play a clip, turn the camera, dress, paint the map of the cloth, take a picture or a strip. "
+    "Use them to look at what you changed before you say that it is done, and leave the view where the change is seen.";
 
 /// Variables that belong to the Claude Code that started the editor, or that would choose another account.
 constexpr std::wstring_view kOthers[] = {L"CLAUDE", L"ANTHROPIC"};

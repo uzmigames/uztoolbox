@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "agent/panel.h"
+#include "command_pipe.hpp"
 #include "moves_room.hpp"
 #include "stage.hpp"
 #include "ui_draw.hpp"
@@ -36,12 +37,14 @@ void put(Picture& sheet, const Picture& tile, int x, int y) {
 
 AgentPanel& App::agent() {
     if (agent_) return *agent_;
+    if (!door_) open_door();
     AgentHooks hooks;
     hooks.window = window_;
     hooks.hidden = agent_start.hidden || !window_;
     hooks.root = root_;
     hooks.program = agent_start.program;
     hooks.store = hooks.hidden ? agent_start.store : cache_ / "assistant.json";
+    if (const auto server = root_ / "Toolbox/catalog/uzcatalog_mcp.py"; door_ && std::filesystem::exists(server)) hooks.server = server;
     hooks.seen = [this] { return agent_sees(false); };
     hooks.brief = [this] { return agent_sees(true); };
     hooks.has_clip = [this] { return has_moment(); };
@@ -123,6 +126,13 @@ void App::give_view() {
 }
 
 void App::give_strip() {
+    std::string about;
+    const auto sheet = strip_of_clip(about);
+    show_agent(true);
+    agent().give(sheet.rgba, sheet.width, sheet.height, "Strip.png", about);
+}
+
+Picture App::strip_of_clip(std::string& about, std::optional<float> from, std::optional<float> apart) {
     Picture sheet;
     sheet.width = kTileWide * kStripWide, sheet.height = kTileHigh * kStripHigh;
     sheet.rgba.assign(static_cast<std::size_t>(sheet.width) * sheet.height * 4, 255);
@@ -130,8 +140,8 @@ void App::give_strip() {
     const std::string name = room ? moves_->look().clip : renderer_.model()->clips[view_.clip].name;
     const float here = room ? moves_->look().at / kRate : view_.time, length = room ? moves_->seconds() : renderer_.model()->clips[view_.clip].duration;
     constexpr int kCount = kStripWide * kStripHigh;
-    const float step = std::min(kStripStep, length / kCount), first = std::clamp(here - step * 2, 0.f, std::max(0.f, length - step * (kCount - 1)));
-    std::string about = std::format("Clip {} of {}, {} pictures in order, left to right and then the row below, at", name, room ? "the players" : shown_.name, kCount);
+    const float step = std::clamp(apart.value_or(kStripStep), .005f, std::max(.005f, length / kCount)), first = std::clamp(from.value_or(here - step * 2), 0.f, std::max(0.f, length - step * (kCount - 1)));
+    about = std::format("Clip {} of {}, {} pictures in order, left to right and then the row below, at", name, room ? "the players" : shown_.name, kCount);
     for (int i = 0; i < kCount; ++i) {
         const float at = first + step * static_cast<float>(i);
         Picture tile;
@@ -148,8 +158,7 @@ void App::give_strip() {
     }
     about += std::format(". The person is at {:.2f} s.", here);
     model_changed_ = true;
-    show_agent(true);
-    agent().give(sheet.rgba, sheet.width, sheet.height, "Strip.png", about);
+    return sheet;
 }
 
 // In every turn of the loop, also of a window that nobody sees: an answer goes on there.
@@ -178,6 +187,7 @@ void App::agent_say(const std::string& words, double seconds) {
         while (passed() < least || (passed() < most && agent().busy())) {
             Sleep(20);
             agent().update();
+            serve_door();
         }
     };
     wait(.5, 8);

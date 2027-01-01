@@ -20,10 +20,12 @@
 #include <imgui.h>
 
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 
 namespace catalog {
@@ -70,6 +72,8 @@ std::optional<Stand> kept_stand(const std::filesystem::path& file);     // none:
 bool on_a_screen(const RECT& at);
 
 class AgentPanel;
+class Command;
+class CommandPipe;
 
 class App {
 public:
@@ -78,10 +82,11 @@ public:
 
     // ---- what is open
     void open(const std::string& wanted);        // an id of the list, or a GLB file; empty: the newest creature
-    struct AgentStart { bool hidden = false; std::filesystem::path program, store; };   // of a run that nobody sees
+    struct AgentStart { bool hidden = false; std::filesystem::path program, store; bool door = false; };   // of a run that nobody sees
     static inline AgentStart agent_start;
     AgentPanel& agent();                         // the conversation with Claude; there from the first time that it is shown
     void show_agent(bool open);
+    void open_door();                            // this window does what other programs of the same user ask for; the assistant gets it with each conversation
     void agent_say(const std::string& words, double seconds);   // waits so long for the answer; 0: they are only written
     std::string agent_state() const;             // JSON
     void agent_dropped(const std::vector<std::filesystem::path>& files);
@@ -362,6 +367,13 @@ private:
     void tend_agent();
     void give_view();
     void give_strip();
+    Picture strip_of_clip(std::string& about, std::optional<float> from = {}, std::optional<float> step = {});   // six pictures round this moment, or from that second on
+    Picture picture_of_view(int width, int height);
+    struct Deed;                                 // one command: its name, what is said of it, what it does
+    static const std::vector<Deed>& deeds();
+    void serve_door();
+    std::string door_state() const;
+    std::string carry_out(const std::string& line);   // JSON in, JSON out; throws
     void poll_agent();
     ULONGLONG agent_due() const;                 // 0: nothing is waited for
     float agent_wide() const;                    // in pixels, of this picture; 0: it is closed
@@ -658,6 +670,9 @@ private:
     Tab scene_tab_ = Tab::Render;                // the next scene like this one opens on it
     ImVec2 focus_mark_{-1, -1};
     std::unique_ptr<AgentPanel> agent_;
+    std::unique_ptr<CommandPipe> door_;          // app_commands.cpp: other programs ask for things here
+    std::deque<std::shared_ptr<Command>> told_;
+    int pictures_given_ = 0;
     bool agent_open_ = false;
     float agent_wide_ = 420;
     int agent_wants_ = 0;                        // 1: the view, 2: a strip of the clip

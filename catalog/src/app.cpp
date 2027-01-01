@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "command_pipe.hpp"
 #include "agent/panel.h"
 #include "recorder.hpp"
 #include "vfx.hpp"
@@ -1140,6 +1141,7 @@ void App::poll() {
     if (const auto code = tailor_.finished()) fit_done(*code);
     look_at_fit();
     poll_agent();
+    serve_door();
     if (!helpers_) return;
     watch_folders();
     if (folder_changed()) {
@@ -1659,6 +1661,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
     else if (!film.file.empty()) app.show_tab(Tab::Model);   // a creature in work opens on its steps
     if (looks) app.show_mode(*looks);
     if (hidden && controlled) app.pretend_control(true);
+    if (!hidden || App::agent_start.door) app.open_door();
     if (!moves.empty()) {
         app.show_area("Players");
         app.show_moves(true);

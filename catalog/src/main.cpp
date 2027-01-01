@@ -17,7 +17,7 @@
 //             [--live N: N pictures out-1.png ... two seconds apart, while files of that folder are swapped; with it what the program took over and refused]
 //   UzCatalog --screenshot out.png --effect FILE.uzvc [--effect-at x,y,z] [--effect-time s] [--model FILE] [--film N --every s]    no window: an effect of UzVFX, alone or on the model
 //   UzCatalog --screenshot out.png --ui [--click x,y [--soon N]] [--effect-time s] [--blocks list|work,below[=HEIGHT],details]    no window: the interface, after a click there (N frames after it, not waiting for what is read), with the effect that is open at that moment
-//             --blocks: only these blocks are open ("none": the model alone); [--at-work N] so many jobs are pretended; [--to-see N] so many items of "Para ver"; [--words "WORDS|NOTE"] as Pipeline/panel/show.py says them; [--controlled] with the border and the badge of a session that controls the window (also of a --hidden-run)
+//             --blocks: only these blocks are open ("none": the model alone); [--at-work N] so many jobs are pretended; [--to-see N] so many items of "Para ver"; [--words "WORDS|NOTE"] as Pipeline/panel/show.py says them; [--controlled] with the border and the badge of a session that controls the window (also of a --hidden-run); [--door] a --hidden-run that takes commands as the window does (uzcatalog_mcp.py)
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
@@ -70,7 +70,7 @@ struct Arguments {
 
 Arguments parse(const std::vector<std::string>& list) {
     static const std::set<std::string> valued{"cloth-motion", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
-        plain{"again", "ui", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
+        plain{"again", "ui", "door", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
         std::string name = list[i];
@@ -629,7 +629,7 @@ int start(const std::vector<std::string>& list) {
         }
         const auto root = find_root(a);
         fall::watch(root, run, !quiet);
-        App::agent_start = {std::strcmp(run, "window") != 0, wide(a.get("agent-program")), wide(a.get("agent-store"))};
+        App::agent_start = {std::strcmp(run, "window") != 0, wide(a.get("agent-program")), wide(a.get("agent-store")), a.has("door")};
         if (!std::strcmp(run, "agent-say")) {
 #ifdef _WIN32
             return uz::editor::SayToAgent(root, a.get("agent-say"), a.get("agent-program"), a.get("agent-mode"));

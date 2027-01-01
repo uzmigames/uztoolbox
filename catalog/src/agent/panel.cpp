@@ -28,7 +28,7 @@ AgentPanel::AgentPanel(AgentHooks hooks) : in_(std::make_unique<Inside>()) {
     const wchar_t* home = _wgetenv(L"USERPROFILE");
     const bool isTest = !hooks.program.empty(); // what stands for Claude Code must not see the accounts
     const wchar_t* own = isTest ? _wgetenv(L"UZCATALOG_TEST_HOME") : home; // a folder of its own, where a test wants conversations kept
-    in_->assistant.Open(app, {.program = hooks.program, .home = own ? own : L"", .isOwnHome = home && !isTest, .store = hooks.store});
+    in_->assistant.Open(app, {.program = hooks.program, .home = own ? own : L"", .isOwnHome = home && !isTest, .store = hooks.store, .server = hooks.server});
     in_->assistant.Trust(hooks.root); // the project of the catalogue itself
 }
 

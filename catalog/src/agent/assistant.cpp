@@ -44,6 +44,7 @@ void Assistant::Open(const App& app, const AssistantPlaces& places) {
     m_places = places;
     m_project = app.info->folder;
     FindProgram();
+    shared.server = m_places.server;
     ReadStore(app);
     m_isOpen = true;
 }

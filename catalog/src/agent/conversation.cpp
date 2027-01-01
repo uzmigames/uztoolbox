@@ -178,6 +178,7 @@ bool Conversation::Start(App& app) {
     const Account& account = m_shared.accounts.InUse();
     ClaudeStart start;
     start.program = m_shared.program, start.account = account.folder, start.folder = m_folder;
+    start.server = m_shared.server;
     start.model = m_model, start.effort = m_effort, start.mode = m_mode;
     start.canBypass = m_canBypass = settings.On("agent.bypass");
     start.suggests = settings.On("agent.suggestions");

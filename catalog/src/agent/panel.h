@@ -20,6 +20,8 @@ struct AgentHooks {
     std::filesystem::path root;
     /// What stands for Claude Code in a test. Empty is the one of this computer.
     std::filesystem::path program;
+    /// The script that gives every conversation the commands of this window. Empty gives none.
+    std::filesystem::path server;
     /// Folder of what the panel remembers. Empty remembers nothing.
     std::filesystem::path store;
     /// What is in the view, for Claude, and the same in a few letters for the person.

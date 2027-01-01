@@ -43,6 +43,8 @@ struct AgentShared {
     LiveSessions elsewhere;
     /// Claude Code, empty on a computer without it.
     std::filesystem::path program;
+    /// The script with the commands of this window, for every conversation.
+    std::filesystem::path server;
     Accounts accounts;
     /// What the conversations say about the last change of the account.
     std::string accountNews;

@@ -27,6 +27,8 @@ struct AssistantPlaces {
     bool isOwnHome = false;
     /// Folder of what the editor remembers. Empty remembers nothing.
     std::filesystem::path store;
+    /// The script that gives every conversation the commands of this window. Empty gives none.
+    std::filesystem::path server;
 };
 
 /// The assistant of a project: the accounts, the conversations that are open and the ones of before. The language model is
