@@ -668,6 +668,7 @@ void App::middle(ImVec2 at, ImVec2 size) {
         counts(at, size.x);
         work_caption(at, size);
         if (row) reel(at, size);
+        paint_bar(at, size);
     } else if (whole_.picture) {
         const float edge = px(14);
         pan_picture("whole", {at.x + edge, at.y + edge}, {size.x - edge * 2, size.y - edge * 2}, whole_, whole_pan_, {1, 1, 1, 1});
@@ -722,7 +723,7 @@ void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     const bool held = drawn_scale_ < 1 && in_hand;   // a hand that rests for a moment is still turning the model
     const float scale = solid && !model_changed_ && !resized && (moved || held) && !filming() ? kUpscales[upscale_].scale : 1;   // a film is always drawn in full
     renderer_.studio_step = 1;   // at rest a round of its lamps is added to a portrait with every picture, until it is as soft as it gets
-    renderer_.studio_moves = moved || held;
+    renderer_.studio_moves = light_paint() || moved || held;
     if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
     if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
         const Tempo::In part(tempo_, Tempo::Model);
@@ -1125,6 +1126,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
 
     const auto* model = arriving() ? nullptr : renderer_.model();   // the numbers of the last one do not belong to this name
     if (model) {
+        paint_section();
         hue_section(hued_);
         const bool scene = in_scene(), alone = view_.only >= 0, own = alone && on_own_file();
         const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices, {}};

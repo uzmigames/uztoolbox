@@ -658,6 +658,8 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
     own_piece_ = -1;
     opening_ = false;
     renderer_.open(std::move(model), painted, std::move(brought));
+    paint_.on = false;
+    if (paint_.folders == shown_.paints) show_paint();   // a newer preview of the same model: the paint does not blink
     renderer_.set_ground(root_ / "Environments/Farm/Concept/Swatches", renderer_.model()->meadow || has_meadow(root_ / "Environments/biomes.json", find(*library_, open_id()).entry));
     stands_ = in_scene() ? stands_of(*renderer_.model()) : Stands{};
     sounds_.open(root_ / wide(entry_id_));
@@ -1110,7 +1112,7 @@ DWORD App::next_deadline() const {
     ULONGLONG at = look_at_;
     if (refresh_at_ && !lister_.running()) at = at ? std::min(at, refresh_at_) : refresh_at_;
     if (build_after_ && !builder_.running()) at = at ? std::min(at, build_after_) : build_after_;
-    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due(), agent_due()}) if (due && !aside_.on) at = at ? std::min(at, due) : due;
+    for (const auto due : {work_.resume, work_.turn, in_moves() && moves_ ? moves_->next_look() : 0, reel_due(), agent_due(), paint_due()}) if (due && !aside_.on) at = at ? std::min(at, due) : due;
     if (!at) return INFINITE;
     const auto now = GetTickCount64();
     return at > now ? static_cast<DWORD>(at - now) : 0;
@@ -1129,6 +1131,7 @@ void App::poll() {
     }
     if (GetTickCount64() >= look_at_) look_for_work(true);
     tend_making();
+    tend_paint();
     if (const auto due = reel_due(); due && !aside_.on && GetTickCount64() >= due) wake();
     if (work_.resume && !aside_.on && GetTickCount64() >= work_.resume) {
         work_.resume = 0;

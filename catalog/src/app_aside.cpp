@@ -94,6 +94,7 @@ void App::step_aside() {
     }
     close_effect();
     sounds_.hush();
+    drop_paint();
     renderer_.rest();
     drawn_ = nullptr;
     drawn_width_ = drawn_height_ = 0;

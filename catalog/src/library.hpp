@@ -1,5 +1,6 @@
 // What the catalogue lists: the index written by Pipeline/panel/portal.py, its filter, its order and its wording.
 #pragma once
+#include "paint_live.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -71,6 +72,7 @@ struct Listed {   // one model
     std::array<float, 3> size{};   // cm, W D H: of the item itself when its preview stands on a body; else 0
     std::vector<TextureSet> textures;
     std::vector<Step> steps;             // empty: scenery, and lists written before the steps were in them
+    std::vector<PaintFolder> paints;     // where its paint is being made (paint_live.hpp)
     std::vector<std::string> lods;       // GLB files of LOD1, LOD2...: this mesh with fewer triangles
     std::vector<Counted> scene;          // not empty: many objects side by side, each a node of the GLB with this name
     std::string unit = "props";          // what those objects are: props, pieces, rooms

@@ -88,6 +88,7 @@ Listed read_model(const json& j) {
         }
     }
     m.lods = j.value("lods", std::vector<std::string>{});
+    for (const auto& p : j.value("paints", json::array())) m.paints.push_back({text(p, "folder"), text(p, "set")});
     if (const auto scene = j.find("scene"); scene != j.end())
         for (const auto& o : *scene) {
             m.scene.push_back({text(o, "name"), number(o, "triangles"), number(o, "vertices"), o.contains("photo") ? read_shot(o["photo"]) : Shot{}, text(o, "state"), o.value("share", 0.f), {}, text(o, "folder"), {}, text(o, "look")});

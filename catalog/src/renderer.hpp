@@ -71,6 +71,7 @@ inline bool left_out(const Hidden& hidden, const Mesh& mesh, const Draw& draw) {
 
 class HueCard;
 struct Dyeing;
+struct PaintPictures;
 struct Dyed;
 
 struct Texture {
@@ -159,8 +160,8 @@ public:
 
     // scale below 1: drawn that much smaller and brought to full size by FSR 1, for a picture that moves
     gpu::View* draw(const View& view, int width, int height, float scale = 1);
-    Picture read_back(gpu::Texture* texture);
     gpu::View* draw_done(const View& view, int width, int height);   // for a file: drawn until nothing gets better, also while a clip plays in the window
+    Picture read_back(gpu::Texture* texture);
     gpu::Texture* drawn() const { return shown_; }
     // Mode::Render: the camera of the view gets its eye, as draw() does it; whoever asks the camera where something is asks after this.
     void stand(View& view) const;
@@ -171,6 +172,13 @@ public:
     bool leave_day();                 // gives back what Mode::Render holds; true: it held something, and what it drew last is gone
 
     Texture upload(const Picture& picture, Texel texel, bool mipmaps, bool beside = false);   // beside: by any thread; its smaller levels are for the drawing thread to make
+    // A paint that is being made, on the open model (paint_live.hpp): its maps in place of those of the materials with the name of its set. All of it again with every call; none: the model's own.
+    struct PaintMaps { std::string set; Texture base, normal, orm, glow, fresh; };
+    PaintMaps bring_paint(const std::string& set, const PaintPictures& pictures);   // by the thread that loads
+    void finish_paint(const PaintMaps& maps);                                       // once, by the thread that draws, before paint()
+    void paint(const std::vector<PaintMaps>& sets);
+    void paint_light(const std::string& set, float strength);                       // what is new of it stands out in orange, 0 to 1
+    bool own_paint() const { return own_look_ ? own_look_->painted : painted_; }    // the file of the open model has a paint
     void begin_picture_ui(gpu::View* source, const DirectX::XMFLOAT4& mask);   // inside an ImGui callback
     std::uint64_t video_memory() const;   // dedicated bytes this process uses
 
@@ -304,6 +312,10 @@ private:
     bool away_ = false;
     bool loaded_ = false, painted_ = true;
     unsigned available_ = 0;
+    struct OwnLook { std::vector<Material> materials; bool painted; unsigned available; std::size_t maps; };
+    std::optional<OwnLook> own_look_;   // while a paint lies on it
+    struct Fresh { int material, fresh, glow; DirectX::XMFLOAT3 emissive; };
+    std::vector<Fresh> fresh_;          // what paint_light() changes
     std::vector<Texture> maps_;
     std::unique_ptr<HueCard> hues_;
     std::vector<Dyed> dyed_;           // by material, or empty

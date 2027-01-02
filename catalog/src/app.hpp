@@ -589,6 +589,31 @@ private:
     void set_hue(Hued& thing, const std::vector<std::string>& rows, int number);
     std::string take_hues(Hued& thing, const std::string& told);
     void tend_hues();
+    struct LivePaint {                           // of the open model, while it is being made (app_paint.cpp)
+        std::string id;
+        std::vector<PaintFolder> folders;
+        int round = 0;                           // what was asked for before it is not wanted any more
+        double since = 0;                        // when the model was opened
+        std::vector<PaintState> states = {};     // one of each folder
+        std::vector<PaintMoment> moments = {};
+        Timeline line = {};
+        struct Laid { PaintVersion version; Renderer::PaintMaps maps; bool shown = false; };
+        std::vector<Laid> laid = {};             // what of each set is on the card
+        bool on = false, looking = false, loading = false;
+        ULONGLONG next = 0, ticked = 0, lit_at = 0;
+        std::string lit = {};                    // the set in which something is new
+        float bright = -1;
+    } paint_;
+    bool paint_seen() const;
+    ULONGLONG paint_due() const;
+    void tend_paint();
+    void lay_paint();
+    void show_paint();
+    void drop_paint();
+    bool light_paint();
+    bool timeline_bar(const char* id, Timeline& line, ImVec2 at, float wide, const std::string& text);
+    void paint_bar(ImVec2 at, ImVec2 size);
+    void paint_section();
     void hue_section(Hued& thing);
     void hue_palette(Hued& thing, const HueTable& table);
     std::map<std::string, std::map<std::string, int>> hues_;   // by Hued::id and DyeRow::kept(), kept
