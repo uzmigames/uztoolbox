@@ -84,7 +84,7 @@ bool HiddenRun::turn(std::uint64_t pictures) {
             phases.push_back({{"phase", names_[phase_]}, {"seconds", now - phase_start_}, {"frames", pictures - phase_pictures_},
                               {"cpu_percent_of_one_core", (process_seconds() - cpu_) / (now - phase_start_) * 100}, {"video_memory_bytes", app_.renderer().video_memory()}, {"card_ms_per_picture", app_.renderer().frame_ms()},
                               {"cloth_step_ms", cloth ? cloth->step_ms() : 0}, {"cloth_dress_ms", cloth ? cloth->dress_ms() : 0}, {"thread", app_.tempo().report()}});
-            if (const auto* e = app_.effect()) phases.back()["effect"] = {{"pictures", e->pictures()}, {"time", e->time()}, {"card_ms", e->card_ms()}};
+            if (const auto* e = app_.effect() ? app_.effect() : app_.carried()) phases.back()["effect"] = {{"pictures", e->pictures()}, {"time", e->time()}, {"card_ms", e->card_ms()}};
             for (const auto& p : app_.paints_told()) phases.back()["paints"].push_back({{"set", p.set}, {"version", p.version}, {"seconds_after", p.after}, {"lit", p.lit}});   // all since the model is open
             if (++phase_ == static_cast<int>(names_.size())) return false;
             begin_phase(names_[phase_]);

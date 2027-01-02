@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <utility>
 
 using ImGui::GetWindowDrawList;
 
@@ -496,6 +497,11 @@ void App::toolbar(ImVec2 at, float width, float height) {
         beside();
         if (icon_switch({Icon::Person, "person", "Somebody of 1.80 m beside the model, and how large it is."}, person_.on)) show_person(!person_.on);
     }
+    if (can_carry()) {
+        beside();
+        const auto& name = shown_.effects.front().name;
+        if (icon_switch({Icon::Effects, "effects", name.empty() ? "The effect that belongs to this model." : name.c_str()}, carried_.on)) show_effects(!carried_.on);
+    }
     if (mode() == Mode::Cinematic) {
         beside();
         film_switch();
@@ -711,6 +717,21 @@ void App::arrival(ImVec2 at, ImVec2 size) {
     draw->AddText({left + radius * 2 + px(8), y}, kDim, words);
 }
 
+// The model with its effect. When that one cannot be drawn, the model alone, and why.
+gpu::View* App::draw_carried(const View& now, int w, int h, float scale) {
+    auto* const other = std::exchange(renderer_.effect, carried_.live.get());   // the command line may have put one there
+    try {
+        auto* const done = renderer_.draw(now, w, h, scale);
+        renderer_.effect = other;
+        return done;
+    } catch (const std::runtime_error& e) {
+        renderer_.effect = other;
+        carried_.live.reset();   // not asked for again until it is another one
+        status_ = "The effect of this model does not play: " + std::string(e.what());
+        return renderer_.draw(now, w, h, scale);
+    }
+}
+
 void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     View now = asked;
     const ImVec2 drawn = film_size(size), to{at.x + std::floor(size.x), at.y + std::floor(size.y)};
@@ -729,10 +750,12 @@ void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     renderer_.studio_step = 1;   // at rest a round of its lamps is added to a portrait with every picture, until it is as soft as it gets
     renderer_.studio_moves = light_paint() || moved || held;
     if (model_changed_) warm_ = 4;   // the first pictures bring the maps to the card: their time says nothing about the model
-    if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished()) {   // else the last picture still holds
+    const bool carried = carries();
+    if (warm_ > 0 || moved || resized || scale != drawn_scale_ || renderer_.unfinished() || carried || carried != carried_.drawn) {   // else the last picture still holds
         const Tempo::In part(tempo_, Tempo::Model);
+        carried_.drawn = carried;
         try {
-            drawn_ = renderer_.draw(now, w, h, scale);
+            drawn_ = carried ? draw_carried(now, w, h, scale) : renderer_.draw(now, w, h, scale);
         } catch (const std::runtime_error&) {   // the card is full, a generator may be at work on it: the studio needs much less
             if (now.mode != Mode::Render && now.mode != Mode::Cinematic) throw;
             renderer_.leave_day();
@@ -905,7 +928,7 @@ void App::work_caption(ImVec2 at, ImVec2 size) {   // to be read from another sc
 
 void App::counts(ImVec2 at, float width) {
     const auto& model = *renderer_.model();
-    const bool drawing = animating() || frames_ > 1;   // the last picture before a rest says so: nothing is drawn after it
+    const bool drawing = moving() || frames_ > 1;   // the last picture before a rest says so: nothing is drawn after it
     std::vector<std::string> lines;
     const bool alone = view_.only >= 0, own = alone && on_own_file();   // its own file: nothing was left out, and it may be another state than the one of the scene
     const auto of = alone ? object_counts(view_.only) : Counted{"", shown_.triangles, shown_.vertices, {}};

@@ -388,10 +388,10 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
         }
         if (hidden && !run->turn(shell.frames)) break;
         const bool unseen = hidden ? run->unseen() : (SDL_GetWindowFlags(shell.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) != 0;
-        const bool draw = !unseen && (app.wants_frame() || app.animating() || app.signs());
+        const bool draw = !unseen && (app.wants_frame() || app.moving() || app.signs());
         if (unseen) app.sounds().hush();   // nothing is heard of what nobody sees
         DWORD wait = app.next_deadline();
-        if (unseen && (app.animating() || app.signs()) && !hidden) wait = std::min<DWORD>(wait, 500);
+        if (unseen && (app.moving() || app.signs()) && !hidden) wait = std::min<DWORD>(wait, 500);
         if (hidden) wait = std::min<DWORD>(wait, 1000);
         if (!draw || seconds_now() < due) {   // Present waits for the screen; the ear holds the pace when it does not
             auto handles = app.handles();
@@ -431,7 +431,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             shell.frame();
             due = std::max(due + pace.seconds * (pace.even ? .99 : 1), shell.last + pace.seconds * (pace.even ? .9 : .75));   // a late picture does not make the next ones late too; .99: Present holds the pace, or on a screen where it does not, the clock
         }
-        app.tempo().turned(drew, !unseen && (app.animating() || app.signs()));
+        app.tempo().turned(drew, !unseen && (app.moving() || app.signs()));
     }
     run->end_film([&] { shell.frame(); });
     std::ofstream(report) << nlohmann::json{{"screen_hz", hertz}, {"window", {shell.width, shell.height}}, {"card", card_name}, {"api", card_api}, {"process", GetCurrentProcessId()},

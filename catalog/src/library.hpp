@@ -57,6 +57,13 @@ struct Counted {   // an object of a scene, as its source has it
     std::string look;               // the one to begin with: the state it is in
 };
 
+struct Playing {   // an effect that belongs to a model, out of the Docs/vfx.json of its folder
+    std::string file, name;        // the .uzvc, from the root
+    std::array<float, 3> at{};     // metres, in the space of the model
+    double time = 0;               // of the file
+    bool operator==(const Playing&) const = default;
+};
+
 struct Listed {   // one model
     std::string piece, name, label, glb, picture, key;
     std::string variant;     // another look of its piece, on the same mesh and clips ("<piece>@<variant>"); empty: the original
@@ -68,6 +75,7 @@ struct Listed {   // one model
     bool loading = false;    // it is ordered: there is no model of it yet, a picture at most
     std::int64_t triangles = 0, vertices = 0, objects = 0, materials = 0, bones = 0, clips = 0;
     std::string effect;      // a .uzvc: an effect that is played in place of a model
+    std::vector<Playing> effects;   // that play on the model; the window plays the first
     bool reduced = false;    // the preview has fewer triangles than the model
     std::array<float, 3> size{};   // cm, W D H: of the item itself when its preview stands on a body; else 0
     std::vector<TextureSet> textures;

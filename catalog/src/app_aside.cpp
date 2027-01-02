@@ -93,6 +93,7 @@ void App::step_aside() {
         moves_->leave();
     }
     close_effect();
+    drop_carried();
     sounds_.hush();
     drop_paint();
     renderer_.rest();

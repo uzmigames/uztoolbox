@@ -1,4 +1,5 @@
 // An effect of the tab VFX, played: alone, on the stage of UzVFX, seen from anywhere. A loop goes on without an end; what happens once comes again after a pause. Its pictures stay in the tab "process".
+// And the effect that belongs to a model (Docs/vfx.json of its folder), played on it.
 #include "app.hpp"
 #include "icons.hpp"
 #include "ui_draw.hpp"
@@ -76,8 +77,66 @@ void App::close_effect() {
     model_changed_ = true;
 }
 
+// ---- on the open model
+
+bool App::can_carry() const {
+    return !shown_.effects.empty() && renderer_.model() && tab_ == Tab::Model && in_area() && !in_moves() && !in_hologram() && !aside_.on && !in_scene() && view_.only < 0
+        && (mode() == Mode::Textured || mode() == Mode::Cinematic);
+}
+
+void App::drop_carried() {
+    ++carried_load_;
+    carried_.live.reset();
+    carried_.of = {};
+}
+
+void App::carry() {
+    if (shown_.effects.empty() || !carried_.on || !renderer_.model()) return drop_carried();
+    const auto& wanted = shown_.effects.front();
+    if (carried_.of == wanted) return;   // it plays, or is being read, or cannot be read
+    drop_carried();
+    carried_.of = wanted;
+    loads_->post([this, request = carried_load_.load(), wanted, card = renderer_.device()->rhi().GetAdapterLuid()]() -> Worker::Apply {
+        if (carried_load_ != request) return {};
+        try {
+            auto opened = read_effect(root_, root_ / wide(wanted.file), card);
+            if (carried_load_ != request) return {};
+            return [this, request, wanted, opened] {
+                if (carried_load_ != request) return;
+                carried_.live = std::make_unique<LiveEffect>(*renderer_.device(), opened);
+                carried_.live->at = {wanted.at[0], wanted.at[1], wanted.at[2]};
+                carried_.live->seek(std::clamp(carried_.start, 0., carried_.live->seconds()));
+                fall::note("plays on the model: %s", wanted.file.c_str());
+                wake();
+            };
+        } catch (const std::exception& e) {
+            return [this, request, why = std::string(e.what())] {
+                if (carried_load_ != request) return;
+                fall::note("%s", why.c_str());
+                status_ = "The effect of this model does not play: " + why;
+                wake();
+            };
+        }
+    });
+}
+
+void App::show_effects(bool on) {
+    if (on == carried_.on) return;
+    carried_.on = on;
+    carry();
+    keep();
+    wake();
+}
+
+// ---- by itself
+
 void App::seek_effect(double to) {
-    if (!effect_) return;
+    if (!effect_) {
+        carried_.start = to;
+        if (carried_.live) carried_.live->seek(std::clamp(to, 0., carried_.live->seconds()));
+        wake();
+        return;
+    }
     effect_->seek(std::clamp(to, 0., effect_->seconds()));
     rest_ = 0;
     model_changed_ = true;

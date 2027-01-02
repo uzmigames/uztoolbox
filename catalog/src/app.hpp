@@ -173,7 +173,14 @@ public:
     // ---- an effect of the tab VFX, played (app_vfx.cpp)
     bool in_effect() const;
     LiveEffect* effect() { return effect_.get(); }
-    void seek_effect(double to);                 // seconds
+    void seek_effect(double to);                 // seconds; of the one on the model when none is open by itself, also before it is read
+    // ---- and one that belongs to the open model (Listed::effects), played on it
+    bool can_carry() const;                      // it has one, and this view can show it
+    bool carries() const { return carried_.live && carried_.on && can_carry(); }   // it is seen
+    LiveEffect* carried() { return carried_.live.get(); }
+    bool effects_on() const { return carried_.on; }
+    void show_effects(bool on);
+    std::string carry_out(const std::string& line);   // one command of another program: JSON in, JSON out; throws
     void show_step(int step);
     const Listed& shown() const { return shown_; }
     int step() const { return step_; }
@@ -259,6 +266,7 @@ public:
     void keep_film_time();                       // without a window nothing moves by itself; from here on its time is that of the pictures
     bool arriving() const { return opening_ && another_ && GetTickCount64() - asked_ >= loading_after; }   // another model is on its way: the last one is not shown under its name
     bool animating() const;
+    bool moving() const { return animating() || (carries() && !window_open_); }   // a clip, or an effect on a model that stands still
     void wake(int frames = 3) { frames_ = std::max(frames_, frames); }
     // ---- a high is generated: the card belongs to the generator
     bool aside() const { return aside_.on; }                // nothing is drawn but the message, once a second
@@ -380,7 +388,6 @@ private:
     static const std::vector<Deed>& deeds();
     void serve_door();
     std::string door_state() const;
-    std::string carry_out(const std::string& line);   // JSON in, JSON out; throws
     void poll_agent();
     ULONGLONG agent_due() const;                 // 0: nothing is waited for
     float agent_wide() const;                    // in pixels, of this picture; 0: it is closed
@@ -416,6 +423,8 @@ private:
     void hold_camera(ImVec2 size);               // the mouse on the last item turns, moves and nears it
     void open_effect(const std::string& file, bool keep);   // empty: none
     void close_effect();
+    void carry();                                // the effect of the open model is read, if it is not there and is wanted
+    void drop_carried();
     void no_effect(const std::string& why);
     void move_effect(float seconds);
     void effect_view(ImVec2 at, ImVec2 size);
@@ -455,6 +464,7 @@ private:
     void compare_with(const Shot& shot);
     std::filesystem::path pictures_folder() const;
     std::string shown_path(const std::filesystem::path& file) const;   // as the project calls it
+    gpu::View* draw_carried(const View& now, int w, int h, float scale);   // with the effect that belongs to it
     void draw_model(const View& now, ImVec2 at, ImVec2 size, bool in_hand);   // the picture of the model on the card, drawn anew only when it has to be
     void open_set(const std::string& file, std::function<Lens(const Set&)> aim);
     void edit_column();
@@ -812,6 +822,14 @@ private:
     void read_again(const std::string& file);    // a picture that is another one now
     std::atomic<int> shots_load_{0};
     std::unique_ptr<LiveEffect> effect_;
+    struct Carried {                             // the effect on the open model
+        bool on = true;                          // the person wants to see it
+        Playing of;                              // what was asked for, also when it could not be read
+        double start = 0;                        // seconds
+        std::unique_ptr<LiveEffect> live;
+        bool drawn = false;                      // it is in the last picture
+    } carried_;
+    std::atomic<int> carried_load_{0};
     std::unique_ptr<Hologram> hologram_;
     struct Atelier {                             // what the open creature shows of its making
         std::string id;                          // whose file was read

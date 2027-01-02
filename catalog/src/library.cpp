@@ -43,6 +43,14 @@ Listed read_model(const json& j) {
     m.slot = text(j, "slot"); m.layer = text(j, "layer"); m.set = text(j, "set"); m.words = text(j, "words");
     if (const auto wear = j.find("wear"); wear != j.end() && wear->is_object())
         for (const auto& [body, file] : wear->items()) if (file.is_string()) m.wear[body] = file.get<std::string>();
+    if (const auto all = j.find("effects"); all != j.end() && all->is_array())
+        for (const auto& e : *all) {
+            if (!e.is_object()) continue;
+            Playing p{text(e, "file"), text(e, "name"), {}, e.value("time", 0.0)};
+            if (const auto at = e.find("at"); at != e.end() && at->is_array() && at->size() == 3)
+                for (int i = 0; i < 3; ++i) p.at[i] = (*at)[i].is_number() ? (*at)[i].get<float>() : 0;
+            if (!p.file.empty()) m.effects.push_back(std::move(p));
+        }
     m.time = j.value("time", 0.0);
     m.stale = j.value("stale", false);
     m.after = j.value("after", 0.0);

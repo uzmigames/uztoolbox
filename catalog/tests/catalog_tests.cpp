@@ -8,6 +8,7 @@
 #include "making.hpp"
 #include <imgui_internal.h>
 #include "ui_draw.hpp"
+#include "vfx.hpp"
 
 #include <nlohmann/json.hpp>
 #ifndef _WIN32
@@ -5514,6 +5515,7 @@ void test_restless(const fs::path& work) {
 #include "dots_test.inl"
 #include "arms_test.inl"
 #include "person_test.inl"
+#include "carried_test.inl"
 #include "carry_test.inl"
 #include "wardrobe_test.inl"
 #include "garment_test.inl"
@@ -5564,7 +5566,7 @@ int main(int count, char** list) {
     write_told(work / "scene.glb", work / "lit.glb", {{"photo", json::object()}}, nullptr);
     write_told(work / "bare.glb", work / "alive.glb", {{"photo", json::object()}}, nullptr);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"carry", test_carry}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"paint", test_paint}, {"relief", test_relief}, {"dots", test_dots}, {"arms", test_arms}, {"person", test_person}, {"stand_in", test_stand_in}, {"wardrobe", test_wardrobe}, {"garment", [](const fs::path&) { test_garment(); }}, {"adjust", test_adjust}};
+                                                                      {"background", test_background}, {"carry", test_carry}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"paint", test_paint}, {"relief", test_relief}, {"dots", test_dots}, {"arms", test_arms}, {"person", test_person}, {"carried", test_carried}, {"stand_in", test_stand_in}, {"wardrobe", test_wardrobe}, {"garment", [](const fs::path&) { test_garment(); }}, {"adjust", test_adjust}};
     int place = 0;
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;

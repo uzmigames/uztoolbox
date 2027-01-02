@@ -105,7 +105,7 @@ const std::vector<App::Deed>& App::deeds() {
              return nullptr;
          }},
         {"view", "How the model is drawn. What is not named stays.",
-         "mode: textured, clay, wireframe, uv, render or cinematic; level: level of detail, 0 is the full one; skeleton, grid, cloth: true or false; wind: metres a second",
+         "mode: textured, clay, wireframe, uv, render or cinematic; level: level of detail, 0 is the full one; skeleton, grid, cloth, effects (those that belong to the model): true or false; wind: metres a second",
          [](App& app, const Json& told) -> Json {
              if (app.in_moves()) {
                  if (const auto on = yes(told, "skeleton")) app.moves().show_bones(*on);
@@ -121,6 +121,7 @@ const std::vector<App::Deed>& App::deeds() {
              if (const auto on = yes(told, "skeleton")) app.view_.skeleton = *on;
              if (const auto on = yes(told, "grid")) app.view_.grid = *on;
              if (const auto on = yes(told, "person")) app.show_person(*on);
+             if (const auto on = yes(told, "effects")) app.show_effects(*on);
              if (const auto on = yes(told, "cloth")) app.view_.cloth = *on;
              if (const auto wind = number(told, "wind")) app.view_.wind = std::clamp(*wind, 0.f, 30.f);
              return nullptr;

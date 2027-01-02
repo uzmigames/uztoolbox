@@ -200,6 +200,7 @@ void App::take_list(const std::vector<Change>& changes, const std::vector<std::s
     } else {
         follow(*now.entry, *now.model);
     }
+    if (!opening_ && !aside_.on) carry();   // it may have got an effect, or another one
     bring();
     renew_set();
 }
@@ -305,6 +306,7 @@ void App::keep() const {
     all["last hues"] = last_hues_;
     all["step aside"] = steps_aside_;
     all["person"] = person_.on;
+    all["effects"] = carried_.on;
     all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
     if (IsWindowVisible(window_)) {
         const auto [frame, maximised] = stand();
@@ -446,6 +448,7 @@ void App::remember(const std::filesystem::path& file, bool keep) {
         if (kept.value("mode", kept.value("portrait", false) ? "cinematic" : "") == std::string("cinematic")) view_.mode = Mode::Cinematic;   // "portrait": the switch it was until 2026-12-26
         steps_aside_ = kept.value("step aside", true);
         person_.on = kept.value("person", false);
+        carried_.on = kept.value("effects", true);
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
     } catch (const nlohmann::json::exception&) {}   // no file yet: all open
@@ -512,7 +515,10 @@ void App::show(const Entry& entry, const Listed& model, bool keep) {
     ++own_load_;
     coming_.clear();
     another_ = !keep || (opening_ && another_);   // a newer version of one that is not there yet
-    if (!keep) asked_ = GetTickCount64();
+    if (!keep) {
+        asked_ = GetTickCount64();
+        drop_carried();
+    }
     opening_ = true;
     level_ = 0;
     shown_name_ = entry.name;
@@ -613,6 +619,7 @@ Worker::Apply App::to_card(std::shared_ptr<Model> loaded, std::function<bool()> 
 void App::clear_card() {
     fall::note("the card is cleared");
     renderer_.close();
+    drop_carried();
     whole_ = {};
     own_.clear();
     own_piece_ = alone_ = -1;
@@ -701,6 +708,7 @@ void App::apply(Model&& model, bool painted, bool keep, std::optional<Renderer::
     }
     begin_photo(keep);
     aim_work(!keep);
+    carry();
     bring();
     wake();
 }
@@ -1391,6 +1399,7 @@ void App::draw_frame(gpu::View* target, int width, int height, float seconds) {
     } else {
         sounds_.hush();
     }
+    if (carries() && !window_open_) carried_.live->advance(seconds);
     auto& io = ImGui::GetIO();
     if (window_) window_frame();
     else { io.DisplaySize = {static_cast<float>(width), static_cast<float>(height)}; io.DeltaTime = 1 / 60.f; }
@@ -1716,16 +1725,16 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
         if (hidden) {
             if (!run->turn(shell.frames)) break;
             unseen = run->unseen();
-        } else if ((app.animating() || app.turning() || app.signs()) && GetTickCount64() - seen_checked > 250) {
+        } else if ((app.moving() || app.turning() || app.signs()) && GetTickCount64() - seen_checked > 250) {
             unseen = out_of_sight(shell.window);
             seen_checked = GetTickCount64();
-        } else if (!app.animating() && !app.turning() && !app.signs()) {
+        } else if (!app.moving() && !app.turning() && !app.signs()) {
             unseen = IsIconic(shell.window);
         }
-        const bool draw = !unseen && (app.wants_frame() || app.animating() || app.signs());
+        const bool draw = !unseen && (app.wants_frame() || app.moving() || app.signs());
         if (unseen) app.sounds().hush();   // nothing is heard of what nobody sees
         DWORD wait = app.next_deadline();
-        if (unseen && (app.animating() || app.signs()) && !hidden) wait = std::min<DWORD>(wait, 500);
+        if (unseen && (app.moving() || app.signs()) && !hidden) wait = std::min<DWORD>(wait, 500);
         if (hidden) wait = std::min<DWORD>(wait, 1000);
         auto handles = app.handles();
         if (draw) {   // Present waits for the screen; the timer holds the pace when it does not
@@ -1752,7 +1761,7 @@ int run_window(const std::filesystem::path& root, const std::string& wanted, dou
             const double step = pace.seconds * shell.frequency;   // a late picture does not make the next ones late too
             due = pace.even ? shell.last + static_cast<LONGLONG>(step * .9) : std::max(due + static_cast<LONGLONG>(step), shell.last + static_cast<LONGLONG>(step * .75));
         }
-        app.tempo().turned(drew, !unseen && (app.animating() || app.signs()));
+        app.tempo().turned(drew, !unseen && (app.moving() || app.signs()));
     }
     CloseHandle(timer);
     run->end_film([&] { shell.frame(); });
