@@ -12,6 +12,7 @@
 #include "moves_room.hpp"
 #include "now.hpp"
 #include "package_desk.hpp"
+#include "person.hpp"
 #include "renderer.hpp"
 #include "sound.hpp"
 #include "stage.hpp"
@@ -186,8 +187,10 @@ public:
     bool on_own_file() const { return own_piece_ >= 0; }   // the piece is on the card from its own file, and nothing else of the scene
     bool bringing() const;                       // another file will take the place of what is on the card
     void show_mode(Mode mode);
+    bool can_stand() const;                      // somebody of known height can be put beside what is open
+    void show_person(bool on);
     bool can_render() const;                     // it has textures; of a piece alone: it is painted
-    bool can_film() const { return renderer_.model() && (!in_scene() || alone_ >= 0); }   // soft lamps stand round one thing, not round a place
+    bool can_film() const { return renderer_.model() ? !in_scene() || alone_ >= 0 : effect_ != nullptr; }   // soft lamps stand round one thing, not round a place
     Mode mode() const { return (view_.mode == Mode::Render && !can_render()) || (view_.mode == Mode::Cinematic && !can_film()) ? Mode::Textured : view_.mode; }   // what is drawn: a piece that is not painted yet waits in the studio
     void switch_map(unsigned flag) { maps_off_ ^= flag; wake(); }
     unsigned maps_off() const { return maps_off_; }
@@ -247,6 +250,7 @@ public:
     void show_hologram(const std::filesystem::path& file);   // throws when it cannot be read
     static bool another_form(const Box& was, const Box& is);   // a newer version that would not be seen well from where the last one was
     void seek_hologram(double to);
+    static inline bool holograms = false;        // off: a sculpture is seen live in its own file instead (owner, 2027-01-02); --hologram FILE still shows one
     bool in_hologram() const;                    // the middle shows the hologram
     bool has_hologram() const;                   // it can be called
     void call_hologram(bool on);                 // by the person; until then it comes and goes by itself
@@ -484,6 +488,9 @@ private:
     std::optional<std::pair<std::size_t, std::string>> tile_rows(const std::vector<TileRow>& rows, ImVec2 at, ImVec2 size, float foot);   // which one was clicked, in which row
     Worn worn_here() const;
     void count_pieces(std::string& triangles, std::string& vertices) const;   // while one is hidden
+    void make_room(float aspect);                // all of the person is seen, in the picture as wide as it is now
+    Box stands_beside();                         // the model as its clip moves it
+    void person(const View& now, ImVec2 at, ImVec2 size);
     void counts(ImVec2 at, float width);         // over the model: its triangles and vertices, the pace, the levels of detail
     void texture_window();
     bool group_title(const std::string& group, const std::vector<const Entry*>& shown);
@@ -642,6 +649,7 @@ private:
     int drawn_width_ = 0, drawn_height_ = 0;
     float drawn_scale_ = 1;                      // below 1: it moved; at rest it is drawn once more in full
     int upscale_ = 1;
+    struct Beside_ { bool on = false, failed = false, due = false; std::unique_ptr<Person> who; float back = 1; int clip = -2; Box rest, box; } person_;   // due: room is made at the next picture, whose width is known there; back: what the zoom was divided by for it
     bool model_changed_ = true;
     int pointed_ = -1, listed_ = -1;             // the object under the mouse: anywhere, in the list of the right column
     bool reveal_ = false;                        // the list goes to the object that was chosen in the picture

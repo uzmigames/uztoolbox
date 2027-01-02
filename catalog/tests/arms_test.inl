@@ -113,6 +113,14 @@ void test_arms(const fs::path& work) {
     // ---- the room
     for (const char* name : {"Sword", "Maul", "Shield"}) fs::copy_file(work / "red.glb", weapons / (std::string(name) + ".glb"), fs::copy_options::overwrite_existing);
     CHECK(arm_tile(load_arm(weapons / "Sword.glb"), 64).width == 64);
+    {   // of black wood the small picture is as light as of any other
+        auto dark = load_arm(weapons / "Sword.glb");
+        for (auto& part : dark.parts) for (int k = 0; k < 3; ++k) part.tint[k] *= .02f;
+        const auto tile = arm_tile(dark, 64);
+        int brightest = 0;
+        for (std::size_t i = 0; i < tile.rgba.size(); i += 4) if (tile.rgba[i + 3] > 200) brightest = std::max({brightest, int(tile.rgba[i]), int(tile.rgba[i + 1]), int(tile.rgba[i + 2])});
+        CHECK(brightest > 120);
+    }
     write_body(animations, 1.5f);
     Picture blue{8, 8, std::vector<std::uint8_t>(8 * 8 * 4, 255)};
     for (int i = 0; i < 64; ++i) blue.rgba[std::size_t(i) * 4] = blue.rgba[std::size_t(i) * 4 + 1] = 0;

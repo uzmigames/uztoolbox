@@ -120,6 +120,7 @@ const std::vector<App::Deed>& App::deeds() {
              if (const auto level = number(told, "level")) app.show_level(static_cast<int>(*level));
              if (const auto on = yes(told, "skeleton")) app.view_.skeleton = *on;
              if (const auto on = yes(told, "grid")) app.view_.grid = *on;
+             if (const auto on = yes(told, "person")) app.show_person(*on);
              if (const auto on = yes(told, "cloth")) app.view_.cloth = *on;
              if (const auto wind = number(told, "wind")) app.view_.wind = std::clamp(*wind, 0.f, 30.f);
              return nullptr;

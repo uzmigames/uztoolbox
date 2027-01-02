@@ -191,6 +191,15 @@ Picture arm_tile(const FigureMesh& mesh, int side) {
             }
         }
     }
+    // dark wood and black iron on the dark tile were not seen (owner, 2027-01-02): the brighter part of every weapon is brought to the same light, its colours stay
+    std::vector<float> light_of;
+    for (const auto& one : fine) if (one[3] > 0) light_of.push_back(.2126f * one[0] + .7152f * one[1] + .0722f * one[2]);
+    if (!light_of.empty()) {
+        const auto at_four_fifths = light_of.begin() + static_cast<std::ptrdiff_t>(light_of.size() * 4 / 5);
+        std::ranges::nth_element(light_of, at_four_fifths);
+        const float gain = std::clamp(.34f / std::max(*at_four_fifths, 1e-4f), 1.f, 16.f);
+        for (auto& one : fine) for (int k = 0; k < 3; ++k) one[k] = std::min(one[k] * gain, 1.f);
+    }
     Picture out{side, side, std::vector<std::uint8_t>(static_cast<std::size_t>(side) * side * 4)};
     for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
         std::array<float, 4> sum{};

@@ -56,7 +56,7 @@ private:
     long long refused_ = 0;
 };
 
-// What became ready and waits for the owner's word, "Para ver" (owner 2026-12-27): one file for each piece, Pipeline/panel/to_see.py lays them in cache/to_see and reads the answers.
+// What became ready and waits for the owner's word, "To see" (owner 2026-12-27): one file for each piece, Pipeline/panel/to_see.py lays them in cache/to_see and reads the answers.
 struct ToSee {
     std::string key, title, model, tab, picture, look;   // key: the name of its file, one for each piece; look: what to look at, in one line
     long long version = 0;               // a newer one of the same piece has its own answer

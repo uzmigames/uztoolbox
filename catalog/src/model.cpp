@@ -964,6 +964,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
         model.skins.push_back(std::move(skin));
     }
     std::unordered_map<int, int> objects;   // of the node that names them
+    std::vector<int> unnamed;                // without a label
     std::vector<int> bases(model.skins.size(), -1);   // meshes on the same skeleton read the same bones: a file with several saddles would not fit otherwise
     for (cgltf_size i = 0; i < data->nodes_count; ++i) {
         const auto& n = data->nodes[i];
@@ -979,7 +980,7 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
                 if (const auto locks = told.find("locks"); locks != told.end() && locks->is_array())
                     for (const auto& one : *locks) if (one.is_string()) o.locks.push_back(one.get<std::string>());
             }
-            if (o.label.empty()) o.label = o.name;
+            if (o.label.empty()) unnamed.push_back(object->second);
         }
         for (cgltf_size p = 0; p < n.mesh->primitives_count; ++p) {
             if (n.mesh->primitives[p].type != cgltf_primitive_type_triangles) continue;
@@ -1005,6 +1006,13 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
                     if (joint >= joints) fail("a vertex bound to a missing bone");
                 }
         }
+    }
+    std::vector<std::string> offered;   // the choices that have pieces with a label
+    for (std::size_t i = 0; i < model.objects.size(); ++i)
+        if (std::ranges::find(unnamed, static_cast<int>(i)) == unnamed.end()) offered.push_back(model.objects[i].choice);
+    for (const int i : unnamed) {   // it is called as its node; beside pieces with a label it stays without one, and is there while none of them is worn: the whole coat in place of the one pressed down by a saddle
+        auto& o = model.objects[i];
+        if (o.choice.empty() || std::ranges::find(offered, o.choice) == offered.end()) o.label = o.name;
     }
     if (model.draws.empty()) fail("no mesh in the file");
     mark_edges(model);

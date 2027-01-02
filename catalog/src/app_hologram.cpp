@@ -56,7 +56,7 @@ bool App::in_hologram() const {
     return !ready_ && atelier_.on && atelier_.of == entry_id_;
 }
 
-bool App::has_hologram() const { return !atelier_.trial && !ready_ && atelier_.now && atelier_.id == entry_id_ && (without_model() || !atelier_.now->holo.empty()); }
+bool App::has_hologram() const { return holograms && !atelier_.trial && !ready_ && atelier_.now && atelier_.id == entry_id_ && (without_model() || !atelier_.now->holo.empty()); }
 
 void App::call_hologram(bool on) {
     atelier_.asked = true;   // from here on it is the person who says
@@ -73,7 +73,7 @@ void App::take_making(const std::string& id, std::filesystem::file_time_type tim
     a.time = time;
     if (!found) return;   // it is written this moment, or there is none
     a.now = std::move(found);
-    if (!a.asked) a.on = without_model() && shown_.scene.empty();
+    if (!a.asked) a.on = holograms && without_model() && shown_.scene.empty();
     const auto& pictures = a.now->pictures;
     if (!first && !pictures.empty() && pictures.front().path + std::to_string(pictures.front().time) != before) {   // what is new comes in from the right
         int fresh = 0;

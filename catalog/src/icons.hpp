@@ -8,7 +8,7 @@ enum class Icon {
     Textured, Clay, Wire, Uv, Render, Cinematic,    // how the model is seen
     Front, Quarter, Side, Back, Above,              // from where: a cube with the face that is seen filled
     Sun, Evening, Overcast,
-    Skeleton, Grid, Cloth, Follow, Feet, Way,       // what is shown with it
+    Skeleton, Grid, Person, Cloth, Follow, Feet, Way,       // what is shown with it
     Play, Pause, Speed, Sound, Muted,
     Return, Controls, FullScreen, Photograph, Edit, Done,
     Pieces, Shown, Hidden,                          // what the model is made of; the eye of one of them, open and closed

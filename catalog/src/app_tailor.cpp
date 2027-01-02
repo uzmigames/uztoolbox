@@ -1,5 +1,5 @@
-// The tab Items > ajustar: the pieces of a set moved by hand on the light model the command laid out. A move is one matrix on a mesh that is on the card already; nothing is worked out here.
-// "Ajustar" runs Races/Fitting/Project/dress.py with the moved pieces held, and what it lays out is shown in place of what was there. The words of this column are Portuguese, by the owner's order.
+// The tab Items > adjust: the pieces of a set moved by hand on the light model the command laid out. A move is one matrix on a mesh that is on the card already; nothing is worked out here.
+// "Fit" runs Races/Fitting/Project/dress.py with the moved pieces held, and what it lays out is shown in place of what was there. Every word of the window is English (owner 2027-01-02).
 #include "app.hpp"
 #include "fall.hpp"
 #include "ui_parts.hpp"
@@ -102,7 +102,7 @@ void App::show_fitted(bool keep) {
     entry.area = kAreas[4];
     Listed model;
     model.piece = tailoring_.set;
-    model.name = "ajustar";
+    model.name = "adjust";
     if (std::error_code none; !tailoring_.set.empty() && std::filesystem::exists(folder / kLaidOut, none)) model.glb = tailoring_.set + "/" + kLaidOut;
     entry.models = {model};
     show(entry, model, keep);
@@ -216,7 +216,7 @@ std::string App::move_piece(const std::string& piece, const tailor::Three& milli
 bool App::fit() {
     if (fitting() || tailoring_.set.empty()) return false;
     std::string held = tailor::held_names(tailoring_.hands);
-    if (!std::all_of(held.begin(), held.end(), [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '_' || c == ','; })) return tailoring_.note = "Nome de peça estranho: " + held, tailoring_.wrong = true, false;
+    if (!std::all_of(held.begin(), held.end(), [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '_' || c == ','; })) return tailoring_.note = "Strange name of a piece: " + held, tailoring_.wrong = true, false;
     auto command = kPython + std::wstring(L" -X utf8 -B -u \"") + (root_ / "Races/Fitting/Project/dress.py").wstring() + L"\" \"" + wide(tailoring_.set).wstring() + L"\"";
     if (!held.empty()) command += L" --hold " + wide(held).wstring();
     command += L" --show";
@@ -224,7 +224,7 @@ bool App::fit() {
     tailoring_.began = std::chrono::steady_clock::now();
     tailoring_.note.clear();
     tailoring_.wrong = !tailor_.start(command, root_, cache_ / "dress.log");
-    if (tailoring_.wrong) tailoring_.note = "O Python não foi encontrado.";
+    if (tailoring_.wrong) tailoring_.note = "Python was not found.";
     fall::note("fits %s, held: %s", tailoring_.set.c_str(), held.c_str());
     wake();
     return !tailoring_.wrong;
@@ -234,7 +234,7 @@ void App::fit_done(unsigned long code) {
     const bool here = tailoring_.running == tailoring_.set;
     if (here) {
         tailoring_.wrong = code != 0;
-        tailoring_.note = code ? "Não deu: " + last_line(cache_ / "dress.log") : "Pronto.";
+        tailoring_.note = code ? "It failed: " + last_line(cache_ / "dress.log") : "Ready.";
         if (!code && in_adjust()) show_fitted(true);
     }
     if (!code) refresh_at_ = 1;   // its row in the list too
@@ -371,14 +371,14 @@ void App::adjust_column() {
         ImGui::SetNextItemWidth(-1);
     };
     const auto title = [](const std::string& id) { return id.substr(id.rfind('/') + 1); };
-    label("Conjunto");
-    if (ImGui::BeginCombo("##of", t.set.empty() ? "nenhum" : title(t.set).c_str())) {
+    label("Set");
+    if (ImGui::BeginCombo("##of", t.set.empty() ? "none" : title(t.set).c_str())) {
         for (const auto& id : adjustable()) if (ImGui::Selectable((title(id) + "##" + id).c_str(), id == t.set)) show_adjust(id);
         ImGui::EndCombo();
     }
     if (t.set.empty()) {
         ImGui::Spacing();
-        ImGui::TextWrapped("Nenhum conjunto montado ainda.");
+        ImGui::TextWrapped("No set is put together yet.");
         return;
     }
     std::vector<std::string> pieces;
@@ -386,12 +386,12 @@ void App::adjust_column() {
         for (const auto& object : model->objects) if (const auto piece = tailor::piece_of(object.name); std::find(pieces.begin(), pieces.end(), piece) == pieces.end()) pieces.push_back(piece);
     std::sort(pieces.begin(), pieces.end());
     const bool ready = !pieces.empty() && !t.fitted.places.empty();
-    label("Peça");
+    label("Piece");
     ImGui::BeginDisabled(!ready);
-    if (ImGui::BeginCombo("##piece", t.chosen.empty() ? "clique numa peça" : t.chosen.c_str(), ImGuiComboFlags_HeightLarge)) {
+    if (ImGui::BeginCombo("##piece", t.chosen.empty() ? "click a piece" : t.chosen.c_str(), ImGuiComboFlags_HeightLarge)) {
         for (const auto& piece : pieces) {
             const bool changed = t.hands.contains(piece);
-            if (ImGui::Selectable((piece + (changed ? "  (mexida)" : "") + "##" + piece).c_str(), piece == t.chosen)) t.chosen = piece;
+            if (ImGui::Selectable((piece + (changed ? "  (moved)" : "") + "##" + piece).c_str(), piece == t.chosen)) t.chosen = piece;
         }
         ImGui::EndCombo();
     }
@@ -406,8 +406,8 @@ void App::adjust_column() {
         };
         float move[3], turn[3];
         for (int i = 0; i < 3; ++i) move[i] = static_cast<float>(hand.move[i] * 1000), turn[i] = static_cast<float>(hand.turn[i]);
-        static const char* const axes[] = {"lado", "fundo", "altura"};
-        ImGui::TextDisabled("Mover (mm)");
+        static const char* const axes[] = {"side", "depth", "height"};
+        ImGui::TextDisabled("Move (mm)");
         for (int i = 0; i < 3; ++i) {
             ImGui::PushID(i);
             label(axes[i]);
@@ -415,8 +415,8 @@ void App::adjust_column() {
             took();
             ImGui::PopID();
         }
-        ImGui::TextDisabled("Virar (graus)");
-        static const char* const turns[] = {"tombar", "inclinar", "girar"};
+        ImGui::TextDisabled("Turn (degrees)");
+        static const char* const turns[] = {"tip", "lean", "spin"};
         for (int i = 0; i < 3; ++i) {
             ImGui::PushID(10 + i);
             label(turns[i]);
@@ -424,23 +424,23 @@ void App::adjust_column() {
             took();
             ImGui::PopID();
         }
-        label("Tamanho");
+        label("Size");
         float percent = static_cast<float>(hand.scale * 100);
         if (ImGui::DragFloat("##scale", &percent, .1f, 50, 200, "%.1f %%")) hand.scale = std::clamp(percent / 100., .5, 2.), changed = true;
         took();
-        label("Folga (mm)");
+        label("Gap (mm)");
         ImGui::BeginDisabled(hand.moved());
         float air = static_cast<float>(hand.air);
         if (ImGui::DragFloat("##air", &air, .1f, -20, 40, "%+.1f")) hand.air = air, changed = true;
         took();
         ImGui::EndDisabled();
-        if (hand.moved() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Só para peça que a máquina coloca");
-        ImGui::TextDisabled("Camada");
-        static const char* const orders[] = {"atrás", "máquina", "na frente"};
+        if (hand.moved() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Only for a piece that the machine places");
+        ImGui::TextDisabled("Layer");
+        static const char* const orders[] = {"behind", "machine", "in front"};
         if (const int to = segments("order", orders, 3, hand.order + 1); to >= 0 && to - 1 != hand.order) begin_move(), hand.order = to - 1, changed = done = true;
         ImGui::Spacing();
         ImGui::BeginDisabled(!t.hands.contains(t.chosen));
-        if (ImGui::Button("Voltar ao lugar da máquina", {-1, 0})) {
+        if (ImGui::Button("Back to the machine's place", {-1, 0})) {
             begin_move();
             hand = {};
             changed = done = true;
@@ -449,12 +449,12 @@ void App::adjust_column() {
         if (changed) hand_to(t.chosen, hand);
         if (done) end_move();
     } else if (ready) {
-        ImGui::TextWrapped("Clique numa peça e arraste. Shift + arrastar vira, Shift + roda muda o tamanho. Os dois lados mexem juntos.");
+        ImGui::TextWrapped("Click a piece and drag it. Shift + drag turns it, Shift + wheel changes its size. Both sides move together.");
     } else if (entry_id_ == kAdjust && !opening_) {
-        ImGui::TextWrapped("Aperte Ajustar uma vez para a máquina montar.");
+        ImGui::TextWrapped("Press Fit once, and the machine puts it together.");
     }
     ImGui::BeginDisabled(t.before.empty() || t.held);
-    if (ImGui::Button("Desfazer (Ctrl+Z)", {-1, 0})) undo_move();
+    if (ImGui::Button("Undo (Ctrl+Z)", {-1, 0})) undo_move();
     ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::Separator();
@@ -465,16 +465,16 @@ void App::adjust_column() {
         work_sign(ImGui::GetWindowDrawList(), {at.x + px(7), at.y + line / 2}, px(4.5f), false);
         const auto seconds = static_cast<int>(std::chrono::duration<double>(std::chrono::steady_clock::now() - t.began).count());
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(20));
-        ImGui::Text("Ajustando  %d:%02d", seconds / 60, seconds % 60);
+        ImGui::Text("Fitting  %d:%02d", seconds / 60, seconds % 60);
         ImGui::PushStyleColor(ImGuiCol_Text, kDim);
         ImGui::TextWrapped("%s", last_line(cache_ / "dress.log").c_str());
         ImGui::PopStyleColor();
         wake();
     } else {
-        if (ImGui::Button("Ajustar", {-1, px(30)})) fit();
+        if (ImGui::Button("Fit", {-1, px(30)})) fit();
         const auto held = tailor::held_names(t.hands);
         ImGui::PushStyleColor(ImGuiCol_Text, kDim);
-        ImGui::TextWrapped("%s", held.empty() ? "Nenhuma peça presa." : ("Presas: " + held).c_str());
+        ImGui::TextWrapped("%s", held.empty() ? "No piece is held." : ("Held: " + held).c_str());
         ImGui::PopStyleColor();
     }
     if (!t.note.empty()) {

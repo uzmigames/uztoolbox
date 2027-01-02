@@ -18,7 +18,7 @@
 //             [--live N: N pictures out-1.png ... two seconds apart, while files of that folder are swapped; with it what the program took over and refused]
 //   UzCatalog --screenshot out.png --effect FILE.uzvc [--effect-at x,y,z] [--effect-time s] [--model FILE] [--film N --every s]    no window: an effect of UzVFX, alone or on the model
 //   UzCatalog --screenshot out.png --ui [--click x,y [--soon N]] [--effect-time s] [--blocks list|work,below[=HEIGHT],details]    no window: the interface, after a click there (N frames after it, not waiting for what is read), with the effect that is open at that moment
-//             --blocks: only these blocks are open ("none": the model alone); [--at-work N] so many jobs are pretended; [--to-see N] so many items of "Para ver"; [--words "WORDS|NOTE"] as Pipeline/panel/show.py says them; [--controlled] with the border and the badge of a session that controls the window (also of a --hidden-run); [--door] a --hidden-run that takes commands as the window does (uzcatalog_mcp.py)
+//             --blocks: only these blocks are open ("none": the model alone); [--at-work N] so many jobs are pretended; [--to-see N] so many items of "To see"; [--words "WORDS|NOTE"] as Pipeline/panel/show.py says them; [--controlled] with the border and the badge of a session that controls the window (also of a --hidden-run); [--door] a --hidden-run that takes commands as the window does (uzcatalog_mcp.py)
 //   UzCatalog --check                                    no window: opens every model of the list
 //   UzCatalog --switches N --report out.json [--older DIR] [--hold S]    no window: video memory and time per switch; waits S
 //                                                        seconds on the first model and again on it at the end
@@ -71,7 +71,7 @@ struct Arguments {
 
 Arguments parse(const std::vector<std::string>& list) {
     static const std::set<std::string> valued{"cloth-motion", "dots", "last", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "after", "trace", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
-        plain{"again", "ui", "door", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
+        plain{"again", "ui", "door", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit", "person"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
         std::string name = list[i];
@@ -247,7 +247,7 @@ int screenshot(App& app, const Arguments& a) {
     if (a.has("model") || !(a.has("effect") || a.has("try") || a.has("adjust"))) app.open(a.get("model"));
     if (a.has("try"))   // --try "man,set=Moon Knight,helmet=,chest=<entry>/<piece>": as clicks in the list of "try on", from left to right
         if (const auto wrong = app.try_on(a.get("try")); !wrong.empty()) throw std::runtime_error(wrong);
-    if (a.has("adjust")) app.show_adjust(a.get("adjust"));   // a set in the tab Items > ajustar
+    if (a.has("adjust")) app.show_adjust(a.get("adjust"));   // a set in the tab Items > adjust
     settle(app);
     if (a.has("move")) {   // --move "Tasset=30,0,-10[,0,0,5[,1.02]]": millimetres, degrees and size, as the hand does it
         const auto told = a.get("move");
@@ -347,7 +347,7 @@ int screenshot(App& app, const Arguments& a) {
     app.show_mode(mode_of(a, a.get("look") == "Render" ? "render" : a.get("look") == "Cinematic" ? "cinematic" : "textured"));
     settle(app);   // of a piece alone it shows another look
     if (view.mode == Mode::Render && !app.can_render()) throw std::runtime_error("this model is not painted yet");
-    if (view.mode == Mode::Cinematic && !app.can_film()) throw std::runtime_error("the cinematic light is for one thing: a creature, or one piece (--object)");
+    if (view.mode == Mode::Cinematic && !app.can_film() && (model || !a.has("effect"))) throw std::runtime_error("the cinematic light is for one thing: a creature, or one piece (--object)");
     view.weather = choose<Weather>(a.get("light", "sun"), {{"sun", Weather::Sun}, {"evening", Weather::Evening}, {"overcast", Weather::Overcast}});
     if (a.has("light")) app.weather() = view.weather;
     if (a.has("sun")) view.sun = app.light().sun_turn = std::stof(a.get("sun"));
@@ -398,6 +398,7 @@ int screenshot(App& app, const Arguments& a) {
         if (!model && !a.has("eye")) effect->look_from(view.camera);
         r.effect = effect.get();
     }
+    if (a.has("person")) app.show_person(true);   // with --ui: somebody of 1.80 m beside the model
     const auto file = wide(a.get("screenshot"));
     if (!a.has("ui")) {
         View shot = app.in_render() ? app.scene_view(static_cast<float>(width) / height) : view;
@@ -478,7 +479,7 @@ int screenshot(App& app, const Arguments& a) {
         settle(app);
     }
     if (a.has("to-see")) {   // the second with its field open
-        const char* const said[][2] = {{"Cavalo: trança nova", "A queda da trança no pescoço e o laço na ponta."}, {"Goatfiend: pintura do peito", "Pele do peito e das mãos de perto, na luz do estúdio."}, {"Pátio do torneio: areia", "Se a pista parece usada, sem repetição visível."}};
+        const char* const said[][2] = {{"Horse: new braid", "How the braid falls on the neck, and the bow at its end."}, {"Goatfiend: paint of the chest", "Skin of chest and hands from near, in the studio light."}, {"Tournament yard: sand", "Whether the track looks used, without a visible repeat."}};
         const auto now = static_cast<double>(std::time(nullptr));
         const auto& entries = app.library().entries;
         std::vector<ToSee> items;

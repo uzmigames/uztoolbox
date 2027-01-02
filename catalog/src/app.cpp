@@ -304,6 +304,7 @@ void App::keep() const {
     all["hands"] = {{"body", MovesRoom::chosen.body}, {"weapon", MovesRoom::chosen.weapon}, {"offhand", MovesRoom::chosen.offhand}, {"outfit", MovesRoom::chosen.outfit}, {"all", MovesRoom::everything}};
     all["last hues"] = last_hues_;
     all["step aside"] = steps_aside_;
+    all["person"] = person_.on;
     all["try"] = {{"on", try_on_}, {"body", outfit_.body}, {"worn", outfit_.worn}};
     if (IsWindowVisible(window_)) {
         const auto [frame, maximised] = stand();
@@ -444,6 +445,7 @@ void App::remember(const std::filesystem::path& file, bool keep) {
         work_.on = kept.value("follow", work_.on);
         if (kept.value("mode", kept.value("portrait", false) ? "cinematic" : "") == std::string("cinematic")) view_.mode = Mode::Cinematic;   // "portrait": the switch it was until 2026-12-26
         steps_aside_ = kept.value("step aside", true);
+        person_.on = kept.value("person", false);
         const auto name = kept.value("upscale", std::string());
         for (int i = 0; i < static_cast<int>(std::size(kUpscales)); ++i) if (name == kUpscales[i].name) upscale_ = i;
     } catch (const nlohmann::json::exception&) {}   // no file yet: all open
@@ -921,6 +923,8 @@ void App::show_side(Side side) {
             }
         }
         view_.camera.frame(box, side);
+        person_.back = 1;
+        person_.due = true;
     }
     wake();
 }

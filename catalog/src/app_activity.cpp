@@ -47,7 +47,7 @@ bool activity(Icon icon, const std::string& name, const char* more, bool on, boo
 
 double seconds_now() { return static_cast<double>(std::time(nullptr)); }
 
-constexpr const char* kNothing = "Nada para ver agora.";
+constexpr const char* kNothing = "Nothing to see now.";
 
 // A piece of text over as many lines as it needs; returns how high it is. draw null: it is only measured.
 float paragraph(ImDrawList* draw, ImVec2 at, float room, ImU32 ink, const std::string& text) {
@@ -101,7 +101,7 @@ void App::activity_bar(ImVec2 at, ImVec2 size) {
     const bool on = work_shown();
     if (activity(Icon::Work, "At work", (count_of(jobs_) + (on ? "\nAgain, or Ctrl+B: closes the side bar" : "\nCtrl+B: closes and opens the side bar")).c_str(), on, false, working, size.x)) show_beside(Beside::Work);
     const auto wait = to_see_.size();
-    if (activity(Icon::ToSee, "Para ver", ((wait ? std::to_string(wait) + (wait == 1 ? " espera por você" : " esperam por você") : std::string(kNothing)) + (to_see_shown() ? "\nDe novo, ou Ctrl+B: fecha a barra" : "\nCtrl+B: fecha e abre a barra")).c_str(), to_see_shown(), false, wait, size.x)) show_beside(Beside::ToSee);
+    if (activity(Icon::ToSee, "To see", ((wait ? std::to_string(wait) + (wait == 1 ? " waits for you" : " wait for you") : std::string(kNothing)) + (to_see_shown() ? "\nDe novo, ou Ctrl+B: fecha a barra" : "\nCtrl+B: fecha e abre a barra")).c_str(), to_see_shown(), false, wait, size.x)) show_beside(Beside::ToSee);
     End();
     PopStyleVar(2);
 }
@@ -117,7 +117,7 @@ void App::side_bar(ImVec2 at, ImVec2 size, float bar) {   // its name, and how m
     column("side", at, {size.x, bar}, ImGuiWindowFlags_NoScrollWithMouse);
     PopStyleVar();
     auto* draw = GetWindowDrawList();
-    const auto name = side_ == Beside::Work ? std::string("At work") : side_ == Beside::ToSee ? std::string("Para ver") : area_;
+    const auto name = side_ == Beside::Work ? std::string("At work") : side_ == Beside::ToSee ? std::string("To see") : area_;
     const auto count = side_ == Beside::Work ? std::string() : std::to_string(side_ == Beside::ToSee ? to_see_.size() : arranged(area_).size());
     PushFont(bold(), 0);
     const auto wide = CalcTextSize(name.c_str());
@@ -205,7 +205,7 @@ void App::work_column(ImVec2 at, ImVec2 size) {
     if (wanted) go_to_job(*wanted);
 }
 
-// ---- "Para ver": what became ready and waits for the owner's word (the files of Pipeline/panel/to_see.py)
+// ---- "To see": what became ready and waits for the owner's word (the files of Pipeline/panel/to_see.py)
 
 void App::take_to_see(std::vector<ToSee> found) {
     if (pretends_) return;
@@ -275,14 +275,14 @@ void App::see_column(ImVec2 at, ImVec2 size) {
         const float half = std::floor((wide - pad * 2 - px(6)) / 2);
         const bool writes = redo_ == item.key;
         SetCursorPosX(GetCursorPosX() + pad);
-        if (Button("aceito", {half, 0})) {
+        if (Button("accept", {half, 0})) {
             said = item;
             accepted = true;
         }
         stood(item, "aceito");
         SameLine();
         PushStyleColor(ImGuiCol_Button, writes ? ImColor(kSelected).Value : GetStyleColorVec4(ImGuiCol_Button));
-        if (Button("refazer", {half, 0})) {
+        if (Button("redo", {half, 0})) {
             if (writes) redo_.clear();
             else {
                 redo_ = item.key;
@@ -294,19 +294,19 @@ void App::see_column(ImVec2 at, ImVec2 size) {
         PopStyleColor();
         stood(item, "refazer");
         if (writes) {
-            const float send = CalcTextSize("enviar").x + GetStyle().FramePadding.x * 2;
+            const float send = CalcTextSize("send").x + GetStyle().FramePadding.x * 2;
             char text[400];
             text[why_.copy(text, sizeof text - 1)] = 0;
             SetCursorPosX(GetCursorPosX() + pad);
             SetNextItemWidth(wide - pad * 2 - px(6) - send);
             if (std::exchange(to_write_, false)) SetKeyboardFocusHere();
-            const bool enter = InputTextWithHint("##why", "o que refazer?", text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool enter = InputTextWithHint("##why", "what to redo?", text, sizeof text, ImGuiInputTextFlags_EnterReturnsTrue);
             why_ = text;
             stood(item, "why");
             SameLine();
             const bool ready = why_.find_first_not_of(' ') != std::string::npos;   // without a word nobody knows what to redo
             BeginDisabled(!ready);
-            const bool sent = Button("enviar");
+            const bool sent = Button("send");
             EndDisabled();
             stood(item, "enviar");
             if (ready && (enter || sent)) said = item;

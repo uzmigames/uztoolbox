@@ -1,4 +1,4 @@
-// The pieces of a set as the owner moves them by hand ("try on" > ajustar): what he did to each, the places the machine found for them, and the lines of the set's Docs/scripts/pieces.json he owns.
+// The pieces of a set as the owner moves them by hand ("try on" > adjust): what he did to each, the places the machine found for them, and the lines of the set's Docs/scripts/pieces.json he owns.
 // Everything is in the metres of the machine (up +Z, front -Y, his left +X), matrices for columns. No window and no card is needed.
 #pragma once
 #include <nlohmann/json.hpp>

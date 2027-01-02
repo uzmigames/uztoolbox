@@ -332,7 +332,7 @@ void App::list_column(ImVec2 at, ImVec2 size) {
         }
     }
     if (area_ == kAreas[4]) {   // the sets as they are, and on the mannequin
-        static const char* const kinds[] = {"sets", "try on", "ajustar"};
+        static const char* const kinds[] = {"sets", "try on", "adjust"};
         if (const int to = segments("kind", kinds, 3, adjust_ ? 2 : try_on_); to == 2) {
             const auto all = adjustable();
             show_adjust(!tailoring_.set.empty() || all.empty() ? tailoring_.set : all.front());
@@ -491,6 +491,10 @@ void App::toolbar(ImVec2 at, float width, float height) {
         }
         beside();
         if (icon_switch({Icon::Grid, "grid"}, view_.grid)) view_.grid = !view_.grid;
+    }
+    if (can_stand()) {
+        beside();
+        if (icon_switch({Icon::Person, "person", "Somebody of 1.80 m beside the model, and how large it is."}, person_.on)) show_person(!person_.on);
     }
     if (mode() == Mode::Cinematic) {
         beside();
@@ -753,6 +757,7 @@ void App::draw_model(const View& asked, ImVec2 at, ImVec2 size, bool in_hand) {
     if (swings && !animating()) wake(2);   // the clip stands, the cloth not yet
     film_picture();
     GetWindowDrawList()->AddImage(texture_of_frame(drawn_), at, to);
+    if (person_.on && can_stand()) person(now, at, {to.x - at.x, to.y - at.y});
 }
 
 // The middle is the last thing used here: its hover and its clicks are those of the scene.

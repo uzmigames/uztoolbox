@@ -154,6 +154,15 @@ void paint(const Pen& p, Icon icon) {
         p.lines({{8.35f, 5}, {6.7f, 15}}, false, 1.3f);
         p.lines({{10.65f, 5}, {12.3f, 15}}, false, 1.3f);
         break;
+    case Icon::Person:   // somebody who stands, and how tall: a measure beside him
+        p.dot(6.6f, 3.4f, 2.1f);
+        p.lines({{3.3f, 11}, {3.9f, 7.4f}, {9.3f, 7.4f}, {9.9f, 11}}, false);
+        p.lines({{5, 7.4f}, {5, 17}}, false);
+        p.lines({{8.2f, 7.4f}, {8.2f, 17}}, false);
+        p.line(15, 2, 15, 17, 1.3f);
+        p.line(13, 2, 17, 2, 1.3f);
+        p.line(13, 17, 17, 17, 1.3f);
+        break;
     case Icon::Cloth:   // it hangs, and its hem waves
         p.line(2, 3, 17, 3);
         p.draw->PathLineTo(p.at(4, 3));
@@ -348,7 +357,7 @@ bool pressed(const Choice& what, ImU32 ground, ImU32 ink, bool filled) {
 
 const char* name_of(Icon icon) {
     static const char* const names[] = {"textured", "clay", "wire", "UV", "render", "cinematic", "front", "three quarters", "side", "back", "above", "sun", "evening", "overcast",
-                                        "skeleton", "grid", "cloth", "follow", "feet", "way", "play", "pause", "speed", "sound", "muted",
+                                        "skeleton", "grid", "person", "cloth", "follow", "feet", "way", "play", "pause", "speed", "sound", "muted",
                                         "back to the view", "controls", "full screen", "take a picture", "change the scene", "done", "pieces", "shown", "hidden", "record", "stop", "open the folder",
                                         "creatures", "players", "maps", "effects", "items", "at work", "to see", "side bar", "below", "details", "assistant"};
     static_assert(std::size(names) == static_cast<std::size_t>(Icon::Count));

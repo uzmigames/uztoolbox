@@ -148,7 +148,7 @@ print('done')
     CHECK(app.fit());
     CHECK(app.fitting() && !app.fit());                                                           // one at a time
     finish();
-    CHECK(app.tailor_note() == "Pronto.");
+    CHECK(app.tailor_note() == "Ready.");
     CHECK(json::parse(all_of(folder / "told.json")) == json({set, "--show"}));
 
     // The hand: a piece is chosen first, then pulled; without that a drag turns the camera.
@@ -176,7 +176,7 @@ print('done')
     CHECK(look() != start);
     CHECK(app.fit());
     finish();
-    CHECK(app.tailor_note() == "Pronto." && app.hands().contains("Tasset"));
+    CHECK(app.tailor_note() == "Ready." && app.hands().contains("Tasset"));
     CHECK(json::parse(all_of(folder / "told.json")) == json({set, "--hold", "Tasset", "--show"}));
 
     // It fails: its last line is shown, and what was done by hand stays.

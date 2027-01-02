@@ -80,7 +80,7 @@ std::vector<Piece> pieces_of(const Model& model, const PieceTable& table) {
 std::vector<WornOne> choices_of(const Mesh& mesh) {
     std::vector<WornOne> out;
     for (const auto& o : mesh.objects) {
-        if (o.choice.empty()) continue;
+        if (o.choice.empty() || o.label.empty()) continue;   // without a label it is no piece to put on: it is there while none of them is worn (the coat under a saddle)
         auto to = std::find_if(out.begin(), out.end(), [&](const WornOne& c) { return c.name == o.choice; });
         if (to == out.end()) to = out.insert(out.end(), WornOne{.name = o.choice});
         auto at = std::find_if(to->options.begin(), to->options.end(), [&](const Option& p) { return p.label == o.label; });
