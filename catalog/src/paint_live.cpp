@@ -11,6 +11,7 @@
 #include <future>
 #include <map>
 #include <stdexcept>
+#include <thread>
 
 namespace catalog {
 
@@ -20,6 +21,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr int kBare = 153, kAnother = 10, kFreshSide = 1024;   // sRGB of what is not painted yet (UNPAINTED of uz_paint.py); so far a colour has to be off; pixels
+constexpr double kBuilt = 60;                                  // seconds: a preview that is so much newer than the finished maps was made from them, and not from some before
 constexpr double kQuiet = 900;                                 // seconds: an older note was left by a paint that was stopped (NOW_SECONDS in portal.py)
 
 double seconds_of(const fs::path& file) {
@@ -111,19 +113,41 @@ PaintState read_paint(const fs::path& folder, const std::string& set) {
     for (auto& [number, v] : found) s.versions.push_back(std::move(v));
     std::stable_sort(s.versions.begin(), s.versions.end(), [](const auto& x, const auto& y) { return x.time < y.time; });   // a paint begun again counts from 1 over what an earlier one left
     const auto note = folder / "progress/now.json";
-    if (const auto said = read_json(note); said.is_object()) {
+    auto said = read_json(note);
+    for (int again = 0; said.is_discarded() && again < 4; ++again) {   // it is being written
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        said = read_json(note);
+    }
+    if (said.is_object()) {
         s.now = value(said, "now", std::string());
+        s.waiting = value(said, "painted", std::vector<std::string>{});
         s.exporting = value(said, "export", false);
         s.told = seconds_of(note);
     }
     return s;
 }
 
+std::string paint_doing(const PaintState& paint, double now) {
+    const auto* last = paint.versions.empty() ? nullptr : &paint.versions.back();
+    const double word = std::max(paint.told, last ? last->time : 0);
+    if (now - word > kQuiet) return {};
+    std::string what, names;
+    for (const auto& name : paint.waiting) names += (names.empty() ? "" : ", ") + name;
+    double since = paint.told;
+    if (!paint.now.empty()) what = paint.now;
+    else if (paint.exporting) what = names.empty() ? "the finished maps are written" : names + " comes onto the model";
+    else if (!names.empty()) what = names + " is painted, its look comes";
+    else if (last && !last->finished()) what = "the next material is made ready", since = word;
+    else return {};
+    const int seconds = static_cast<int>(std::max(0., now - since));
+    return what + ", " + std::to_string(seconds / 60) + (seconds % 60 < 10 ? ":0" : ":") + std::to_string(seconds % 60);
+}
+
 bool paint_gives_way(const PaintState& paint, double preview_time, bool preview_painted, double now) {
     if (paint.versions.empty()) return true;
     const auto& last = paint.versions.back();
     if (!preview_painted || preview_time <= last.time) return false;
-    return last.finished() || now - std::max(last.time, paint.told) > kQuiet;
+    return (last.whole && preview_time > last.time + kBuilt) || now - std::max(last.time, paint.told) > kQuiet;
 }
 
 std::vector<PaintMoment> paint_moments(const std::vector<PaintState>& sets) {

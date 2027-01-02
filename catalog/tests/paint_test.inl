@@ -41,11 +41,24 @@ void test_paint(const fs::path& work) {
         CHECK(f.width > 0 && at(f, f.width / 4, f.height / 2).r > 200 && at(f, f.width * 3 / 4 + 1, f.height / 2).r < 50);
         CHECK(load_paint(three.versions[1], "Body", nullptr).base.width > 0 && throws([&] { load_paint(three.versions[1], "Head", nullptr); }));
         const double last = three.versions[2].time;
-        CHECK(!paint_gives_way(three, last - 5, true, last + 1) && !paint_gives_way(three, last + 5, false, last + 6) && paint_gives_way(three, last + 5, true, last + 6));
+        CHECK(!paint_gives_way(three, last - 5, true, last + 1) && !paint_gives_way(three, last + 90, false, last + 91) && paint_gives_way(three, last + 90, true, last + 91) && !paint_gives_way(three, last + 5, true, last + 6));
         auto half = three;
         half.versions.pop_back(), half.versions.back().done.pop_back();
         half.told = half.versions.back().time;
         CHECK(!paint_gives_way(half, half.told + 5, true, half.told + 6) && paint_gives_way(half, half.told + 5, true, half.told + 5000));
+
+        half.now = "Horn";   // what the panel says of it
+        CHECK(paint_doing(half, half.told + 65) == "Horn, 1:05" && paint_doing(half, half.told + 1000).empty());
+        half.now = "";
+        CHECK(paint_doing(half, half.told + 4) == "the next material is made ready, 0:04");
+        half.waiting = {"Horn"};
+        CHECK(paint_doing(half, half.told) == "Horn is painted, its look comes, 0:00");
+        write(folder / "progress/now.json", R"({"now": "", "painted": ["Horn"], "export": true})");
+        const auto laid = read_paint(folder, "Body");
+        CHECK(laid.told > 0 && paint_doing(laid, laid.told) == "Horn comes onto the model, 0:00");
+        write(folder / "progress/now.json", R"({"now": "", "painted": [], "export": false})");
+        const auto rests = read_paint(folder, "Body");
+        CHECK(paint_doing(rests, rests.told + 1).empty());
     }
 
     {   // the steps

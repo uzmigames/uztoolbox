@@ -14,14 +14,12 @@ namespace catalog {
 namespace {
 
 constexpr ULONGLONG kLook = 400, kSeldom = 3000;   // milliseconds between two looks at the folders; while nobody is at it
-constexpr double kAsleep = 7200, kRunning = 900;   // seconds without a word: nobody is at it; what is said to be painted now is not any more (portal.py)
+constexpr double kAsleep = 7200;                   // seconds without a word: nobody is at it
 constexpr ImU32 kFresh = IM_COL32(255, 150, 46, 255);
 
 double today() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 double last_word(const PaintState& s) { return std::max(s.told, s.versions.empty() ? 0 : s.versions.back().time); }
-
-bool at_work(const PaintState& s) { return (s.exporting || !s.now.empty()) && today() - last_word(s) < kRunning && (s.exporting || s.versions.empty() || !s.versions.back().finished()); }
 
 int total_of(const PaintState& s) { return !s.versions.empty() && s.versions.back().total ? s.versions.back().total : static_cast<int>(s.materials.size()); }
 
@@ -75,6 +73,9 @@ void App::tend_paint() {
             };
         });
     }
+    std::string doing;   // with its seconds, which go on in the panel
+    for (const auto& s : paint_.states) doing += paint_doing(s, today());
+    if (doing != paint_.doing) paint_.doing = doing, wake();
     const auto before = std::exchange(paint_.ticked, now);
     if (before && !paint_.loading && paint_.line.tick((now - before) / 1000.)) wake();
     lay_paint();
@@ -119,6 +120,7 @@ void App::lay_paint() {   // what the bar stands on, one set after the other
                         paint_.laid[s] = {version, *maps, true};
                         paint_.loading = false;
                         fall::note("paint %s %d on the card, %.2f s after it was written", set.c_str(), version.number, today() - version.time);
+                        if (version.time >= paint_.since && paint_.line.following() && paint_.told.size() < 500) paint_.told.push_back({set, version.number, today() - version.time, forward && share > 0});
                         if (forward && share > 0) paint_.lit = set, paint_.lit_at = clock();
                         show_paint();
                         lay_paint();
@@ -198,10 +200,14 @@ bool App::timeline_bar(const char* id, Timeline& line, ImVec2 at, float wide, co
     return true;
 }
 
+float App::paint_bar_top(ImVec2 size) const {   // over the foot of the view; 0: there is no bar
+    if (!paint_seen() || paint_.moments.empty() || view_.mode == Mode::Uv || filming() || size.x - px(40) < px(260)) return 0;
+    return px(14) + std::max(0.f, tiles_high_) + ImGui::GetFrameHeight() + px(16);
+}
+
 void App::paint_bar(ImVec2 at, ImVec2 size) {
-    if (!paint_seen() || paint_.moments.empty() || view_.mode == Mode::Uv || filming()) return;
+    if (!paint_bar_top(size)) return;
     const float wide = std::min(px(560), size.x - px(40));
-    if (wide < px(260)) return;
     const auto& seen = paint_.moments[std::max(0, paint_.line.at())];
     const auto& state = paint_.states[seen.set];
     const std::string text = state.set + ' ' + std::to_string(state.versions[seen.version].done.size()) + '/' + std::to_string(total_of(state)) + ", " + clock_of(seen.time);
@@ -224,7 +230,7 @@ void App::paint_section() {
         ImGui::PopStyleColor();
     };
     bool busy = false;
-    for (const auto& s : paint_.states) if (at_work(s)) busy = true, line("Now", s.set + ": " + (s.exporting ? "the finished maps are written" : s.now), kFresh);
+    for (const auto& s : paint_.states) if (const auto doing = paint_doing(s, today()); !doing.empty()) busy = true, line("Now", s.set + ": " + doing, kFresh);
     if (!busy) line("Now", "nobody paints at the moment", kDim);
     for (const auto& s : paint_.states) {
         const int of = total_of(s), done = s.versions.empty() ? 0 : static_cast<int>(s.versions.back().done.size());

@@ -32,14 +32,16 @@ struct PaintState {
     std::vector<PaintVersion> versions;     // oldest first
     std::vector<std::string> materials;     // all of them, in the order they are painted
     std::string now;                        // being painted; empty: none
-    bool exporting = false;
+    std::vector<std::string> waiting;       // painted, and not in a version yet
+    bool exporting = false;                 // those are laid on the model; without any: the finished maps are written
     double told = 0;                        // when that was written
     bool operator==(const PaintState&) const = default;
 };
 
 PaintState read_paint(const std::filesystem::path& folder, const std::string& set);
+std::string paint_doing(const PaintState& paint, double now);   // "Belly, 0:45": what is done at it in this minute, and for how long; empty: nobody is at it
 
-// The preview that is open has its own maps and is newer than the paint: it takes over when the paint is finished, or when nobody has been at it for a while.
+// The preview that is open has its own maps and is newer than the paint: it takes over when its finished maps are written and it was made after them, or when nobody has been at it for a while.
 bool paint_gives_way(const PaintState& paint, double preview_time, bool preview_painted, double now);
 
 struct PaintMoment { int set = 0, version = 0; double time = 0; bool operator==(const PaintMoment&) const = default; };   // into the states and their versions

@@ -230,7 +230,7 @@ ImVec2 App::flat_form(ImVec2 size) const {
 
 Corner App::corner(ImVec2 size) const {   // pixels of the view, not of the window; its top is counted from the foot of the view, where the pictures stand: the buttons lie above
     const float right = size.x - px(18), large = std::min(px(380), size.x * .34f);
-    const float foot = in_hologram() ? px(62) : tiles_high_ > 0 && tiles_wide_ + px(14) > right - large ? tiles_high_ + px(8) : px(16);   // over the line of what is made, over the tiles that reach so far
+    const float bar = paint_bar_top(size), foot = in_hologram() ? px(62) : bar > 0 ? bar + px(10) : tiles_high_ > 0 && tiles_wide_ + px(14) > right - large ? tiles_high_ + px(8) : px(16);   // over the line of what is made, over the tiles that reach so far, over the bar of a running paint
     return {.width = size.x, .right = right, .top = foot, .left = std::max(right - std::clamp(size.x * .62f, px(300), px(980)), !in_hologram() && tiles_high_ > foot ? tiles_wide_ + px(14) : 0.f),
             .large_x = large, .large_y = std::min(px(214), size.y * .28f), .small_x = px(150), .small_y = px(84), .gap = px(10),
             .told_x = px(230), .told_y = px(10) + ImGui::GetTextLineHeight() * 2, .margin = px(14)};

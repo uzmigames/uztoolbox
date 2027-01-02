@@ -292,6 +292,8 @@ public:
     double film_seconds() const;
     struct FilmTold { std::filesystem::path file; double seconds = 0; int pictures = 0, repeated = 0; bool by_card = false; std::string error; };
     const FilmTold& film_told() const { return film_told_; }   // the last one
+    struct PaintTold { std::string set; int version = 0; double after = 0; bool lit = false; };   // seconds from its file to the card
+    const std::vector<PaintTold>& paints_told() const { return paint_.told; }   // those that came while the model was open
 
     // ---- the pieces of the open model (app_pieces.cpp)
     bool has_pieces() const { return pieces_.size() > 1; }
@@ -602,6 +604,8 @@ private:
         bool on = false, looking = false, loading = false;
         ULONGLONG next = 0, ticked = 0, lit_at = 0;
         std::string lit = {};                    // the set in which something is new
+        std::string doing = {};                  // what is done at it now, as the panel has it
+        std::vector<PaintTold> told = {};
         float bright = -1;
     } paint_;
     bool paint_seen() const;
@@ -613,6 +617,7 @@ private:
     bool light_paint();
     bool timeline_bar(const char* id, Timeline& line, ImVec2 at, float wide, const std::string& text);
     void paint_bar(ImVec2 at, ImVec2 size);
+    float paint_bar_top(ImVec2 size) const;      // the small pictures stand over it
     void paint_section();
     void hue_section(Hued& thing);
     void hue_palette(Hued& thing, const HueTable& table);
