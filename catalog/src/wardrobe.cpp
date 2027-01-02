@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <functional>
 #include <numbers>
 #include <stdexcept>
 
@@ -18,6 +19,7 @@ constexpr float kDegree = XM_PI / 180, kStep = 1 / 60.f;
 constexpr int kFine = 2, kAtOnce = 6, kSettle = 90;   // points of the cloth for each of a chain; steps in one picture at most; and until it hangs
 constexpr float kFree = 1e3f;   // metres: nothing holds the cloth
 constexpr float kHeld = .05f;   // metres: a point that may go less far than this from its place is held there
+constexpr float kInSaddle = .1f;   // of the reach of a skirt: it lies over the thighs and falls where the legs go
 constexpr float kThrownBack = 6.5f, kThrownUp = 3, kThrown = 1.6f, kOnAnimal = .9f;   // the air under a cape that is thrown back, metres a second; and for how long
 constexpr float kRides = 3, kHalts = 2;   // metres a second: faster than this he rides; slower than that again he has come to a halt, or to a walk
 
@@ -76,6 +78,64 @@ std::vector<OutfitRow> read_outfits(const std::filesystem::path& table) {
         }
     } catch (const std::exception& e) { throw std::runtime_error(std::string("outfits: ") + e.what()); }
     return out;
+}
+
+// Project/garment.py: a cloth that is simulated as a sheet. The vertices that it carries go over from their bones to three points of the net.
+static void read_net(const Json& j, const Model& m, ArmourSet& o, const std::function<int(const std::string&)>& bone) {
+    auto net = std::make_shared<GarmentNet>();
+    auto& n = *net;
+    const auto floats = [&](const Json& from) { return from.get<std::vector<float>>(); };
+    const auto numbers = [&](const Json& from) { return from.get<std::vector<int>>(); };
+    const auto p = floats(j.at("points"));
+    for (std::size_t i = 0; i + 2 < p.size(); i += 3) n.points.push_back({p[i], p[i + 1], p[i + 2]});
+    n.triangles = j.at("triangles").get<std::vector<std::uint32_t>>();
+    for (const auto& [key, to] : {std::pair{"stretch", &n.stretch}, std::pair{"shear", &n.shear}, std::pair{"bend", &n.bend}}) {
+        const auto l = numbers(j.at("links").at(key));
+        for (std::size_t i = 0; i + 1 < l.size(); i += 2) to->emplace_back(l[i], l[i + 1]);
+    }
+    n.hangs = numbers(j.at("hangs")), n.hangs_by = floats(j.at("hangs_by")), n.reach = floats(j.at("reach")), n.margin = floats(j.at("margin"));
+    for (const auto& over : j.at("over")) n.over.push_back({over.at(0), over.at(1), over.at(2)});
+    for (const auto& c : j.at("capsules")) n.cones.push_back({c.at("bone"), vec(c.at("from")), vec(c.at("to")), c.at("radius"), c.at("radius_to")});
+    const auto& c = j.at("cloth");
+    for (const auto& [key, to] : {std::pair{"stretch", &n.stretch_share}, std::pair{"shear", &n.shear_share}, std::pair{"bend", &n.bend_share}, std::pair{"mass", &n.mass}, std::pair{"air", &n.air}, std::pair{"friction", &n.friction},
+             std::pair{"damping", &n.damping}, std::pair{"along", &n.along}, std::pair{"turns_along", &n.turns_along}, std::pair{"steps_a_second", &n.steps}}) *to = c.value(key, *to);
+    n.check();
+    std::vector<int> named;
+    for (const auto& called : j.at("bones")) named.push_back(bone(called));
+    const auto lead = numbers(j.at("pose_bones"));
+    const auto share = floats(j.at("pose_shares"));
+    if (lead.size() != n.points.size() * 4 || share.size() != lead.size()) throw std::runtime_error("each point of a net goes with four bones");
+    for (std::size_t i = 0; i < lead.size(); i += 4) {
+        o.net.bones.push_back({named.at(lead[i]), named.at(lead[i + 1]), named.at(lead[i + 2]), named.at(lead[i + 3])});
+        o.net.shares.push_back({share[i], share[i + 1], share[i + 2], share[i + 3]});
+    }
+    o.net.parent = bone(j.at("parent"));
+    o.net.first = o.drawn.size();
+    if (o.net.first + n.points.size() > 65536) throw std::runtime_error("it has more than 65536 bones");
+    o.drawn.insert(o.drawn.end(), n.points.size(), o.net.parent);
+    for (const auto& b : j.at("bind")) {
+        const auto slot = b.at("slot").get<std::string>();
+        const auto of = numbers(b.at("of"));
+        std::size_t part = 0, first = 0, count = 0;
+        for (const auto& d : m.draws) {   // mesh_of: a part for each draw, its vertices in the order in which the triangles name them
+            if (d.placed) continue;
+            std::uint32_t last = 0;
+            const auto& at = o.mesh.parts[part++];
+            for (unsigned i = at.first; i < at.first + at.count; ++i) last = std::max(last, o.mesh.indices[i]);
+            if (d.object >= 0 && m.objects[d.object].name == "Slot_" + slot) { count = last + 1 - first; break; }
+            first = last + std::size_t{1};
+        }
+        if (count != b.at("vertices").get<std::size_t>() || of.size() % 6) throw std::runtime_error("the net was made for another " + slot + ": run Project/garment.py again");
+        for (std::size_t i = 0; i < of.size(); i += 6) {
+            auto& v = o.mesh.vertices.at(first + of[i]);
+            const int w[] = {of[i + 4], of[i + 5], 255 - of[i + 4] - of[i + 5], 0};
+            for (int k = 0; k < 4; ++k) {
+                v.bones[k] = static_cast<std::uint16_t>(k < 3 ? o.net.first + of[i + 1 + k] : 0);
+                v.weights[k] = static_cast<std::uint8_t>(std::clamp(w[k], 0, 255));
+            }
+        }
+    }
+    o.net.cloth = std::move(net);
 }
 
 std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
@@ -160,6 +220,7 @@ std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb) {
         o.mesh = mesh_of(m, drawn, name);
         o.mesh.images = std::move(m.images);
         for (const auto& b : drawn) o.drawn.push_back(bone(m.nodes[b.node].name));
+        if (const auto& told_net = list("nets"); told_net.is_object()) read_net(told_net, m, o, bone);
         for (const auto& a : list("arms")) {
             ArmourSet::Arm arm{a.at("arm"), bone(a.at("bone"))};
             const auto& q = a.at("q");
@@ -227,6 +288,10 @@ Dressed::Dressed(std::shared_ptr<const ArmourSet> outfit, const Skeleton& skelet
     taken_.resize(o.arms.size());
     lean_.resize(o.arms.size());
     matrices_.resize(o.drawn.size());
+    if (o.net.cloth) {
+        garment_ = std::make_shared<Garment>(o.net.cloth);
+        for (const auto& c : o.net.cloth->cones) if (cone_of_.push_back(of(c.bone)); cone_of_.back() < 0) throw std::runtime_error("outfits: the body has no bone " + c.bone);
+    }
     for (const auto& flap : o.flaps) {
         const std::size_t wide = (flap.columns.size() - 1) * kFine + 1, high = (flap.columns[0].points.size() - 1) * kFine + 1;
         const auto at = [&](std::size_t x, std::size_t y) {
@@ -495,6 +560,34 @@ void Dressed::bodily(const Joints& places, const Turned& turns) {
     }
 }
 
+void Dressed::sway(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor) {
+    const auto& o = *outfit_;
+    const auto& net = *o.net.cloth;
+    const Rigid& parent = worn_[o.net.parent];
+    hung_.hip = parent.at, hung_.turn = parent.turn;
+    hung_.pose.resize(net.points.size());
+    for (std::size_t i = 0; i < net.points.size(); ++i) {
+        Vec3 to;
+        for (int k = 0; k < 4; ++k) if (const float s = o.net.shares[i][k]; s > 0) to = to + worn_[o.net.bones[i][k]] * net.points[i] * s;
+        hung_.pose[i] = to;
+    }
+    hung_.rounds.clear();
+    for (std::size_t i = 0; i < net.cones.size(); ++i) {
+        const Rigid at{turns[cone_of_[i]], places[cone_of_[i]]};
+        hung_.rounds.push_back({at * net.cones[i].from, at * net.cones[i].to, net.cones[i].radius, net.cones[i].radius_to});
+    }
+    const bool mounted = !mount.empty() && mount.size() == o.mount_rounds.size();
+    for (std::size_t i = 0; mounted && i < o.mount_rounds.size(); ++i) {
+        const Rigid at{mount[i].turn, mount[i].at};
+        hung_.rounds.push_back({at * o.mount_rounds[i].from, at * o.mount_rounds[i].to, o.mount_rounds[i].radius, o.mount_rounds[i].radius});
+    }
+    if (mounted != over_mount_) garment_->jump(), over_mount_ = mounted;
+    garment_->leash = mounted ? kInSaddle : 1;   // it lies as the legs go
+    garment_->friction = mounted ? std::max(net.friction, kOnAnimal) : net.friction;
+    garment_->fall(hung_, seconds, wind, floor);
+    garment_->matrices(matrices_.data() + o.net.first);
+}
+
 void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor) {
     const auto& o = *outfit_;
     bodily(places, turns);
@@ -542,6 +635,7 @@ void Dressed::pose(const Joints& places, const Turned& turns, const std::vector<
         }
     }
     for (std::size_t i = 0; i < matrices_.size(); ++i) matrices_[i] = rows(worn_[o.drawn[i]]);
+    if (garment_) sway(places, turns, mount, seconds, wind, floor);
     for (std::size_t i = 0; i < taken_.size(); ++i) if (taken_[i]) std::fill_n(matrices_.begin() + static_cast<std::ptrdiff_t>(o.arms[i].first), o.arms[i].count, Matrix34{});
 }
 

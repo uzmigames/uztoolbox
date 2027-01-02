@@ -3,6 +3,7 @@
 #pragma once
 #include "cloth.hpp"
 #include "figure.hpp"
+#include "garment.hpp"
 #include "motion.hpp"
 
 #include <array>
@@ -47,6 +48,8 @@ struct ArmourSet {
     FigureMesh mesh;                                           // until it is on the card
     struct Motion { std::string material; std::filesystem::path map; std::vector<Vec3> at; std::vector<float> uv; std::vector<std::uint32_t> triangles; };   // a piece of cloth whose movement is painted (cloth_motion.hpp): its map, and its mesh in the pose it is bound in
     std::vector<Motion> motion;
+    struct Net { std::shared_ptr<const GarmentNet> cloth; int parent = 0; std::vector<std::array<int, 4>> bones; std::vector<std::array<float, 4>> shares; std::size_t first = 0; };   // a skirt that is simulated as a sheet (garment.hpp): what carries the place the clip has for each point; its points in `drawn` from `first` on
+    Net net;
     std::vector<int> drawn;                                    // the bones as its vertices count them, into `bones`
 };
 std::shared_ptr<ArmourSet> load_armour_set(const std::filesystem::path& glb);   // with the .json beside it; throws std::runtime_error
@@ -63,10 +66,11 @@ public:
     const Rigid* place(const std::string& arm, const Joints& places, const Turned& turns);
     void take(const std::vector<std::string>& arms);
     void lean(const std::string& arm, const std::array<float, 4>& by);   // a hand leans what the piece lies in: HandOver::home
-    void start_again() { fresh_ = true, seated_ = false; }
+    void start_again() { fresh_ = true, seated_ = false; if (garment_) garment_->reset(); }
     // On an animal: the cloth is laid out behind him once, as one does who sits down on it, and stays there. behind: to the tail of the animal; his own back still shows to the side when he comes down on the saddle.
     void seat(bool on, const Vec3& behind = {}) { if (on && !seated_) thrown_ = 1, speed_ = 0, rides_ = false, lay_ = true; seated_ = on, behind_ = behind; }
     const std::vector<Matrix34>& matrices() const { return matrices_; }
+    const Garment* garment() const { return garment_.get(); }                        // null: it wears none
     const Rigid& worn(int bone) const { return worn_[bone]; }
     const ArmourSet& outfit() const { return *outfit_; }
     const std::vector<Vec3>& rest(std::size_t flap) const { return rest_[flap]; }   // the points of a cloth in the pose the set is bound in, row after row from where it is held
@@ -82,6 +86,11 @@ private:
     void carry(const State& to);                               // the cloth goes along as it is
     void fall(const State& now, float seconds, const Vec3& wind);
     void lay(std::size_t flap, const Cloth::Pose& pose, const Rigid& parent);   // out behind him, from where it is held
+    void sway(const Joints& places, const Turned& turns, const std::vector<Place>& mount, float seconds, const Vec3& wind, float floor);   // the net
+    std::shared_ptr<Garment> garment_;
+    Garment::Frame hung_;
+    std::vector<int> cone_of_;                                 // into the skeleton
+    bool over_mount_ = false;
     void keep_sides();                                         // two halves side by side do not change places
     std::shared_ptr<const ArmourSet> outfit_;
     std::vector<int> of_body_, round_of_, round_own_;          // into the skeleton, -1: worked out here; then into the bones of the set
