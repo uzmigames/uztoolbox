@@ -1165,7 +1165,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         const bool textures = !(in_hologram() && shown_.textures.empty()) && section("textures", scene ? "Maps" : "Textures");
         if (!textures) {}
         else if (own && !renderer_.maps()) ImGui::TextDisabled("This look has none.");
-        else if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
+        else if (shown_.textures.empty() && !scene && !renderer_.maps()) ImGui::TextDisabled("Not painted yet.");   // a file that is not in the list has no set of pictures told, but may wear maps
         else {
             float x = 0;
             for (int i = 0; i < IM_ARRAYSIZE(kKinds); ++i) {

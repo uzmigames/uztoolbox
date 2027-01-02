@@ -122,6 +122,8 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Fixed
 
+- **A file opened by `--model` with maps no longer says "Not painted yet":** the panel asked only the list of pictures in the index, which a file
+  outside the list has not; now it also asks the model, and the boxes of the maps, "height" too, stand there.
 - **Relief upside down in UzEngine:** `delivery.cook_uzengine` wrote the sign of the tangents for a model that is not mirrored, so the fine relief of every
   cooked `.uzmesh` was lit from the wrong side. A mesh cooked before has to be cooked again; its textures stay as they are.
 - `asset.inspect` and the workbench read glTF UVs in the UDIM convention like every other operation; a correct Blender
