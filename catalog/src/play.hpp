@@ -5,6 +5,7 @@
 #include "blockout.hpp"
 #include "handover.hpp"
 #include "hang.hpp"
+#include "carry.hpp"
 #include "motion.hpp"
 
 #include <array>
@@ -110,6 +111,7 @@ private:
     std::array<HandOver::To, 2> lies_{};     // where the last clip that spoke of it left each piece
     std::array<Carried, 2> carries_;
     std::array<float, 2> holds_{1, 1};                          // 0: a clip of its own plays on the whole body, or he rides
+    Carry carry_;                              // the arms with what they hold, along with the legs
     Feet feet_;
     bool feet_on_ = true;                      // false: the body is as the clip says, whatever lies under it
     Blockout world_;

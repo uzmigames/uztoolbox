@@ -155,6 +155,8 @@ namespace {
 struct Leg { int thigh, calf, foot, ball; };
 constexpr float kReach = .9995f, kSoft = .012f;   // of the length of a leg: as far as it goes, and where it begins to brake
 
+constexpr float kHeelBack = .06f, kToeFront = .08f;   // metres, from the ankle and from the ball: the names and the measures of the feet of a control rig in UzEngine
+
 Leg leg_of(const Skeleton& s, int side) {
     const std::string end = side ? "_r" : "_l";
     return {s.bone("thigh" + end), s.bone("calf" + end), s.bone("foot" + end), s.bone("ball" + end)};
@@ -572,6 +574,8 @@ void Animator::play(int first, int frames, bool loop, float at, float blend) {
     from_ = to_ = at_;
     blend_ = blend;
     sample(at_, source_, before_);
+    leads_on_ = !first_time && !std::exchange(moved_, false);
+    if (!leads_on_) off_way_ = {};
     if (!first_time) {   // what was shown minus what comes, in place and in speed
         off_hip_ = off_hip_ + old.hip - source_.hip;
         off_hip_speed_ = off_hip_speed_ + ((old.hip - old_before.hip) - (source_.hip - before_.hip)) * kMotionRate;
@@ -594,6 +598,7 @@ void Animator::rebase(const Vec3& move, const Quat& turn) {
     hip_speed_ = turn * hip_speed_;
     off_[0] = turn * off_[0] * back(turn);
     off_speed_[0] = turn * off_speed_[0];
+    moved_ = true;
     show();
 }
 
@@ -606,11 +611,19 @@ void Animator::show() {
 Root Animator::step(float dt, float rate) {
     if (!playing()) return {};
     const float to = at_ + dt * rate * kMotionRate, end = loop_ ? to : std::min(to, frames_ - 1.f);
-    const Root way = travelled(at_, end);
+    Root way = travelled(at_, end);
     from_ = at_;
     to_ = !loop_ && end >= frames_ - 1.f ? frames_ + 1.f : end;   // the last frame of what ends counts as gone over
     if (!loop_ && at_ >= frames_ - 1.f) from_ = to_;               // once
     at_ = loop_ ? std::fmod(end, static_cast<float>(frames_)) : end;
+    speed_ = dt > 0 ? std::hypot(way.x, way.z) / dt : 0;
+    if (dt > 0) {
+        const Vec3 own{way.x / dt, way.look / dt, way.z / dt};
+        if (std::exchange(leads_on_, false)) off_way_ = way_ - own;
+        way_ = own + off_way_;
+        way = {way_.x * dt, way_.z * dt, way_.y * dt};
+        off_way_ = off_way_ * std::exp2(-dt / std::max(blend_ * .5f, .02f));
+    }
     const Vec3 hip = pose_.hip;
     sample(at_, source_, before_);
     fade(off_hip_, off_hip_speed_, blend_, dt);
@@ -626,6 +639,14 @@ Root Animator::step(float dt, float rate) {
 }
 
 // ---- feet
+
+std::array<Vec3, 3> sole_of(const Skeleton& s, int side, const Joints& places, const Turned& turns) {
+    const auto leg = leg_of(s, side);
+    const Vec3 ankle = s.rest_place[leg.foot], ball = s.rest_place[leg.ball];
+    const Vec3 ahead = unit(Vec3{ball.x - ankle.x, 0, ball.z - ankle.z});
+    const auto with = [&](int bone, const Vec3& at) { return places[bone] + turns[bone] * (back(s.rest_turn[bone]) * (Vec3{at.x, 0, at.z} - s.rest_place[bone])); };
+    return {with(leg.foot, ankle - ahead * kHeelBack), with(leg.ball, ball), with(leg.ball, ball + ahead * kToeFront)};
+}
 
 void Feet::set(const Skeleton& s, const Look& ground, float root_height, const bool carries[2], float dt, Joints& places, Turned& turns) {
     Vec3 ankle[2], target[2];
@@ -659,17 +680,46 @@ void Feet::set(const Skeleton& s, const Look& ground, float root_height, const b
         fade(f.off, f.off_speed, f.held ? kStop : halflife, dt);
         f.last = at;
         target[k] = (f.held ? f.point : at) + f.off;
+        // The ground under heel, ball and toes: none of them is ever in it. What is higher than he can step is a wall, and the toes stay out of that.
+        const auto points = sole_of(s, k, places, turns);
+        const auto height = [&](const Vec3& from) { return ground(from.x, from.z, root_height + .55f).height; };
+        const auto walled = [&](const Vec3& p) { return height(p) > root_height + kMaxUp; };
+        const Vec3 front{points[2].x - at.x, 0, points[2].z - at.z};
+        if (walled(target[k] + front) && !walled(target[k])) {
+            float clear = 0, in = 1;
+            for (int i = 0; i < 5; ++i) (walled(target[k] + front * ((clear + in) / 2)) ? in : clear) = (clear + in) / 2;
+            target[k] = target[k] - front * (1 - clear);
+        }
         const Ground under = ground(target[k].x, target[k].z, root_height + .55f);
-        if (fresh_) { f.height = under.height; f.height_speed = 0; f.normal = under.normal; }
-        follow(f.height, f.height_speed, under.height, .035f, dt);
+        if (fresh_) f.normal = under.normal;
         f.normal = unit(mix(f.normal, under.normal, 1 - std::exp(-dt * 18)));
-        const Quat tilt = mix(Quat{}, between({0, 1, 0}, f.normal), std::clamp(1.25f - above / .2f, 0.f, 1.f));
+        const Vec3 leans = as_vector(between({0, 1, 0}, f.normal));
+        const float most = length(leans), stands = std::clamp(1.25f - above / .2f, 0.f, 1.f);
+        const Quat tilt = from_vector(leans * (stands * (most > kTiltLimit ? kTiltLimit / most : 1)));
+        float need = under.height;
+        for (const auto& p : points) {
+            const Vec3 from{p.x - at.x, 0, p.z - at.z};
+            const float there = height(target[k] + from);
+            if (there <= root_height + kMaxUp) need = std::max(need, there - above - (tilt * (p - at)).y);
+        }
+        const float lowest = std::min({points[0].y, points[1].y, points[2].y}) - root_height;   // over the floor of the clip
+        const Vec3 travel = f.held ? Vec3{} : Vec3{speed.x + f.off_speed.x, 0, speed.z + f.off_speed.z} * kAhead;
+        if (length(travel) > .02f) {   // a foot on its way is over what comes before it is there
+            const Vec3& lead = dot(travel, front) >= 0 ? points[2] : points[0];
+            const Vec3 from = target[k] + Vec3{lead.x - at.x, 0, lead.z - at.z};
+            for (int i = 1; i <= 6; ++i)
+                if (const float there = height(from + travel * (i / 6.f)); there <= root_height + kMaxUp) need = std::max(need, there - std::max(lowest, 0.f));
+        }
+        if (fresh_) f.height = need;
+        else if (!f.held) f.height += root_height - root_;   // seen from the body, so that a slope leaves nothing behind
+        const float soft = need + (f.height - need) * std::exp2(-dt / (need > f.height && length(travel) > .02f ? kSmooth / 3 : kSmooth * std::clamp(lowest / kLockHeight, .25f, 1.f)));   // the lower the foot, the sooner it is down: none hangs over a way down
+        f.height = lowest < kLockHeight ? std::max(soft, need) : soft;
         sole[k] = tilt * turns[leg.foot];
         target[k].y = f.height + above;
         ankle[k] = target[k] - sole[k] * s.place[leg.ball];
         low = std::min(low, f.height - root_height);
     }
-    follow(drop_, drop_speed_, std::max(low, -.5f), .07f, dt);
+    follow(drop_, drop_speed_, std::max(low, -.5f), kSmooth, dt);
     if (fresh_) { drop_ = low; drop_speed_ = 0; }
     float more = 0;   // a foot that is held may lie a little too far: then the hips come down
     for (int k = 0; k < 2; ++k) {
@@ -685,6 +735,7 @@ void Feet::set(const Skeleton& s, const Look& ground, float root_height, const b
     for (std::size_t i = 1; i < places.size(); ++i) places[i].y += shift;
     for (int k = 0; k < 2; ++k) bend_leg(s, k, ankle[k], sole[k], places, turns);
     dress(s, places, turns);
+    root_ = root_height;
     fresh_ = false;
 }
 

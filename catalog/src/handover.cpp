@@ -1,4 +1,5 @@
 #include "handover.hpp"
+#include "carry.hpp"
 
 #include "arms.hpp"
 
@@ -92,11 +93,11 @@ std::array<float, 4> leaning(const Carried& now) {
     return lean;
 }
 
-void lay_other(const Skeleton& s, const Moves& moves, const Held& held, const ClipInfo& clip, const std::array<To, 2>& places, float weight, BodyPose& pose) {
+void lay_other(const Skeleton& s, const Moves& moves, const Held& held, const ClipInfo& clip, const std::array<To, 2>& places, float weight, const Carry& carry, BodyPose& pose) {
     if (clip.arms.empty()) return;
     std::array<float, 2> much{};
     for (int k = 0; k < 2; ++k) if (places[k] == To::Hand && std::ranges::find(clip.arms, k, &HandOver::piece) == clip.arms.end()) much[k] = weight;
-    lay_holds(s, moves, held, much, pose);
+    carry.lay(s, moves, held, much, pose);
 }
 
 }  // namespace catalog

@@ -850,7 +850,7 @@ void Game::hold_reins(const Figure* ridden, float dt) {
 }
 
 void Game::place_body(float dt) {
-    if (moved_far_ || !feet_on_) { feet_.forget(); moved_far_ = false; }
+    if (moved_far_ || !feet_on_) { feet_.forget(); if (moved_far_) carry_.forget(); moved_far_ = false; }
     if (!animator_->playing()) animator_->play(0, 2, true, 0, .1f);
     BodyPose pose = animator_->pose();
     const auto clip_of = [&](const Animator& a) -> const ClipInfo* {
@@ -876,7 +876,8 @@ void Game::place_body(float dt) {
         holds_[k] = std::clamp(holds_[k] + ((own && !other) || lies_[k] != HandOver::To::Hand ? -dt : dt) / .2f, 0.f, 1.f);
         much[k] = holds_[k] * holds_[k] * (3 - 2 * holds_[k]);
     }
-    lay_holds(*skeleton_, *moves_, held_, much, pose);
+    carry_.step(*skeleton_, pose, at_, looking(look_), held_, dt);
+    carry_.lay(*skeleton_, *moves_, held_, much, pose);
     for (auto& l : layers_) {
         l.animator.step(dt, l.rate);
         if (!l.animator.loops() && l.animator.left() <= l.fade) l.goal = 0;
@@ -885,7 +886,7 @@ void Game::place_body(float dt) {
         lay_over(*skeleton_, l.bone, l.animator.pose(), eased, pose);
         if (const auto* clip = clip_of(l.animator)) {   // what plays on a part of the body speaks last
             hand_over(clip, l.animator, eased);
-            lay_other(*skeleton_, *moves_, held_, *clip, lies_, eased, pose);
+            lay_other(*skeleton_, *moves_, held_, *clip, lies_, eased, carry_, pose);
         }
     }
     std::erase_if(layers_, [](const Layer& l) { return l.goal == 0 && l.weight == 0; });
@@ -935,9 +936,11 @@ void Game::place_body(float dt) {
         seat_.clip = -1;
         hold_reins(nullptr, dt);
     }
-    if (!feet_on_) return;
+    const auto ground = [&](float x, float z, float from) { Feet::Ground g; g.height = world_.ground(x, z, from, &g.normal); return g; };
     const bool carries[] = {animator_->carries(0), animator_->carries(1)};
-    feet_.set(*skeleton_, [&](float x, float z, float from) { Feet::Ground g; g.height = world_.ground(x, z, from, &g.normal); return g; }, at_.y, carries, dt, places_, turns_);
+    if (feet_on_) feet_.set(*skeleton_, ground, at_.y, carries, dt, places_, turns_);
+    if (!layers_.empty() || ride_.figure || saddled_) much = {};
+    carry_.clear(*skeleton_, held_, much, ground, at_.y, dt, places_, turns_);
 }
 
 void Game::keep() {

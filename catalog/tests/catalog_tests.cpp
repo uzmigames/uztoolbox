@@ -4589,7 +4589,7 @@ void test_moves(const fs::path& work) {
     CHECK(about(a.pose().hip.y, before, 1e-4f) && about(a.pose().curl[0], .1f));
     float gone = 0, lowest = 9;
     for (int i = 0; i < 60; ++i) { const float was = a.pose().hip.y; gone += a.step(1 / 60.f, 1).z; lowest = std::min(lowest, a.pose().hip.y); CHECK(std::abs(a.pose().hip.y - was) < .006f); }
-    CHECK(about(gone, 1.2f, .01f) && about(a.pose().hip.y, .90f) && lowest > .895f);
+    CHECK(about(gone, 1.2f - .08f, .02f) && about(a.pose().hip.y, .90f) && lowest > .895f);   // he stood: the way sets in as the pose does, without a push
     for (int i = 0; i < 240; ++i) gone += a.step(1 / 60.f, 1).z;   // round the end of the loop
     CHECK(about(a.pose().hip.y, .90f) && about(a.pose().curl[0], .6f));
 
@@ -5497,6 +5497,7 @@ void test_restless(const fs::path& work) {
 
 #include "hues_test.inl"
 #include "arms_test.inl"
+#include "carry_test.inl"
 #include "wardrobe_test.inl"
 #include "adjust_test.inl"
 #include "film_test.inl"
@@ -5545,7 +5546,7 @@ int main(int count, char** list) {
     write_told(work / "scene.glb", work / "lit.glb", {{"photo", json::object()}}, nullptr);
     write_told(work / "bare.glb", work / "alive.glb", {{"photo", json::object()}}, nullptr);
     const std::pair<const char*, void (*)(const fs::path&)> tests[] = {{"list", test_list}, {"twice", test_twice}, {"steps", test_steps}, {"picture", test_picture}, {"model", test_model}, {"studio", test_studio}, {"render", test_render}, {"told", test_told}, {"over", test_over}, {"photo", test_photo}, {"pulled", test_pulled},
-                                                                      {"background", test_background}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}, {"wardrobe", test_wardrobe}, {"adjust", test_adjust}};
+                                                                      {"background", test_background}, {"carry", test_carry}, {"pace", [](const fs::path&) { test_pace(); }}, {"stand", test_stand}, {"pointed", test_pointed}, {"control", test_control}, {"pieces", test_pieces}, {"choices", test_choices}, {"try-on", test_try_on}, {"mounts", test_mounts}, {"film", test_film}, {"agent", test_agent}, {"icons", test_icons}, {"program", test_program}, {"process", test_process}, {"making", test_making}, {"clear", [](const fs::path&) { test_clear(); }}, {"follow", test_follow}, {"scene", test_scene}, {"map", test_map}, {"look", test_look}, {"set", test_set}, {"live", test_live}, {"day", test_day}, {"edit", test_edit}, {"sound", test_sound}, {"groups", test_groups}, {"sides", test_sides}, {"one-row", test_one_row}, {"foot", test_foot}, {"aside", test_aside}, {"now", test_now}, {"to-see", test_to_see}, {"beside", test_beside}, {"heavy", test_heavy}, {"helpers", test_helpers}, {"moves", test_moves}, {"cloth", test_cloth}, {"fall", test_fall}, {"restless", test_restless}, {"hues", test_hues}, {"arms", test_arms}, {"wardrobe", test_wardrobe}, {"adjust", test_adjust}};
     int place = 0;
     for (const auto& [name, run] : tests) {
         if (count > 2 && std::string(list[2]) != name) continue;

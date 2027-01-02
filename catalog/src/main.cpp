@@ -13,6 +13,7 @@
 //   UzCatalog --screenshot out.png --moves CLIP [--time S] [--root-motion] [--skeleton] [--eye yaw,pitch,metres] [--size]    the animations of the players: the program with that clip
 //   UzCatalog --screenshot out.png --moves game [--keys "w 1.5, w+d 1 90, - 1"] [--set stay=.1,looks=1] [--film N] [--size of one picture]   the game plays these keys (seconds; degrees a second of
 //                                                        the mouse): N pictures side by side, and what was measured; without --film the program as it looks at the end
+//                                                        [--after S: the pictures begin there] [--eye yaw,pitch,metres: seen from there, not by the game's eye] [--trace ticks.csv: for Races/Animations/Project/game_moves.py]
 //             [--ground NAME: the game on Play/NAME.lua] [--animations FOLDER: in place of Races/Animations]
 //             [--live N: N pictures out-1.png ... two seconds apart, while files of that folder are swapped; with it what the program took over and refused]
 //   UzCatalog --screenshot out.png --effect FILE.uzvc [--effect-at x,y,z] [--effect-time s] [--model FILE] [--film N --every s]    no window: an effect of UzVFX, alone or on the model
@@ -69,7 +70,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"cloth-motion", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
+    static const std::set<std::string> valued{"cloth-motion", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "after", "trace", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
         plain{"again", "ui", "door", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -195,7 +196,16 @@ int moves_picture(App& app, const Arguments& a, int width, int height) {
             room.set_value(one.substr(0, at), std::stod(one.substr(at + 1)));
         }
         const int count = a.has("film") ? std::stoi(a.get("film")) : 1;
-        const auto film = room.film(a.get("keys", "- 0.5"), count, a.has("film") ? width : 64, a.has("film") ? height : 64, report);
+        MovesRoom::FilmWish wish;
+        wish.after = std::stof(a.get("after", "0"));
+        wish.trace = wide(a.get("trace", ""));
+        if (a.has("eye")) {
+            std::array<float, 3> eye{};
+            if (std::sscanf(a.get("eye").c_str(), "%f,%f,%f", &eye[0], &eye[1], &eye[2]) != 3) throw std::runtime_error("--eye takes yaw,pitch,metres");
+            for (int i = 0; i < 2; ++i) eye[i] /= 57.29578f;
+            wish.eye = eye;
+        }
+        const auto film = room.film(a.get("keys", "- 0.5"), count, a.has("film") ? width : 64, a.has("film") ? height : 64, report, wish);
         std::printf("%s\n", report.c_str());
         if (a.has("film")) { write_png(wide(a.get("screenshot")), film); return 0; }
     } else room.show_clip(a.get("moves"), std::stof(a.get("time", "0")), a.has("root-motion"));

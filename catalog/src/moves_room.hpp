@@ -91,7 +91,8 @@ public:
     const Game& game() const { return *game_; }
     // Plays the game by itself: "w 1.5, w+d 1, - 1" are keys and seconds; `mouse x`: the look turns so many degrees a second.
     // Gives `count` pictures side by side and what was measured.
-    Picture film(const std::string& keys, int count, int width, int height, std::string& report);
+    struct FilmWish { std::optional<std::array<float, 3>> eye; float after = 0; std::filesystem::path trace; };   // eye: yaw, pitch, metres, beside him in place of the game's own; after: the pictures begin there, in seconds; trace: every tick in numbers
+    Picture film(const std::string& keys, int count, int width, int height, std::string& report, const FilmWish& wish);
 
 private:
     struct Loaded;
@@ -138,7 +139,7 @@ private:
     void fade_from(bool whole);                // what is shown now leads over into what comes
     void to_the_hold();                        // when what plays does not go with what lies in the hands
     void clip_scene(int width, int height);
-    void game_scene(int width, int height);
+    void game_scene(int width, int height, const std::array<float, 3>* eye = nullptr);
     void toolbar(ImVec2 at, float width, float height);
     void bottom(ImVec2 at, float width, float height);
     void clip_data();

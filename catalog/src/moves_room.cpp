@@ -1,4 +1,6 @@
 #include "moves_room.hpp"
+#include "carry.hpp"
+#include "game_trace.hpp"
 #include "icons.hpp"
 #include "ui_draw.hpp"
 #include "ui_parts.hpp"
@@ -309,7 +311,7 @@ MovesRoom::Armory MovesRoom::read_armory(const std::filesystem::path& folder, co
     std::error_code gone;
     if (!std::filesystem::exists(table, gone)) { got.table = true; return got; }
     try { got.arms = read_arms(table); got.table = true; } catch (const std::exception& e) { got.wrong = e.what(); return got; }
-    for (const auto& a : got.arms) try {
+    for (auto& a : got.arms) try {
         const auto glb = folder / "Weapons" / std::filesystem::path(std::u8string(a.file.begin(), a.file.end()));
         auto mesh = load_arm(glb);
         if (!tiles.empty()) try {
@@ -326,6 +328,7 @@ MovesRoom::Armory MovesRoom::read_armory(const std::filesystem::path& folder, co
             const auto name = tile.u8string();
             got.tiles[a.id] = std::string(name.begin(), name.end());
         } catch (const std::exception&) {}   // then its name stands there
+        for (const auto& v : mesh.vertices) a.low = std::min(a.low, v.place[1]), a.high = std::max(a.high, v.place[1]);
         got.meshes[a.id] = std::move(mesh);
     } catch (const std::exception& e) { if (got.wrong.empty()) got.wrong = "weapons: " + a.file + ": " + e.what(); }
     return got;
@@ -731,7 +734,7 @@ const ClipInfo* MovesRoom::legs() const {
 
 Held MovesRoom::held() const {
     Held h;
-    if (const auto* a = arm(false)) h.weapon = a->id, h.hold = a->hold, h.hands = a->hands;
+    if (const auto* a = arm(false)) h.weapon = a->id, h.hold = a->hold, h.hands = a->hands, h.free_hand = a->free_hand;
     if (const auto* a = arm(true)) h.offhand = a->id, h.offhand_hold = a->hold;
     for (const auto& c : library_->moves.clips) {
         if (c.loop || c.weapons.empty() || !fits(c.weapons, hands_, arms_)) continue;
@@ -739,6 +742,11 @@ Held MovesRoom::held() const {
         else if (const auto& a = c.arms.back(); a.to != HandOver::To::Free && a.piece == c.arms.front().piece)
             if (auto& over = h.over[a.piece][a.to == HandOver::To::Worn]; over.empty()) over = c.id;
     }
+    for (int k = 0; k < 2; ++k)
+        if (const auto* a = arm(k == 1); a && !a->at.empty()) {
+            const auto own = a->at.find(body_shown_);
+            h.piece[k] = {a->share, own != a->at.end() ? own->second : a->at.begin()->second, a->low, a->high, a->bone.ends_with("_l") ? 0 : 1};
+        }
     return h;
 }
 
@@ -756,12 +764,22 @@ BodyPose MovesRoom::pose_now() {
     const auto& under = led ? *led : clip;
     auto pose = m.pose(under, led ? legs_at_ : at_);
     const auto holds = held();
+    Carry carry;
     const std::array<HandOver::To, 2> places{carries(0).place, carries(1).place};
     const auto in_hand = [&](int k) { return places[k] == HandOver::To::Hand ? 1.f : 0.f; };
-    if (under.weapons.empty() && !under.path[0].starts_with("Riding")) lay_holds(s, m, holds, {in_hand(0), in_hand(1)}, pose);
+    if (under.weapons.empty() && !under.path[0].starts_with("Riding")) {
+        constexpr float kStep = 1.f / 30;
+        const float at = led ? legs_at_ : at_;
+        for (int i = 30; i >= 0; --i) {   // the second before it, so that a place in the clip always looks the same
+            const float then = at - i * kStep * kMotionRate;
+            const Root way = m.way(under, then);
+            carry.step(s, m.pose(under, then), {way.x, 0, way.z}, looking(way.look), holds, kStep);
+        }
+        carry.lay(s, m, holds, {in_hand(0), in_hand(1)}, pose);
+    }
     const float much = led && !clip.loop ? smooth(at_ / 8) * smooth((clip.frames - 1 - at_) / 15) : 1;
     if (led && clip.id != holds.hold && clip.id != holds.offhand_hold) lay_over(s, s.bone("spine_01"), m.pose(clip, at_), much, pose);
-    lay_other(s, m, holds, clip, places, much, pose);
+    lay_other(s, m, holds, clip, places, much, carry, pose);
     if (fade_ > 0) {
         const float old = smooth(fade_ / kFade);
         if (!fade_all_) lay_over(s, s.bone("spine_01"), before_, old, pose);
@@ -1071,12 +1089,17 @@ void MovesRoom::clip_scene(int width, int height) {
     picture_ = arena_->draw({eye_, root_, true, true, std::move(held)}, skin_, width, height);
 }
 
-void MovesRoom::game_scene(int width, int height) {
+void MovesRoom::game_scene(int width, int height, const std::array<float, 3>* eye) {
     if (world_shown_ != game_->world_version()) { arena_->set_world(game_->world()); world_shown_ = game_->world_version(); }
     eye_ = game_->eye();
     places_ = game_->places();
     turns_ = game_->turns();
     root_ = game_->at();
+    if (eye) {
+        const auto [yaw, pitch, away] = *eye;
+        const Vec3 to = root_ + Vec3{0, .95f, 0};
+        eye_ = {to + Vec3{std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)} * away, to, 32};
+    }
     std::vector<Arena::Shown> figures;
     hold_arms(figures);
     if (armoured()) wear({}), figures.push_back({"outfit", &dressed_->matrices(), true});
@@ -1408,9 +1431,10 @@ void MovesRoom::data(ImVec2 at, ImVec2 size, const std::function<void()>& hues) 
 
 // ---- without a window
 
-Picture MovesRoom::film(const std::string& keys, int count, int width, int height, std::string& report) {
+Picture MovesRoom::film(const std::string& keys, int count, int width, int height, std::string& report, const FilmWish& wish) {
     if (!ready()) throw std::runtime_error(status_);
     show_game();
+    game_->set_held(held());
     watch_mounts();
     for (const auto& name : std::set<std::string>(game_->asked()))
         if (!game_->figures().contains(name) && std::filesystem::exists(folder_ / "Play" / (file_of(name) + ".glb"))) {
@@ -1435,7 +1459,13 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
         all += p.seconds;
         parts.push_back(std::move(p));
     }
-    const int total = std::max(1, static_cast<int>(all * kMotionRate));
+    const int total = std::max(1, static_cast<int>(all * kMotionRate)), after = std::clamp(static_cast<int>(wish.after * kMotionRate), 0, total - 1);
+    std::optional<GameTrace> trace;
+    if (!wish.trace.empty()) {
+        std::vector<const Arm*> pieces;
+        for (const bool other : {false, true}) if (const auto* a = arm(other)) pieces.push_back(a);
+        trace.emplace(wish.trace, *library_, body_shown_, std::move(pieces));
+    }
     Picture sheet;
     sheet.width = width * count;
     sheet.height = height;
@@ -1460,6 +1490,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             game_->tick(input, 1 / kMotionRate);
             since_ += 1 / kMotionRate;
             if (!game_->error().empty()) throw std::runtime_error(game_->error());
+            if (trace) trace->tick(*game_, tick / kMotionRate);
             if (armoured()) places_ = game_->places(), turns_ = game_->turns(), wear({});   // cloth goes all of the way, not only from picture to picture
             if (armoured()) {   // the cloth that is worn: how fast its bones turn against what carries them, how that changes from tick to tick, how deep an arm stands in it
                 const auto& o = dressed_->outfit();
@@ -1527,8 +1558,8 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             before = now;
             for (const auto& [name, value] : game_->facts()) if (name.starts_with("body from")) apart = std::max(apart, std::stod(value));
             if (jumped) list += text_of("%.2f s ", tick / kMotionRate) + library_->moves.spans[std::max(0, library_->moves.span_of(frame))].take + "; ";
-            if (taken < count && tick >= (taken + 1) * total / count - 1) {
-                game_scene(width, height);
+            if (taken < count && tick >= after + (taken + 1) * (total - after) / count - 1) {
+                game_scene(width, height, wish.eye ? &*wish.eye : nullptr);
                 const auto one = renderer_->read_back(arena_->drawn());
                 for (int y = 0; y < height; ++y) std::copy_n(one.rgba.begin() + std::ptrdiff_t(y) * width * 4, width * 4, sheet.rgba.begin() + (std::ptrdiff_t(y) * sheet.width + std::ptrdiff_t(taken) * width) * 4);
                 ++taken;

@@ -134,6 +134,7 @@ public:
     int span_first() const { return first_; }
     int span_frames() const { return frames_; }
     float at() const { return at_; }
+    float speed() const { return speed_; }     // of its root over the ground in the last step, metres a second
     float blend() const { return blend_; }     // seconds until half of the old clip is gone
     float left() const { return loop_ ? 1e9f : (frames_ - 1 - at_) / kMotionRate; }   // seconds until the end
     bool playing() const { return frames_ > 0; }
@@ -152,7 +153,9 @@ private:
     const Moves* moves_;
     int first_ = 0, frames_ = 0;
     bool loop_ = false;
-    float at_ = 0, blend_ = .1f;
+    float at_ = 0, blend_ = .1f, speed_ = 0;
+    Vec3 way_, off_way_;                       // of the root, a second: x, turn, z as it went, and what is left of the clip before. So a take is no push
+    bool leads_on_ = false, moved_ = false;    // the next step sets off_way_; it stands somewhere else since the last
     float from_ = 0, to_ = 0;                  // the last step, in frames
     bool shown_ = false;                       // there is something to lead on from
     BodyPose pose_, source_, before_;              // shown; as stored now, and one frame earlier
@@ -164,19 +167,24 @@ private:
 };
 
 // Feet that carry stay where they are, on whatever ground there is.
+std::array<Vec3, 3> sole_of(const Skeleton& s, int side, const Joints& places, const Turned& turns);   // heel, under the ball, tip of the toes
+
+// Names and numbers as the Feet solver of UzEngine has them (rig_player.cpp): max_up, tilt_limit, smooth, ahead, lock_height.
 class Feet {
 public:
     struct Ground { float height = 0; Vec3 normal{0, 1, 0}; };
     using Look = std::function<Ground(float x, float z, float from)>;
     bool lock = true;
     float radius = .22f, halflife = .09f;      // how far the body may leave a foot behind; how fast one comes loose
+    static constexpr float kMaxUp = .3f, kTiltLimit = .611f, kSmooth = .06f, kAhead = .1f, kLockHeight = .12f;   // m, rad, s, s, m
     void forget() { feet_ = {}; drop_ = drop_speed_ = sink_ = sink_speed_ = 0; fresh_ = true; }
     // places and turns: the body standing on a flat floor at the height of the root; they are changed
     void set(const Skeleton& s, const Look& ground, float root_height, const bool carries[2], float dt, Joints& places, Turned& turns);
     bool holds(int foot) const { return feet_[foot].held; }
 private:
-    struct Foot { bool held = false, let_go = false; Vec3 point, off, off_speed, last; float height = 0, height_speed = 0; Vec3 normal{0, 1, 0}; };
+    struct Foot { bool held = false, let_go = false; Vec3 point, off, off_speed, last; float height = 0; Vec3 normal{0, 1, 0}; };
     std::array<Foot, 2> feet_;
+    float root_ = 0;                                    // the height of the root a tick ago
     float drop_ = 0, drop_speed_ = 0, sink_ = 0, sink_speed_ = 0;   // hips: down to the lower foot; down to a foot that is far
     bool fresh_ = true;
 };

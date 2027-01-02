@@ -9,6 +9,7 @@
 namespace catalog {
 
 struct Held;
+class Carry;
 
 struct Carried {   // one piece, now
     HandOver::To place = HandOver::To::Hand;
@@ -30,6 +31,6 @@ Led lead(const Carried& now, const Rigid& hand, const Rigid* place, const Rigid&
 std::array<float, 4> leaning(const Carried& now);
 
 // Over a clip that hands over one piece, the other arm goes on carrying what it has.
-void lay_other(const Skeleton& s, const Moves& moves, const Held& held, const ClipInfo& clip, const std::array<HandOver::To, 2>& places, float weight, BodyPose& pose);
+void lay_other(const Skeleton& s, const Moves& moves, const Held& held, const ClipInfo& clip, const std::array<HandOver::To, 2>& places, float weight, const Carry& carry, BodyPose& pose);
 
 }  // namespace catalog

@@ -52,6 +52,11 @@ std::vector<Arm> read_arms(const std::filesystem::path& file) try {
         a.length = number(one.value("length", nlohmann::json(0)));
         a.weight = number(one.value("weight", nlohmann::json(0)));
         a.hold = one.value("hold", "");
+        if (const auto carry = one.find("carry"); carry != one.end()) {
+            for (const auto& [key, to] : {std::pair{"swing", &a.share.swing}, std::pair{"lag", &a.share.lag}, std::pair{"steady", &a.share.steady}}) if (carry->contains(key)) *to = number(carry->at(key));
+            a.free_hand = a.hands > 1 && carry->value("free_hand", false);
+            if (a.share.swing < 0 || a.share.swing > 1 || a.share.lag < 0 || a.share.lag > .5f || a.share.steady < 0 || a.share.steady > 1) throw std::runtime_error("weapons: " + a.id + " is carried with a share from 0 to 1 and a delay up to half a second");
+        }
         if (const auto kinds = one.find("kinds"); kinds != one.end()) a.kinds = kinds->get<std::vector<std::string>>();
         a.kinds.push_back(a.offhand ? "off-hand" : a.hands > 1 ? "two-handed" : "one-handed");
         for (const auto& [body, at] : one.at("at").items()) {
@@ -242,9 +247,10 @@ void lay_holds(const Skeleton& s, const Moves& moves, const Held& held, const st
     const auto lay = [&](const std::string& hold, const char* from, float much) {
         if (const auto* clip = hold.empty() || much <= 0 ? nullptr : moves.clip(hold)) lay_over(s, s.bone(from), moves.pose(*clip, 0), much, pose);
     };
-    lay(held.hold, "clavicle_r", held.hands > 1 ? weight[0] : weight[0] * .85f);
-    if (held.hands > 1) lay(held.hold, "clavicle_l", weight[0]);
-    else lay(held.offhand_hold, "clavicle_l", weight[1] * .85f);
+    const bool left = held.free_hand && !held.piece[0].side;   // a bow hangs in the left hand, and the right one is free
+    if (!left) lay(held.hold, "clavicle_r", weight[0]);
+    if (left || held.both()) lay(held.hold, "clavicle_l", weight[0]);
+    else if (!held.free_hand) lay(held.offhand_hold, "clavicle_l", weight[1]);
 }
 
 void check_bones(const Skeleton& s, const std::vector<Arm>& arms) {
