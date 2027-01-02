@@ -70,6 +70,12 @@ std::vector<Arm> read_arms(const std::filesystem::path& file) try {
             if (const auto hands = one.find(one.contains(key) ? key : "fingers"); hands != one.end())
                 for (const auto& [hand, bones] : hands->items())
                     if (hand.ends_with(a.bone.ends_with("_l") ? "_l" : "_r")) for (const auto& [bone, q] : bones.items()) a.fingers[body][bone] = turn_of(q);
+        if (const auto effects = one.find("effects"); effects != one.end())
+            for (const auto& e : *effects) {
+                const auto& p = e.at("at");
+                if (p.size() != 3) throw std::runtime_error("weapons: a place has three numbers");
+                a.effects.push_back({e.at("file"), e.value("name", ""), {number(p[0]), number(p[1]), number(p[2])}});
+            }
         out.push_back(std::move(a));
     }
     return out;
@@ -93,6 +99,7 @@ FigureMesh load_arm(const std::filesystem::path& glb) {
     for (const auto& d : m.draws) {
         if (d.placed) continue;
         auto part = part_of(m.materials[d.material]);
+        if (const auto& look = m.materials[d.material]; look.glow >= 0) part.glow = look.glow, part.emissive[0] = look.emissive.x, part.emissive[1] = look.emissive.y, part.emissive[2] = look.emissive.z;
         if (part.colour < 0) {   // without a map of its own it would wear that of the body
             if (white < 0) white = static_cast<int>(mesh.images.size()), mesh.images.push_back({Texel::Color, {1, 1, {255, 255, 255, 255}}});
             part.colour = white;

@@ -67,6 +67,8 @@ public:
     void arm_with(Hands next, bool at_once = false);   // at once: read here, for the checks without a window; throws when it is not there
     std::string cloth_motion(const std::string& lines);   // the painted map of the cloth that is worn: commands of ClothMotion, with ; between them; answers the last; throws std::runtime_error
     const Arm* arm(bool offhand) const;        // null: the hand is empty, or the other one needs both
+    std::filesystem::path root;                // of the project: the effects of the weapons lie there
+    bool effects_on = true;                    // what belongs to a weapon plays on it
     std::filesystem::path tile_folder;         // where the small pictures of the weapons are kept; empty: they have none
     std::function<void(ImVec2 at, ImVec2 size)> tiles;   // draws the rows over the picture
     std::function<void()> hand_tiles;          // draws the hand rows in the panel
@@ -192,6 +194,11 @@ private:
     int dressed_clip_ = -1;
     std::string arms_wrong_;                   // why the newest table or a piece is not in use
     std::array<std::vector<Matrix34>, 2> held_at_;
+    struct InHand { Playing of; std::shared_ptr<LiveEffect> live; bool seen = false; };   // live: null while it is read, or when it cannot be
+    std::array<InHand, 2> plays_;              // of the hand that carries, and of the other
+    std::string plays_wrong_;
+    void play_effects(float seconds, bool at_once = false);   // those of what is in the hands now, this much later
+    std::vector<LiveEffect*> effects_seen() const;
     std::vector<Option> mount_tiles_, coat_tiles_, only_;   // only: the saddle of a full skin
     std::vector<WornOne> gear_;                // of the figure that is there
     std::shared_ptr<const FigureModel> mounted_;   // the mount that is there: which of its pieces lock others

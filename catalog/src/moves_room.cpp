@@ -1,5 +1,6 @@
 #include "moves_room.hpp"
 #include "carry.hpp"
+#include "fall.hpp"
 #include "game_trace.hpp"
 #include "icons.hpp"
 #include "ui_draw.hpp"
@@ -295,6 +296,7 @@ void MovesRoom::arm_with(Hands next, bool at_once) {
     outfit_tiles_ = tiles_of(outfits_, next.body, folder_);
     const bool other = next.body != body_shown_;
     hands_ = chosen = std::move(next);
+    if (at_once) play_effects(0, true);
     to_the_hold();
     if (!other || !ready()) return;
     if (at_once) {
@@ -484,7 +486,45 @@ void MovesRoom::run_up() {
     at_ = at, legs_at_ = legs_at, since_ = 1 / kMotionRate;
 }
 
+void MovesRoom::play_effects(float seconds, bool at_once) {
+    for (int i = 0; i < 2; ++i) {
+        auto& plays = plays_[i];
+        const auto* held = effects_on ? arm(i == 1) : nullptr;
+        const auto wanted = held && !held->effects.empty() ? held->effects.front() : Playing{};
+        if (plays.of == wanted) {
+            if (plays.live) plays.live->advance(seconds);
+            continue;
+        }
+        plays = {wanted};
+        plays_wrong_.clear();
+        if (wanted.file.empty()) continue;
+        const auto read = [file = root / std::filesystem::path(std::u8string(wanted.file.begin(), wanted.file.end())), root = root, card = renderer_->device()->rhi().GetAdapterLuid()] { return read_effect(root, file, card); };
+        if (at_once) {
+            plays.live = std::make_shared<LiveEffect>(*renderer_->device(), read());
+            plays.live->seek(std::min(3., plays.live->seconds()));   // it has been playing for a while
+            continue;
+        }
+        worker_->post([this, i, wanted, read]() -> Worker::Apply {
+            try {
+                return [this, i, wanted, opened = read()] {
+                    if (plays_[i].of == wanted && !plays_[i].live) plays_[i].live = std::make_shared<LiveEffect>(*renderer_->device(), opened);
+                };
+            } catch (const std::exception& e) {
+                fall::note("%s", e.what());
+                return [this, i, wanted, why = std::string(e.what())] { if (plays_[i].of == wanted) plays_wrong_ = "The effect of this weapon does not play: " + why; };
+            }
+        });
+    }
+}
+
+std::vector<LiveEffect*> MovesRoom::effects_seen() const {
+    std::vector<LiveEffect*> out;
+    for (const auto& p : plays_) if (p.live && p.seen) out.push_back(p.live.get());
+    return out;
+}
+
 void MovesRoom::hold_arms(std::vector<Arena::Shown>& shown) {
+    for (auto& p : plays_) p.seen = false;
     const Arm* held[] = {arm(false), arm(true)};
     const auto& s = library_->skeleton;
     const Rigid root{turns_[0], places_[0]};
@@ -506,6 +546,13 @@ void MovesRoom::hold_arms(std::vector<Arena::Shown>& shown) {
         if (!led.shown || led.worn) continue;
         taken.push_back(held[i]->id);
         held_at_[i] = {catalog::rows(led.at)};
+        if (auto& p = plays_[i]; p.live) {
+            const Vec3 place = led.at * Vec3{p.of.at[0], p.of.at[1], p.of.at[2]};
+            p.live->at = {place.x, place.y, place.z};
+            const Vec3 front = led.at.turn * Vec3{0, 0, 1};
+            p.live->turn = std::atan2(front.x, front.z);   // smoke goes upward however the staff leans
+            p.seen = true;
+        }
         shown.push_back({"arm:" + held[i]->id, &held_at_[i], true});
     }
     if (worn) dressed_->take(taken);
@@ -889,12 +936,13 @@ void MovesRoom::set_value(const std::string& name, double value) {
     throw std::runtime_error("the script has no value called " + name);
 }
 
-bool MovesRoom::running() const { return ready() && (mode_ == Mode::Game || playing_); }
+bool MovesRoom::running() const { return ready() && (mode_ == Mode::Game || playing_ || plays_[0].live || plays_[1].live); }
 
 void MovesRoom::leave() { hold_mouse(false); }
 
 void MovesRoom::advance(float seconds) {
     if (!ready()) return;
+    play_effects(seconds);
     if (mode_ == Mode::Game) {
         if (const auto now = GetTickCount64(); now - looked_ > 300) { looked_ = now; game_->refresh(); }
         game_->set_held(held());
@@ -1086,7 +1134,7 @@ void MovesRoom::clip_scene(int width, int height) {
     hold_arms(held);
     if (worn) wear(wind_of_clip()), held.push_back({"outfit", &dressed_->matrices(), true});
     skin(library_->skeleton, places_, turns_, skin_);
-    picture_ = arena_->draw({eye_, root_, true, true, std::move(held)}, skin_, width, height);
+    picture_ = arena_->draw({eye_, root_, true, true, std::move(held), effects_seen()}, skin_, width, height);
 }
 
 void MovesRoom::game_scene(int width, int height, const std::array<float, 3>* eye) {
@@ -1105,7 +1153,7 @@ void MovesRoom::game_scene(int width, int height, const std::array<float, 3>* ey
     if (armoured()) wear({}), figures.push_back({"outfit", &dressed_->matrices(), true});
     skin(library_->skeleton, places_, turns_, skin_);
     for (auto& [name, figure] : game_->figures()) if (figure.placed() && game_->asked().contains(name)) figures.push_back({name, &figure.matrices()});
-    picture_ = arena_->draw({eye_, root_, false, true, std::move(figures)}, skin_, width, height);
+    picture_ = arena_->draw({eye_, root_, false, true, std::move(figures), effects_seen()}, skin_, width, height);
 }
 
 void MovesRoom::overlay(const Eye& eye, ImVec2 lo, ImVec2 hi) {
@@ -1200,6 +1248,7 @@ void MovesRoom::middle(ImVec2 at, ImVec2 size, float bar) {
     if (!refused_.empty()) say(refused_, lo.y + px(20), kWarn);
     else if (!mounts_wrong_.empty() && mode_ == Mode::Game && game_->ground() == kRiding) say(mounts_wrong_, lo.y + px(56), kWarn);
     else if (!arms_wrong_.empty()) say(arms_wrong_, lo.y + px(56), kWarn);
+    else if (!plays_wrong_.empty()) say(plays_wrong_, lo.y + px(56), kWarn);
     else if (!outfits_wrong_.empty()) say(outfits_wrong_, lo.y + px(56), kWarn);
     if (mode_ == Mode::Game) {
         if (refused_.empty() && !game_->error().empty()) say(game_->error(), lo.y + px(20), kWarn);
@@ -1489,6 +1538,7 @@ Picture MovesRoom::film(const std::string& keys, int count, int width, int heigh
             input.turn_x = p.mouse / 57.29578f / kMotionRate / .0022f;
             game_->tick(input, 1 / kMotionRate);
             since_ += 1 / kMotionRate;
+            play_effects(1 / kMotionRate);
             if (!game_->error().empty()) throw std::runtime_error(game_->error());
             if (trace) trace->tick(*game_, tick / kMotionRate);
             if (armoured()) places_ = game_->places(), turns_ = game_->turns(), wear({});   // cloth goes all of the way, not only from picture to picture

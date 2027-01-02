@@ -10,7 +10,7 @@ cbuffer Seen : BLOCK(0) {
     float2 size; float lamps; float floored;   // 1: there is a floor, as high as `ground`
     float3 middle; float ground;      // the rest only for the light of the cinematic studio: its background as it is seen,
     float3 edge; float hue;           // and how its film sees colours
-    float perspective; float3 unused;
+    float perspective; float2 planes; float unused;   // planes: of the camera, when its depth is not straight
     Lamp lamp[8];
 };
 BOUND Texture2D picture SLOT(0);
@@ -74,7 +74,7 @@ float3 point_at(float2 at, float metres) { return perspective > 0 ? eye + ray(at
 float PSVfxFar(float4 at : SV_Position) : SV_Target {
     float near = 1;
     [branch] if (model > 0) for (int i = 0; i < 4; ++i) near = min(near, depths.Load(int2(at.xy), i));
-    if (near < 1) return near * reach;
+    if (near < 1) return planes.y > 0 ? planes.x * planes.y / (planes.y - near * (planes.y - planes.x)) : near * reach;
     const float down = ray(at.xy).y;
     if (floored < 1 || down > -1e-4) return 0;
     const float metres = (ground - point_at(at.xy, 0).y) / down;
@@ -120,9 +120,8 @@ float3 turned(int2 at, float metres) {   // `facing` for both cameras
 }
 
 // The light of our picture, and what the lamps of the effect add to it. a: 1 where they do.
-float4 PSVfxLight(float4 at : SV_Position) : SV_Target {
+float4 lit(float3 before, float4 at) {
     const int3 pixel = int3(at.xy, 0);
-    const float3 before = light_of(picture.Load(pixel).rgb);
     const float metres = away.Load(pixel);
     if (metres <= 0 || lamps < 1) return float4(before, 0);
     const float3 light = thrown(point_at(at.xy, metres), turned(pixel.xy, metres));
@@ -130,6 +129,8 @@ float4 PSVfxLight(float4 at : SV_Position) : SV_Target {
     const float bright = max(dot(before, float3(.2126, .7152, .0722)), 1e-4);
     return float4(before + before * (clamp(bright, .03, .6) / bright) * light, 1);   // the studio lights a white surface with about 1: what is seen of a surface is its colour. Only in deep shadow and in a shine it is not
 }
+float4 PSVfxLight(float4 at : SV_Position) : SV_Target { return lit(light_of(picture.Load(int3(at.xy, 0)).rgb), at); }
+float4 PSVfxRoom(float4 at : SV_Position) : SV_Target { return lit(picture.Load(int3(at.xy, 0)).rgb, at); }   // the picture is light already
 
 BOUND Texture2D<float4> given SLOT(1);
 // t0: our picture as it was; t1: the light that was given; t2: the same with the effect.

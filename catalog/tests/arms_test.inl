@@ -28,6 +28,14 @@ void test_arms(const fs::path& work) {
     wrong["file"] = "../Sword.glb";
     CHECK(refused(json{{"schema", "uz.weapons/1"}, {"weapons", {wrong}}}.dump()));
 
+    auto smoking = sword;   // what plays on it, and where, seen from its origin
+    smoking["effects"] = {{{"file", "VFX/Smoke/smoke.uzvc"}, {"at", {0, .745, .03}}, {"name", "Smoke"}}};
+    table({smoking, maul});
+    const auto plays = read_arms(weapons / "weapons.json");
+    CHECK(plays[1].effects.empty() && plays[0].effects.size() == 1 && plays[0].effects[0].file == "VFX/Smoke/smoke.uzvc" && about(plays[0].effects[0].at[1], .745f) && about(plays[0].effects[0].at[2], .03f));
+    smoking["effects"][0]["at"] = {0, 1};
+    CHECK(refused(json{{"schema", "uz.weapons/1"}, {"weapons", {smoking}}}.dump()));
+
     // ---- the fingers over the pose
     {
         auto s = small_body();

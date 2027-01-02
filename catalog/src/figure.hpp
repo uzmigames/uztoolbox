@@ -29,7 +29,7 @@ struct FigureModel {   // what moves; shared by the game and whoever shows it
     int node(const std::string& name) const;
 };
 struct FigureMesh {   // what goes to the card
-    struct Part { unsigned first = 0, count = 0; int colour = -1, normal = -1, orm = -1; float tint[4] = {1, 1, 1, 1}; float cutoff = 0, strands = 0, metal = 1, rough = 1; bool two_sided = false;
+    struct Part { unsigned first = 0, count = 0; int colour = -1, normal = -1, orm = -1, glow = -1; float tint[4] = {1, 1, 1, 1}, emissive[3] = {0, 0, 0}; float cutoff = 0, strands = 0, metal = 1, rough = 1; bool two_sided = false;
         std::string material, choice, label; bool by_default = true; float middle = 0; };   // of several saddles one is worn, the first or the one that the file names
     std::vector<BodyMesh::Vertex> vertices;
     std::vector<std::uint32_t> indices;

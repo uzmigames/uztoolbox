@@ -1,6 +1,7 @@
 // What lies in the hands of the players while they are animated: Races/Animations/Weapons/weapons.json ("uz.weapons/1") and the .glb files beside it, their origin at the grip.
 #pragma once
 #include "figure.hpp"
+#include "library.hpp"
 #include "motion.hpp"
 #include "picture.hpp"
 
@@ -34,6 +35,7 @@ struct Arm {
     std::map<std::string, At> at;            // by body: Male, Female
     using Fingers = std::map<std::string, Quat>;   // by bone, each seen from its parent
     std::map<std::string, Fingers> fingers;        // by body, how the holding hand closes on it; the other hand stays the clip's
+    std::vector<Playing> effects;                  // that play on it, seen from its origin; the room plays the first, as the tab Items does
 };
 std::vector<Arm> read_arms(const std::filesystem::path& file);   // throws std::runtime_error
 FigureMesh load_arm(const std::filesystem::path& glb);           // all of it on one bone; throws like load_glb

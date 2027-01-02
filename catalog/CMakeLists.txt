@@ -90,7 +90,7 @@ shaders(photo.hlsl READS src/shaders.hlsl src/relief.hlsli src/tiling.hlsli src/
 shaders(fsr.hlsl READS third_party/fsr1/ffx_a.h third_party/fsr1/ffx_fsr1.h ENTRIES PSEasu PSRcas)
 shaders(ui.hlsl ENTRIES VSUi PSUi PSSmallerLevel)
 shaders(person.hlsl ENTRIES VSPerson PSPerson)
-shaders(vfx.hlsl ENTRIES VSVfx PSVfxDepth PSVfxPicture PSVfxFar PSVfxStudio PSVfxLight PSVfxFilm)
+shaders(vfx.hlsl ENTRIES VSVfx PSVfxDepth PSVfxPicture PSVfxFar PSVfxStudio PSVfxLight PSVfxRoom PSVfxFilm)
 shaders(hologram.hlsl ENTRIES VSHoloBody VSHoloStrand VSHoloPoint VSHoloMote VSHoloScreen PSHoloBody PSHoloStrand PSHoloPoint PSHoloScene PSHoloDown PSHoloUp PSHoloFinal)
 file(GLOB SHADER_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hlsli")
 add_custom_command(OUTPUT "${SHADER_DIR}/semantics.checked"

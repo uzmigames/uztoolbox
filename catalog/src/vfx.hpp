@@ -22,6 +22,11 @@ struct EffectView {   // what an effect has to know of a picture
     float reach = 1;                         // metres that the depth goes from 0 to 1
     bool perspective = false;                // then the two halves are at a metre from the eye
     float floor = 0;                         // how high it lies
+    float near_plane = 0, far_plane = 0;     // of a camera whose depth is not straight, metres; then `reach` says nothing
+};
+
+struct EffectLight {   // of a place without a studio: what an effect there is lit by
+    DirectX::XMFLOAT3 key{}, to_key{0, 1, 0}, sky{}, ground{};
 };
 
 // What the library has read of a .uzvc. By any thread, and it may take a second: the first one also makes the device of the library. `card`: IRHIDevice::GetAdapterLuid().
@@ -49,6 +54,8 @@ public:
     gpu::View* alone(const EffectView& view);
     // In front of the film of a cinematic studio: the light of the picture, the effect and the glow together, seen once. Without a picture the effect stands alone in that studio. `studio` lights its smoke and its stones.
     gpu::View* filmed(gpu::View* picture, gpu::View* depth, const EffectView& view, const Studio& studio);
+    // In the light of a place, before its film: the same light with the effect in it. No floor but what is in the depth.
+    gpu::View* within(gpu::View* light, gpu::View* depth, const EffectView& view, const EffectLight& by);
     const gpu::Ref<gpu::Texture>& drawn() const;   // that picture, for who reads it back
     double card_ms() const;          // of UzVFX for one of the last pictures; 0 for the first few
     std::uint64_t pictures() const;  // drawn so far
@@ -60,6 +67,7 @@ public:
     bool playing = true, again = true;   // again: from the start when it has ended
     float speed = 1, glow = 1;
     DirectX::XMFLOAT3 at{0, 0, 0};       // where it stands
+    float turn = 0;                      // about the upright, radians from +Z to +X: only `within` looks at it
     bool lamps = true;                   // its light falls on what is there
 
 private:

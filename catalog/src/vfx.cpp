@@ -8,6 +8,7 @@
 #include "shaders/PSVfxFilm.hpp"
 #include "shaders/PSVfxLight.hpp"
 #include "shaders/PSVfxPicture.hpp"
+#include "shaders/PSVfxRoom.hpp"
 #include "shaders/PSVfxStudio.hpp"
 #include "shaders/VSVfx.hpp"
 
@@ -62,7 +63,7 @@ struct Sight {   // of vfx.hlsl
     float width, height, lamps, floored;
     XMFLOAT3 middle; float ground;
     XMFLOAT3 edge; float hue;
-    float perspective, unused[3];
+    float perspective, planes[2], unused;
     Lamp lamp[8];
 };
 static_assert(sizeof(Lamp) == sizeof(uzvfx_live_lamp));
@@ -131,7 +132,7 @@ struct LiveEffect::Inside {
     const Shared* last = &result;
     int width = 0, height = 0;
     bool linear = false;
-    gpu::Ref<gpu::Shader> vs, ps_depth, ps_picture, ps_far, ps_studio, ps_light, ps_film;
+    gpu::Ref<gpu::Shader> vs, ps_depth, ps_picture, ps_far, ps_studio, ps_light, ps_room, ps_film;
     gpu::Ref<gpu::Buffer> seen;
     double card = 0, wait = 0;
 
@@ -147,6 +148,30 @@ struct LiveEffect::Inside {
             *s = {};
         }
         width = height = 0;
+    }
+    void ready(int w, int h) {
+        auto& context = device.context();
+        context.no_targets();
+        context.no_resources(0, 3);
+        context.layout(nullptr);
+        context.topology(gpu::Topology::TriangleStrip);
+        context.vertex_shader(vs);
+        context.constants(0, {seen});
+        context.raster({.cullMode = gpu::RHICullMode::None});
+        gpu::Depth off;
+        off.depthEnable = off.depthWrite = false;
+        context.depth(off);
+        context.blend({});
+        context.viewport(w, h);
+    }
+    void pass(gpu::Shader* ps, const Shared& to, std::initializer_list<gpu::View*> from) {
+        auto& context = device.context();
+        context.no_targets();
+        context.no_resources(0, 3);
+        context.targets(to.rtv);
+        context.resources(0, from);
+        context.pixel_shader(ps);
+        context.draw(4);
     }
     void resize(int w, int h, bool light = false) {   // light: as it is before the film
         last = light ? &film : &result;
@@ -187,6 +212,7 @@ LiveEffect::LiveEffect(gpu::Device& device, std::shared_ptr<OpenedEffect> opened
     in_->ps_far = device.shader(shader_PSVfxFar, uz::RHIShaderStages::Pixel, "PSVfxFar");
     in_->ps_studio = device.shader(shader_PSVfxStudio, uz::RHIShaderStages::Pixel, "PSVfxStudio");
     in_->ps_light = device.shader(shader_PSVfxLight, uz::RHIShaderStages::Pixel, "PSVfxLight");
+    in_->ps_room = device.shader(shader_PSVfxRoom, uz::RHIShaderStages::Pixel, "PSVfxRoom");
     in_->ps_film = device.shader(shader_PSVfxFilm, uz::RHIShaderStages::Pixel, "PSVfxFilm");
     in_->seen = device.constants(sizeof(Sight));
 }
@@ -335,6 +361,52 @@ static void light_by(const Studio& studio, const EffectView& view, uzvfx_live_pi
     copy(p.to_key, {x * view.right.x + y * view.up.x + z * view.forward.x, x * view.right.y + y * view.up.y + z * view.forward.y, x * view.right.z + y * view.up.z + z * view.forward.z});
 }
 
+gpu::View* LiveEffect::within(gpu::View* light, gpu::View* depth, const EffectView& view, const EffectLight& by) {
+    const Hold hold(library_lock);
+    auto& in = *in_;
+    auto& context = in.device.context();
+    in.resize(view.width, view.height, true);
+    in.last = &in.result;
+
+    Sight s{};
+    s.eye = view.eye; s.reach = view.reach;
+    s.right = view.right; s.half_width = view.half_width;
+    s.up = view.up; s.half_height = view.half_height;
+    s.forward = view.forward; s.model = 1;
+    s.width = static_cast<float>(view.width); s.height = static_cast<float>(view.height);
+    s.perspective = view.perspective ? 1.f : 0.f;
+    s.planes[0] = view.near_plane; s.planes[1] = view.far_plane;
+    s.lamps = lamps ? static_cast<float>(in.calls.lamps(in.effect, reinterpret_cast<uzvfx_live_lamp*>(s.lamp), static_cast<std::uint32_t>(std::size(s.lamp)))) : 0;
+    // The library knows a place and no turn: it is shown the camera and the light as the effect sees them, turned back.
+    const auto turned = [](const XMFLOAT3& v, float by) { return XMFLOAT3{v.x * std::cos(by) + v.z * std::sin(by), v.y, v.z * std::cos(by) - v.x * std::sin(by)}; };
+    for (auto& l : s.lamp) {
+        const auto p = turned(l.position, turn);
+        l.position = {p.x + at.x, p.y + at.y, p.z + at.z};
+    }
+    context.write(in.seen, &s, sizeof s);
+    in.ready(view.width, view.height);
+    in.pass(in.ps_far, in.depth, {light, depth});
+    in.pass(in.ps_room, in.color, {light, nullptr, in.depth.srv});
+    context.no_targets();
+    context.no_resources(0, 3);
+
+    uzvfx_live_picture p{};
+    p.width = static_cast<std::uint32_t>(view.width);
+    p.height = static_cast<std::uint32_t>(view.height);
+    copy(p.eye, turned({view.eye.x - at.x, view.eye.y - at.y, view.eye.z - at.z}, -turn));
+    copy(p.right, turned(view.right, -turn)); copy(p.up, turned(view.up, -turn)); copy(p.forward, turned(view.forward, -turn));
+    p.half_width = view.half_width;
+    p.half_height = view.half_height;
+    p.perspective = view.perspective ? 1 : 0;
+    p.glow = glow;
+    p.linear = 1;
+    copy(p.key, by.key); copy(p.to_key, turned(by.to_key, -turn)); copy(p.sky, by.sky); copy(p.ground, by.ground);
+
+    const double start = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    context.hand_over({in.color.texture, in.depth.texture, in.result.texture});
+    return finish(in.calls.draw(in.effect, &p, in.color.handle, in.depth.handle, in.result.handle) != 0, start);
+}
+
 gpu::View* LiveEffect::filmed(gpu::View* picture, gpu::View* depth, const EffectView& view, const Studio& studio) {
     const Hold hold(library_lock);
     auto& in = *in_;
@@ -354,28 +426,8 @@ gpu::View* LiveEffect::filmed(gpu::View* picture, gpu::View* depth, const Effect
     for (auto& l : s.lamp) l.position = {l.position.x + at.x, l.position.y + at.y, l.position.z + at.z};
     context.write(in.seen, &s, sizeof s);
 
-    const auto ready = [&] {
-        context.no_targets();
-        context.no_resources(0, 3);
-        context.layout(nullptr);
-        context.topology(gpu::Topology::TriangleStrip);
-        context.vertex_shader(in.vs);
-        context.constants(0, {in.seen});
-        context.raster({.cullMode = gpu::RHICullMode::None});
-        gpu::Depth off;
-        off.depthEnable = off.depthWrite = false;
-        context.depth(off);
-        context.blend({});
-        context.viewport(view.width, view.height);
-    };
-    const auto pass = [&](gpu::Shader* ps, const Shared& to, std::initializer_list<gpu::View*> from) {
-        context.no_targets();
-        context.no_resources(0, 3);
-        context.targets(to.rtv);
-        context.resources(0, from);
-        context.pixel_shader(ps);
-        context.draw(4);
-    };
+    const auto ready = [&] { in.ready(view.width, view.height); };
+    const auto pass = [&](gpu::Shader* ps, const Shared& to, std::initializer_list<gpu::View*> from) { in.pass(ps, to, from); };
     ready();
     if (!picture) {
         pass(in.ps_studio, in.stage, {});

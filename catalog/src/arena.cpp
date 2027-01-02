@@ -21,7 +21,7 @@ namespace catalog {
 namespace {
 
 constexpr int kShadow = 2048;
-struct ArenaPart { float tint[4]; float cutoff, strands, metal, rough; float has_normal, has_orm, dyed, spare; unsigned hues[4]; float middles[4]; };
+struct ArenaPart { float tint[4]; float cutoff, strands, metal, rough; float has_normal, has_orm, dyed, spare; unsigned hues[4]; float middles[4]; float glow[4]; };
 constexpr float kNearReachWide = 3.6f;   // with a horse in it
 constexpr float kNearReach = 2.6f, kFarReach = 34, kNear = .08f, kFar = 420;
 
@@ -149,6 +149,7 @@ void Arena::dress(OnCard& card) {
             const int other = coat == card.coat.end() ? -1 : coat->second[k];
             d.maps[k] = other >= 0 ? static_cast<gpu::View*>(card.coat_maps[other].view) : own[k] >= 0 ? static_cast<gpu::View*>(card.maps[own[k]].view) : none[k];
         }
+        if (p.glow >= 0) d.glow = static_cast<gpu::View*>(card.maps[p.glow].view);
         card.drawn.push_back(d);
     }
 }
@@ -272,6 +273,10 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
                     std::copy(dye.middles.begin(), dye.middles.end(), set.middles);
                     c->resources(25, {dye.mask, renderer_->hues().strips()});
                 }
+                if (d.glow) {
+                    std::copy(std::begin(p.emissive), std::end(p.emissive), set.glow);
+                    c->resources(27, {d.glow});
+                }
                 c->write(part_, &set, sizeof set);
                 c->resources(1, d.maps);
                 c->pixel_shader(shadow ? p.cutoff > 0 ? static_cast<gpu::Shader*>(ps_figure_shadow_) : nullptr : static_cast<gpu::Shader*>(ps_figure_));
@@ -323,6 +328,18 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
     renderer_->lap("light");
     c->no_targets();
     c->resolve(resolved_.texture, light_.texture);
+    gpu::View* light_seen = resolved_.srv;
+    if (!shot.effects.empty()) {
+        const auto as = [](const Vec3& v) { return XMFLOAT3{v.x, v.y, v.z}; };
+        EffectView from{.width = width, .height = height, .eye = as(shot.eye.at), .right = as(b.right), .up = as(b.up), .forward = as(b.ahead), .half_width = wide, .half_height = tall, .perspective = true, .near_plane = kNear, .far_plane = kFar};
+        const EffectLight by = shot.stage   // sun_light and sky_light of arena.hlsl
+            ? EffectLight{as(Vec3{4.3f, 3.85f, 3.3f} * (1 / XM_PI)), as(f.sun), as(Vec3{.30f, .32f, .37f} * .62f), as(Vec3{.12f, .105f, .09f} * .62f)}
+            : EffectLight{as(Vec3{4.1f, 3.55f, 2.8f} * (1 / XM_PI)), as(f.sun), as(Vec3{.62f, .74f, .95f} * .50f), as(Vec3{.30f, .27f, .23f} * .50f)};
+        for (auto* e : shot.effects) light_seen = e->within(light_seen, depth_view_, from, by);
+        c->constants(0, {frame_});
+        c->topology(gpu::Topology::TriangleList);
+        renderer_->lap("effect");
+    }
     c->depth(kNone);
     c->resources(5, {depth_view_});
     c->viewport((width + 1) / 2, (height + 1) / 2);
@@ -330,7 +347,7 @@ gpu::View* Arena::draw(const Shot& shot, const std::vector<Matrix34>& bones, int
     whole(ps_near_);
     c->viewport(width, height);
     c->targets(shown_.rtv);
-    c->resources(6, {resolved_.srv});
+    c->resources(6, {light_seen});
     c->resources(7, {near_.srv});
     whole(ps_show_);
     renderer_->lap("show");

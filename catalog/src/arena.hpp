@@ -6,6 +6,7 @@
 #include "motion.hpp"
 #include "play.hpp"
 #include "renderer.hpp"
+#include "vfx.hpp"
 
 #include <array>
 #include <map>
@@ -26,7 +27,7 @@ public:
     const std::vector<FigureMesh::Part>* parts(const std::string& name) const { const auto at = figures_.find(name); return at == figures_.end() ? nullptr : &at->second.parts; }
     void take_figures(Arena& other) { figures_ = std::move(other.figures_); part_ = other.part_; for (auto& f : figures_) dress(f.second); }   // after set_body: a part without maps shows those of the body, and the old ones are gone
     struct Shown { std::string name; const std::vector<Matrix34>* bones = nullptr; bool held = false; };
-    struct Shot { Eye eye; Vec3 focus; bool stage = false; bool body = true; std::vector<Shown> figures; };   // focus: where the body stands, for its shadows
+    struct Shot { Eye eye; Vec3 focus; bool stage = false; bool body = true; std::vector<Shown> figures; std::vector<LiveEffect*> effects; };   // focus: where the body stands, for its shadows
     gpu::View* draw(const Shot& shot, const std::vector<Matrix34>& bones, int width, int height);
     gpu::Texture* drawn() const { return shown_.texture; }
 
@@ -46,7 +47,7 @@ private:
         std::map<std::string, std::string> worn;
         std::map<std::string, std::array<int, 3>> coat;
         std::vector<Texture> coat_maps;
-        struct Drawn { std::size_t part = 0; gpu::View* maps[3] = {}; };
+        struct Drawn { std::size_t part = 0; gpu::View* maps[3] = {}; gpu::View* glow = nullptr; };
         std::vector<Drawn> drawn;              // what is worn, with its maps
         std::vector<Dyed> dyed;                // by part, or empty
     };

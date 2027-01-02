@@ -266,8 +266,9 @@ void App::show_area(const std::string& area) {
 }
 
 MovesRoom& App::moves() {
-    if (!moves_) moves_ = std::make_unique<MovesRoom>(renderer_, MovesRoom::instead.empty() ? root_ / "Races/Animations" : MovesRoom::instead, window_), moves_->tile_folder = cache_ / "tiles", moves_->ride_with(ride_), moves_->dressed = [this] { hue_mount(); }, moves_->tiles = [this](ImVec2 at, ImVec2 size) { ride_tiles(at, size); }, moves_->hand_tiles = [this] { hand_tiles(); };
+    if (!moves_) moves_ = std::make_unique<MovesRoom>(renderer_, MovesRoom::instead.empty() ? root_ / "Races/Animations" : MovesRoom::instead, window_), moves_->root = root_, moves_->tile_folder = cache_ / "tiles", moves_->ride_with(ride_), moves_->dressed = [this] { hue_mount(); }, moves_->tiles = [this](ImVec2 at, ImVec2 size) { ride_tiles(at, size); }, moves_->hand_tiles = [this] { hand_tiles(); };
     moves_->set_scale(scale_);
+    moves_->effects_on = carried_.on;
     moves_->load(*loads_);
     return *moves_;
 }
