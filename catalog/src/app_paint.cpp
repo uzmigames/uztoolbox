@@ -95,6 +95,10 @@ void App::lay_paint() {   // what the bar stands on, one set after the other
         if (own) continue;
         const auto& version = state.versions[want[s]];
         if (laid.version.number == version.number && laid.version.time == version.time) continue;
+        if (laid.version.number == version.number && !laid.version.folder.empty() && version.folder.empty()) {   // its large maps were cleared away, and its small ones were written a moment later: what lies there is the same, and better
+            laid.version = version;
+            continue;
+        }
         const bool forward = version.time > laid.version.time && (laid.version.number || version.time >= paint_.since);   // what was there when the model was opened is not new
         std::optional<PaintVersion> before;
         if (want[s] > 0) before = state.versions[want[s] - 1];

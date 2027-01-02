@@ -126,7 +126,7 @@ void test_paint(const fs::path& work) {
     CHECK(until([](auto c) { return c.b > c.r + 50 && c.b > c.g + 50; }));
     version(3, {"Skin", "Horn"}, red.r > 0 ? grey : blue, grey, true);          // who looks back is not pulled on
     for (int i = 0; i < 80; ++i) { app.poll(); hand.frame(.016f); Sleep(10); }
-    CHECK(middle().b > middle().g + 50);
+    for (int i = 0; i < 200; ++i) { app.poll(); hand.frame(.016f); Sleep(10); CHECK(middle().b > middle().g + 50); }   // nor does it stand out anew when its large maps are cleared away
     hand.key(ImGuiKey_End);
     CHECK(until([](auto c) { return std::abs(int(c.r) - int(c.b)) < 30 && std::abs(int(c.r) - int(c.g)) < 30; }));
 }
