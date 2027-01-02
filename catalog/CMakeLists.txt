@@ -92,6 +92,11 @@ shaders(ui.hlsl ENTRIES VSUi PSUi PSSmallerLevel)
 shaders(person.hlsl ENTRIES VSPerson PSPerson)
 shaders(vfx.hlsl ENTRIES VSVfx PSVfxDepth PSVfxPicture PSVfxFar PSVfxStudio PSVfxLight PSVfxFilm)
 shaders(hologram.hlsl ENTRIES VSHoloBody VSHoloStrand VSHoloPoint VSHoloMote VSHoloScreen PSHoloBody PSHoloStrand PSHoloPoint PSHoloScene PSHoloDown PSHoloUp PSHoloFinal)
+file(GLOB SHADER_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.hlsli")
+add_custom_command(OUTPUT "${SHADER_DIR}/semantics.checked"
+    COMMAND "${CMAKE_COMMAND}" -D "DIR=${CMAKE_CURRENT_SOURCE_DIR}/src" -D "STAMP=${SHADER_DIR}/semantics.checked" -P "${CMAKE_CURRENT_SOURCE_DIR}/check_semantics.cmake"
+    DEPENDS ${SHADER_FILES} src/rhi/vulkan/semantics.hpp check_semantics.cmake VERBATIM)
+list(APPEND SHADER_HEADERS "${SHADER_DIR}/semantics.checked")
 
 if(NOT WIN32)
     find_package(SDL3 3.2 REQUIRED CONFIG)

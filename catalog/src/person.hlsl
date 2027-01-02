@@ -9,7 +9,7 @@ cbuffer Person : BLOCK(0) {
     float3 clay; float sine;
 };
 
-struct Skin { float4 at : SV_Position; float3 normal : NORMAL; float high : HIGH; };
+struct Skin { float4 at : SV_Position; float3 normal : NORMAL; float high : TEXCOORD0; };
 
 float3 turned(float3 p) { return float3(p.x * cosine + p.z * sine, p.y, p.z * cosine - p.x * sine); }   // +Z goes to where the camera stands
 
