@@ -56,6 +56,7 @@ private:
     void blow(const Vec3& wind, float h);
     void meet(const Frame& now);
     void turn();
+    void tuck();
     std::shared_ptr<const GarmentNet> net_;
     std::vector<Point> x_, p_, v_;
     std::vector<Four> links_;
@@ -65,6 +66,11 @@ private:
     std::vector<int> toward_;                          // the neighbour that tells how a point is turned
     std::vector<Vec3> rest_n_, rest_t_, n_, t_, out_;   // out_: where the outside of each point is, as the hips stand
     std::vector<Touch> touch_, close_;
+    struct Tuck { std::uint32_t point, triangle, beside[2]; };   // a point of the layer beneath and the triangle that covers it now; two points next to it, by their place in tucked_
+    std::vector<Tuck> tucked_;
+    std::vector<std::uint32_t> covers_;                // the triangles that lie over another layer
+    std::vector<Vec3> middle_;                         // of each triangle
+    std::vector<Vec3> drawn_;                          // how far beside its place each point is drawn
     Frame last_;
     bool fresh_ = true, set_down_ = false;
 };

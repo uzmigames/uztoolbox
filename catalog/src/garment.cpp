@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 
 namespace catalog {
@@ -20,6 +21,9 @@ constexpr float kLongest = 1.03f;     // of its length: woven cloth gives no mor
 constexpr float kAtMost = .003f;      // metres a step: what is too deep is led out, not shot out
 constexpr float kClose = .012f;      // metres: who is this near a limb is looked at again at the end of the step
 constexpr float kFar = .8f;          // metres: a reach beyond this binds nothing
+constexpr float kUnder = .015f;      // metres: what is covered is drawn this far beneath what covers it; the folds that are seen stand off the net by less
+constexpr float kRim = .02f, kRimEnds = .05f;    // metres past the edge of what covers it: there it is covered still, there no more
+constexpr float kOut = .07f, kOutEnds = .11f;    // metres outside of what covers it: there it is laid beneath, there it is another fold
 constexpr float kNear = .05f;        // metres round a limb in which its points are looked at, for one picture
 
 }  // namespace
@@ -57,6 +61,31 @@ Garment::Garment(std::shared_ptr<const GarmentNet> net) : net_(std::move(net)) {
     for (const auto& [a, b] : o.stretch) for (const auto& [i, j] : {std::pair{a, b}, std::pair{b, a}}) {
         const auto steep = [&](int k) { return std::abs(o.points[k].y - o.points[i].y); };
         if (toward_[i] < 0 || steep(j) > steep(toward_[i])) toward_[i] = j;
+    }
+    drawn_.assign(n, Vec3{}), middle_.resize(o.triangles.size() / 3);
+    if (!o.over.empty()) {                         // the sheets that lie over another, and the points of that one
+        std::vector<std::uint32_t> sheet(n);
+        std::iota(sheet.begin(), sheet.end(), 0u);
+        const auto of = [&](std::uint32_t i) { while (sheet[i] != i) i = sheet[i] = sheet[sheet[i]]; return i; };
+        for (std::size_t t = 0; t < o.triangles.size(); t += 3) for (int k = 1; k < 3; ++k) sheet[of(o.triangles[t + k])] = of(o.triangles[t]);
+        std::vector<char> covers(n), covered(n);
+        for (const auto& over : o.over) covers[of(static_cast<std::uint32_t>(over.point))] = 1, covered[of(o.triangles[over.triangle * std::size_t{3}])] = 1;
+        for (std::uint32_t t = 0; t < o.triangles.size() / 3; ++t) if (covers[of(o.triangles[t * 3])]) covers_.push_back(t);
+        std::vector<int> place(n, -1);
+        for (std::uint32_t i = 0; i < n; ++i) if (covered[of(i)] && !covers[of(i)]) {
+            float best = 1e9f;
+            Tuck to{i, 0, {~0u, ~0u}};
+            for (const auto t : covers_) {
+                const Vec3 d = (o.points[o.triangles[t * 3]] + o.points[o.triangles[t * 3 + 1]] + o.points[o.triangles[t * 3 + 2]]) * (1 / 3.f) - o.points[i];
+                if (const float f = dot(d, d); f < best) best = f, to.triangle = t;
+            }
+            place[i] = static_cast<int>(tucked_.size());
+            tucked_.push_back(to);
+        }
+        for (const auto& [a, b] : o.stretch) if (place[a] >= 0 && place[b] >= 0) for (const auto& [i, j] : {std::pair{a, b}, std::pair{b, a}}) {
+            auto& beside = tucked_[place[i]].beside;
+            beside[beside[0] == ~0u ? 0 : 1] = static_cast<std::uint32_t>(place[j]);
+        }
     }
     n_.resize(n), t_.resize(n);
     turn();
@@ -103,10 +132,40 @@ void Garment::turn() {
     }
 }
 
+// What lies under another layer is drawn beneath it: between its points the net does not know how the two lie, and a flap that has slid off what it lay on is held by nothing. How the cloth falls stays as it is.
+void Garment::tuck() {
+    if (tucked_.empty()) return;
+    const auto& tri = net_->triangles;
+    for (const auto t : covers_) middle_[t] = (at(tri[t * 3]) + at(tri[t * 3 + 1]) + at(tri[t * 3 + 2])) * (1 / 3.f);
+    const auto fades = [](float x, float from, float to) { const float s = std::clamp((to - x) / (to - from), 0.f, 1.f); return s * s * (3 - 2 * s); };
+    for (auto& u : tucked_) {
+        const Vec3 p = at(u.point);
+        const auto far = [&](std::uint32_t t) { const Vec3 d = middle_[t] - p; return dot(d, d); };
+        float best = far(u.triangle);
+        const auto see = [&](std::uint32_t t) { const float f = far(t); if (f >= best) return false; best = f, u.triangle = t; return true; };
+        for (const auto b : u.beside) if (b != ~0u) see(tucked_[b].triangle);   // this way it also gets across a slit
+        for (bool on = true; on;) {
+            on = false;
+            for (const int t : beside_[u.triangle]) if (t >= 0 && see(static_cast<std::uint32_t>(t))) { on = true; break; }
+        }
+        drawn_[u.point] = {};
+        const auto* t = &tri[u.triangle * std::size_t{3}];
+        const Vec3 a = at(t[0]), ab = at(t[1]) - a, ac = at(t[2]) - a, flat = cross(ab, ac), d = p - a;
+        const float area = dot(flat, flat);
+        if (area < 1e-14f) continue;
+        float v = std::max(dot(cross(d, ac), flat) / area, 0.f), w = std::max(dot(cross(ab, d), flat) / area, 0.f);   // where on the triangle it is, or on its edge, near enough
+        if (const float s = v + w; s > 1) v /= s, w /= s;
+        const Vec3 way = unit(n_[t[0]] * (1 - v - w) + n_[t[1]] * v + n_[t[2]] * w), off = d - ab * v - ac * w;
+        const float above = dot(off, way), aside = length(off - way * above);
+        if (above <= -kUnder || above >= kOutEnds || aside >= kRimEnds) continue;
+        drawn_[u.point] = way * (-(above + kUnder) * fades(aside, kRim, kRimEnds) * fades(above, kOut, kOutEnds) * fades(-dot(way, n_[u.point]), -.3f, 0));
+    }
+}
+
 void Garment::matrices(Matrix34* to) const {
     for (std::size_t i = 0; i < count(); ++i) {
         const Vec3 n = n_[i], t = t_[i], s = cross(n, t), rn = rest_n_[i], rt = rest_t_[i], rs = cross(rn, rt), r = net_->points[i];
-        const float own[3][3] = {{n.x, t.x, s.x}, {n.y, t.y, s.y}, {n.z, t.z, s.z}}, place[3] = {x_[i].x, x_[i].y, x_[i].z};
+        const float own[3][3] = {{n.x, t.x, s.x}, {n.y, t.y, s.y}, {n.z, t.z, s.z}}, place[3] = {x_[i].x + drawn_[i].x, x_[i].y + drawn_[i].y, x_[i].z + drawn_[i].z};
         for (int k = 0; k < 3; ++k) {
             const Vec3 row = rn * own[k][0] + rt * own[k][1] + rs * own[k][2];
             to[i].m[k][0] = row.x, to[i].m[k][1] = row.y, to[i].m[k][2] = row.z, to[i].m[k][3] = place[k] - dot(row, r);
@@ -318,6 +377,7 @@ void Garment::fall(const Frame& now, float seconds, const Vec3& wind, float floo
     } else for (std::size_t i = 0; i < n; ++i) if (x_[i].w <= 0) x_[i] = {now.pose[i].x, now.pose[i].y, now.pose[i].z, 0};
     last_ = now;
     turn();
+    tuck();
 }
 
 }  // namespace catalog

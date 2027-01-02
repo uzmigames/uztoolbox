@@ -79,6 +79,31 @@ void test_garment() {
     for (int i = 0; i < 30; ++i) cloth.fall(now, 1 / 60.f, {}, 0);
     CHECK(length(cloth.at(hem) - rest) < .004f);
 
+    // What lies under another layer is drawn beneath it, even where it has come out in front; beside it nothing is moved, and the net stays as it fell.
+    auto both = std::make_shared<GarmentNet>(*apron(9, 9, .2f, .2f));
+    const auto under = apron(21, 9, .6f, .2f);
+    const int top = static_cast<int>(both->points.size()), first = static_cast<int>(both->triangles.size() / 3);
+    for (const auto& p : under->points) both->points.push_back({p.x, p.y, .105f}), both->hangs.push_back(-1), both->hangs_by.push_back(0), both->margin.push_back(.006f);
+    for (const auto t : under->triangles) both->triangles.push_back(t + top);
+    for (const auto& [a, b] : under->stretch) both->stretch.emplace_back(a + top, b + top);
+    both->reach.assign(both->points.size(), 0.f);
+    both->over = {{40, first, .005f}};
+    Garment layers(both);
+    Garment::Frame out;
+    out.pose = both->points;
+    for (std::size_t i = top; i < out.pose.size(); ++i) out.pose[i].z = .14f;
+    layers.fall(out, 0, {}, 0);
+    std::vector<Matrix34> drawn(both->points.size());
+    layers.matrices(drawn.data());
+    for (int i = 0; i < static_cast<int>(drawn.size()); ++i) {
+        const auto& r = drawn[i].m[2];
+        const Vec3 p = both->points[i];
+        const float z = r[0] * p.x + r[1] * p.y + r[2] * p.z + r[3], aside = std::abs(p.x);
+        CHECK(std::abs(layers.at(i).z - out.pose[i].z) < 1e-5f);
+        if (i >= top && aside < .11f) CHECK(z < .1f);
+        else if (i < top || aside > .16f) CHECK(std::abs(z - out.pose[i].z) < 1e-4f);
+    }
+
     // What is wrong in its data is said.
     const auto told = [](const GarmentNet& n) { try { n.check(); } catch (const std::runtime_error&) { return true; } return false; };
     auto wrong = *net;
