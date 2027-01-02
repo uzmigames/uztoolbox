@@ -53,12 +53,23 @@ struct SmoothOptions {
     bool plate{};        // instead: the region laid new as the sheet of least bending that runs on from the skin round it
     bool along_normal{}; // a point moves only along its normal
     double limit{0};     // no point goes farther, metres; 0: no limit
+    double length{0};        // more than 0: instead, waves shorter than this go, metres (bending.hpp)
+    double keep_angle{60};   // with length: an edge whose polygons turn by more, in degrees, stays; 180: none
+    bool free_seams{};       // with length: the seams of UV and material move with the skin
+};
+struct LengthReport {
+    std::size_t rim_edges{}, sharp_edges{}, seam_edges{}, branching_edges{};  // whose points are held; branching: three and more polygons
+    std::size_t small_pieces{};    // no longer than the length, whole: a buckle, a rivet; held, they would melt
+    std::size_t held{}, solved{};  // places that all these hold; places that were free to go
+    std::size_t needles{};         // places at triangles so thin that their bending counts less, or not at all
+    std::size_t factor_bytes{};    // the memory of the solver
 };
 struct EditReport {
     std::size_t in_region{}, moved{};
     std::vector<double> way;  // metres, of the vertices in the region
     std::size_t turned_faces{};  // whose normal turned over by more than a right angle
     double volume_before{}, volume_after{};  // of the mesh, signed; means something for a closed one
+    LengthReport length;  // of the way by length
 };
 // Normals and tangents of the document, where it has them, turn as the smooth normal of their place turns.
 EditReport smooth_region(fbx::Mesh& mesh, const JoinedPlaces& skin, const std::vector<double>& shares, const SmoothOptions& options);

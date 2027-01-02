@@ -99,6 +99,7 @@ target_sources(uzasset_core PRIVATE src/geometry.cpp)        # phase20 validatio
 target_sources(uzasset_core PRIVATE src/layers.cpp)          # phase20 1.5 layer crossings, silhouette
 target_sources(uzasset_core PRIVATE src/clay.cpp)            # clay pictures on the processor
 target_sources(uzasset_core PRIVATE src/surface_edit.cpp)    # regions with a soft edge, smoothing inside them
+target_sources(uzasset_core PRIVATE src/bending.cpp src/sparse_cholesky.cpp)  # smoothing by a length
 target_sources(uzasset_core PRIVATE src/figure_picture.cpp)  # a posed figure from a camera with a lens, on the processor
 target_sources(uzasset_core PRIVATE src/surface_lay.cpp)  # one surface laid on another
 target_sources(uzasset_core PRIVATE src/fitting.cpp)  # one mesh of a piece of equipment on every body
@@ -334,6 +335,12 @@ if(BUILD_TESTING)
     target_compile_options(geometry_tests PRIVATE ${UZASSET_WARNINGS})
     add_test(NAME geometry_tests COMMAND geometry_tests)
     set_tests_properties(geometry_tests PROPERTIES TIMEOUT 60)
+    add_executable(bending_tests tests/bending_tests.cpp)
+    target_include_directories(bending_tests SYSTEM PRIVATE third_party)
+    target_link_libraries(bending_tests PRIVATE uzasset_core)
+    target_compile_options(bending_tests PRIVATE ${UZASSET_WARNINGS})
+    add_test(NAME bending_tests COMMAND bending_tests)
+    set_tests_properties(bending_tests PROPERTIES TIMEOUT 120)
     add_executable(contacts_tests tests/contacts_tests.cpp)
     target_link_libraries(contacts_tests PRIVATE uzasset_core)
     target_include_directories(contacts_tests SYSTEM PRIVATE third_party)

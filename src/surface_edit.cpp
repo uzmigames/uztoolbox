@@ -1,5 +1,7 @@
 #include "uzasset/surface_edit.hpp"
 
+#include "uzasset/bending.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -461,7 +463,12 @@ EditReport smooth_region(fbx::Mesh& mesh, const JoinedPlaces& skin, const std::v
         if (share[i] > 0 && skin.start[i + 1] > skin.start[i]) free[i] = 1, on.push_back(i);
     }
     const std::vector<D3> old = at, old_normals = smooth_normals(mesh, skin);
-    if (o.plate) {
+    if (o.length > 0) {
+        if (o.plate) throw std::invalid_argument("a length and a plate are two ways: give one of them");
+        const std::vector<D3> ways = bending_ways(mesh, skin, free, o, report.length);
+        for (const std::uint32_t i : on)
+            if (ways[i] != D3{}) at[i] = add(old[i], mul(ways[i], share[i]));
+    } else if (o.plate) {
         Plate(skin, at, free).lay();
         for (const std::uint32_t i : on)
             if (share[i] < 1) at[i] = add(old[i], mul(sub(at[i], old[i]), share[i]));

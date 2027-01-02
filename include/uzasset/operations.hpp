@@ -56,6 +56,7 @@ struct Descriptor {
     std::string description;
     std::vector<std::string> source_kinds;  // aligned with sources: "glb", "json", "uzsource", "fbx" or "blend"; empty = every source is glb
     TreeEnumerator tree{};                  // set for capability "requires_tree_snapshot": the files to snapshot
+    std::vector<std::string> optional_sources{};  // of the sources: run() and the command line do without them; a job and an MCP tool name every source
 };
 
 // The kind of the source at `index` of the descriptor: "glb", "json", "uzsource", "fbx" or "blend"; also the extension of its file.

@@ -77,6 +77,15 @@ try {
     Check ((Smooth 'q' (Text 'whole.json' '{"schema": "uzasset.region/1", "places": [{"whole": true}]}') @('--plate')) -eq 1 -and $said -match 'edge to run on from') 'a plate without an edge is refused'
     Check ((Smooth 'r' (Text 'far.json' '{"schema": "uzasset.region/1", "places": [{"line": [[9, 9, 9]], "radius": 0.1}]}') @()) -eq 2) 'a region without a point is a defect'
 
+    # By a length. The point that was pulled out goes back, without a region too; and a document that gives the whole mesh says the same.
+    Check ((Smooth 'la' $ball @('--length', '60', '--free-seams')) -eq 0) "dents shorter than 60 mm: $said"
+    $row = (Report 'la').summary.meshes[0]
+    Check ($row.way_mm.max -gt 4 -and $row.way_mm.max -lt 5.5 -and $row.held.seam_edges -eq 0 -and $row.crossings.new -eq 0) "the dent goes: $($row | ConvertTo-Json -Compress -Depth 8)"
+    Check ((Op @('geometry.smooth', '--source', "input=$net", '--length', '60', '--free-seams', '--output-dir', (Join-Path $work 'lb'))) -eq 0 -and (Report 'lb').region -eq 'whole document') "without a region: $said"
+    Check ((Smooth 'lc' (Text 'whole.json' '{"schema": "uzasset.region/1", "places": [{"whole": true}]}') @('--length', '60', '--free-seams')) -eq 0 -and (Hash 'lb/edited.uzsource') -eq (Hash 'lc/edited.uzsource')) 'which is the whole mesh, the same every time'
+    Check ((Smooth 'ld' $ball @('--length', '60', '--plate')) -eq 1 -and $said -match 'two ways') 'a length and a plate together are refused'
+    Check ((Op @('geometry.smooth', '--source', "input=$net", '--source', "other=$net", '--output-dir', (Join-Path $work 'le'))) -eq 1) 'a source that it does not know is refused'
+
     # Weights, UV and attributes from the flat net of 20 x 20 cells to one of 10 x 10 on the same ground: weight and UV grow evenly with x and y, so they are known everywhere.
     $flat = Join-Path $work 'flat.uzsource'; $coarse = Join-Path $work 'coarse.uzsource'
     function Send-Layers([string]$Out, [string]$To, [string[]]$Words) { return Op (@('geometry.carry', '--source', "input=$(Join-Path $work $To)", '--source', "from=$flat", '--output-dir', (Join-Path $work $Out)) + $Words) }

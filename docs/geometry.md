@@ -324,19 +324,40 @@ or materials do (`--layers-may-change` lets these pass). The picture options are
 
 ### `geometry.smooth`
 
-Sources `input` and `region`; writes `edited.uzsource`: the same document, other places for the points of the region. Points
+Sources `input` and, if not the whole document, `region`; writes `edited.uzsource`: the same document, other places for the points of the region. Points
 with a share of 0, polygons, UV and weights stay bit for bit; normals and tangents that the document holds turn with the skin, also at
-the neighbours of the region. Three ways:
+the neighbours of the region. Four ways:
 
 | Options | What it does | For |
 |---|---|---|
 | `--rounds` (40), `--factor` (0.5) | every round a point goes that part of the way to the mean of its neighbours, times its share | joints, steps, seams; it also shrinks a little |
 | the same and `--back` | after every round one back by that factor, a little over `--factor` (0.55 and 0.565) | noise and rings; the form keeps its volume |
+| `--length` (mm) | waves shorter than the length go, longer ones stay, at any density of the mesh: a wave of the length keeps 1/2 of its height, one of half the length 1/20, one of twice the length 0.98 | small dents and folds of a whole piece, without getting thinner |
 | `--plate` | the skin over the region laid new as a thin plate that leaves the border in the direction in which the skin comes | dents, false grooves, a cut-off nail; the old form inside the region is forgotten |
 
 `--along-normal` lets a point go only along its normal, `--limit` holds its way (metres). Report per mesh: points in the region, points moved,
 their ways, faces that turned over and the volume before and after: measured, not judged; look at it with `geometry.compare`. A region that
-holds no point is an error.
+holds no point is an error. A job and an MCP tool name every source: there `{"schema": "uzasset.region/1", "places": [{"whole": true}]}` is the whole mesh.
+
+**By length** (`src/bending.cpp`). Rounds reach as far as the mesh is coarse; a length does not depend on it. The surface is a sheet held by its old form
+that resists bending: `(M + t B) x = M x0`, with the area `M` of each point and the bending `B` of the old form, and the same once more for what went
+away, which gives the volume back: a tube keeps its radius as long as its girth is well over the length. `t = (1 + sqrt 2) (length / 2 pi)^4`, so that
+both passes together keep a half at the length. `B` is the cotangent Laplacian squared, not the quadratic bending over hinges (Bergou and others, 2006):
+on a regular net the hinges give 3 to 9 times the bending of a wave, by its direction to the edges, and the length would not be the one asked for.
+
+- Held bit for bit: open rims, edges of three and more polygons, edges whose polygons turn by more than `--keep-angle` (60 degrees; 180: none), and the
+  seams of UV and material, which `--free-seams` lets go; and every piece of the mesh that is no longer than the length (a buckle, a rivet), which
+  would melt. At a rim and a sharp edge the surface may have a kink; over a seam it runs on.
+- A region ends like a held seam; its shares between 0 and 1 go that part of the way. `--limit` and `--along-normal` work as in the other ways.
+- The report adds the held edges by kind, the points solved, the points at triangles so thin that their bending counts less, the memory of the solver, and
+  the pairs of triangles of the same mesh that cross now and did not before, with ten places. Crossings between two meshes: `geometry.crossings`.
+- One thread, the same result every time. Measured with reading, writing and the crossings (a generated pair of trousers, 60 mm): 175,000
+  points in 24 s with 0.6 GB for the solver; 700,000 points in under 4 minutes with 2.6 GB for the solver and about 11 GB for the whole program. A solver that
+  would need more than 6 GB is refused with an error: a smaller region, or fewer points.
+- Cloth on a coarse low: its folds turn by more than 60 degrees from face to face and would be held as corners; there `--keep-angle 180`, with the real
+  corners (plates, straps) out of the region. "Turned over" counts every face whose normal turned by more than 90 degrees: on a high this is mostly the wall
+  of a tight fold that opened, so look at the places before calling it an error.
+- A low that moved needs its bake again: the cage and the normals are those of another form.
 
 ### `geometry.carry`
 

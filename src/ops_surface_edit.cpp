@@ -7,9 +7,12 @@
 #include "uzasset/operation_families.hpp"
 #include "uzasset/source_ops.hpp"
 #include "uzasset/surface_edit.hpp"
+#include "uzasset/triangle_tree.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <future>
+#include <iterator>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -204,11 +207,45 @@ Result run_compare(const Json& p, const std::map<std::string, fs::path>& sources
     return {std::move(report), {out / "compare.png"}, pass};
 }
 
+// Pairs of triangles that go through one another, before and after an edit of the same polygons.
+Json new_crossings(const fbx::Mesh& before, const fbx::Mesh& after, const JoinedPlaces& places) {
+    std::vector<TriangleTree::Triangle> triangles;
+    std::vector<std::uint32_t> part(places.size());
+    std::iota(part.begin(), part.end(), 0u);
+    const auto root = [&](std::uint32_t p) {
+        while (part[p] != p) p = part[p] = part[part[p]];
+        return p;
+    };
+    for (std::size_t f = 0; f < before.face_count(); ++f)
+        for (std::uint32_t first = before.face_offsets[f], c = first + 2; c < before.face_offsets[f + 1]; ++c) {
+            const TriangleTree::Triangle t{places.place[before.corners[first]], places.place[before.corners[c - 1]], places.place[before.corners[c]]};
+            if (t[0] == t[1] || t[1] == t[2] || t[2] == t[0]) continue;
+            triangles.push_back(t);
+            part[root(t[1])] = root(t[0]), part[root(t[2])] = root(t[0]);
+        }
+    Json row = {{"before", 0}, {"after", 0}, {"new", 0}, {"new_between_parts", 0}, {"new_at", Json::array()}};
+    if (triangles.empty()) return row;
+    const auto crossings = [&](const fbx::Mesh& mesh) {
+        std::vector<float> points;
+        for (const std::uint32_t v : places.vertex)
+            for (const double c : mesh.positions[v]) points.push_back(static_cast<float>(c));
+        return TriangleTree(triangles, points.data()).crossings();
+    };
+    const auto old = crossings(before), now = crossings(after);
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> fresh;
+    std::set_difference(now.begin(), now.end(), old.begin(), old.end(), std::back_inserter(fresh));
+    std::size_t between = 0;
+    for (const auto& [a, b] : fresh) between += root(triangles[a][0]) != root(triangles[b][0]);
+    row["before"] = old.size(), row["after"] = now.size(), row["new"] = fresh.size(), row["new_between_parts"] = between;
+    for (std::size_t i = 0; i < std::min<std::size_t>(fresh.size(), 10); ++i) row["new_at"].push_back(after.positions[places.vertex[triangles[fresh[i].first][0]]]);  // where to look
+    return row;
+}
+
 Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources, const fs::path& out) {
     require_new_folder("geometry.smooth", out);
     Json source_files = Json::array(), meshes = Json::array();
     fbx::Scene scene = read_scene(sources.at("input"), "input", source_files);
-    const Region region = parse_region(Json::parse(read_source(sources.at("region"), "region", source_files)));
+    const Region region = parse_region(sources.count("region") ? Json::parse(read_source(sources.at("region"), "region", source_files)) : Json::parse(R"({"schema":"uzasset.region/1","places":[{"whole":true}]})"));
     SmoothOptions o;
     o.rounds = p.at("rounds").get<std::uint32_t>();
     o.factor = p.at("factor").get<double>();
@@ -216,14 +253,24 @@ Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources,
     o.plate = p.at("plate").get<bool>();
     o.along_normal = p.at("along_normal").get<bool>();
     o.limit = p.at("limit").get<double>();
+    o.length = p.at("length_mm").get<double>() / 1000;
+    o.keep_angle = p.at("keep_angle").get<double>();
+    o.free_seams = p.at("free_seams").get<bool>();
     bool pass = false;
     for (fbx::Mesh& mesh : scene.meshes) {
         if (!region.mesh.empty() && region.mesh != mesh.name) continue;
         const JoinedPlaces places = join_places(mesh);
+        const fbx::Mesh before = o.length > 0 ? mesh : fbx::Mesh{};
         const EditReport r = smooth_region(mesh, places, region_shares(mesh, places, region), o);
         pass = pass || r.in_region;
         meshes.push_back({{"mesh", mesh.name}, {"vertices", mesh.positions.size()}, {"in_region", r.in_region}, {"moved", r.moved}, {"way_mm", spread(millimetres(r.way))},
                           {"faces_turned_over", r.turned_faces}, {"volume_m3", {r.volume_before, r.volume_after}}});
+        if (o.length > 0) {
+            meshes.back()["held"] = {{"places", r.length.held}, {"rim_edges", r.length.rim_edges}, {"sharp_edges", r.length.sharp_edges}, {"seam_edges", r.length.seam_edges},
+                                     {"branching_edges", r.length.branching_edges}, {"small_pieces", r.length.small_pieces}};
+            meshes.back()["solver"] = {{"places", r.length.solved}, {"needles", r.length.needles}, {"memory_mb", r.length.factor_bytes >> 20}};
+            meshes.back()["crossings"] = new_crossings(before, mesh, places);
+        }
     }
     if (meshes.empty()) throw std::invalid_argument("the document has no mesh " + region.mesh);
     const std::string bytes = fbx::serialize_scene(scene);
@@ -233,7 +280,10 @@ Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources,
     report["diagnostics_pass"] = pass;  // a region that holds no point is an error of the region
     report["summary"] = {{"name", scene.name}, {"meshes", std::move(meshes)}};
     report["files"] = {"edited.uzsource"};
-    report["limitations"] = {"Vertices outside the region keep their place bit for bit.", "Faces that turn over and the change of volume are measured, not judged; a crossing of the skin with itself is not looked for."};
+    report["region"] = sources.count("region") ? "given" : "whole document";
+    report["limitations"] = {"Vertices outside the region keep their place bit for bit.",
+                             o.length > 0 ? "Faces that turn over, the change of volume and new crossings are measured, not judged; each mesh is looked at by itself."
+                                          : "Faces that turn over and the change of volume are measured, not judged; a crossing of the skin with itself is not looked for."};
     return {std::move(report), {out / "edited.uzsource"}, pass};
 }
 
@@ -584,11 +634,14 @@ Family surface_edit_family() {
                number_parameter("back", "--back", 0.0, 1.1, 0.0, "How much of the way back after each round, a little more than the factor, against shrinking; 0: none"),
                boolean_parameter("plate", "--plate", "Instead of rounds: lay the region new as the sheet of least bending that runs on from the skin round it"),
                boolean_parameter("along_normal", "--along-normal", "A point moves only along its normal"),
-               number_parameter("limit", "--limit", 0.0, 1e6, 0.0, "The farthest that a point may go, in metres; 0: no limit")},
+               number_parameter("limit", "--limit", 0.0, 1e6, 0.0, "The farthest that a point may go, in metres; 0: no limit"),
+               number_parameter("length_mm", "--length", 0.0, 1e6, 0.0, "Instead of rounds: dents and folds shorter than this go and longer ones stay, in millimetres, at any density of the mesh; 0: not this way"),
+               number_parameter("keep_angle", "--keep-angle", 0.0, 180.0, 60.0, "With --length: edges whose polygons turn by more than this stay where they are, in degrees; 180: none"),
+               boolean_parameter("free_seams", "--free-seams", "With --length: the points on seams of UV and material move with the skin instead of staying")},
               notes, true,
               "One region of a mesh made smooth, with a soft edge: the document again as edited.uzsource, with the same polygons, UV and weights, and every point outside the region where it was. "
-              "region: JSON, uzasset.region/1",
-              {"uzsource", "json"}},
+              "region: JSON, uzasset.region/1; on the command line it may be left out, for the whole document",
+              {"uzsource", "json"}, {}, {"region"}},
              {"geometry.carry", 1, {"input", "from"},
               {boolean_parameter("weights", "--weights", "Carry the weights, and the bones when the input has none"),
                boolean_parameter("uv", "--uv", "Carry every UV layer; the corners of a polygon stay on one island"),

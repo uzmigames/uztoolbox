@@ -1,0 +1,259 @@
+#include "uzasset/bending.hpp"
+
+#include "uzasset/sparse_cholesky.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <stdexcept>
+
+namespace uzasset {
+namespace {
+
+using D3 = fbx::Double3;
+using Place = std::uint32_t;
+
+constexpr double kNeedle = 60;                       // cotangent of one degree: beyond it the bending of a point counts less
+constexpr std::size_t kMostBytes = std::size_t{6} << 30;  // of the factor
+
+D3 sub(const D3& a, const D3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+double dot(const D3& a, const D3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+D3 cross(const D3& a, const D3& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+
+struct Triangle {
+    std::array<Place, 3> at;
+    std::array<std::uint32_t, 3> corner;
+    std::uint32_t face;
+    D3 normal{};  // of length 1, or nothing for a triangle without an area
+};
+struct Side {  // of a triangle, from place a to b with a < b
+    Place a, b;
+    std::uint32_t triangle;
+    std::uint8_t first;  // the corner of the triangle where the side begins
+    bool back;           // the triangle goes from b to a
+    double weight;       // half the cotangent of the angle that looks at it
+};
+
+class Sheet {
+public:
+    Sheet(const fbx::Mesh& mesh, const JoinedPlaces& skin, const SmoothOptions& options, LengthReport& report)
+        : mesh_(mesh), skin_(skin), options_(options), report_(report), area_(skin.size()), steepest_(skin.size()), flat_(skin.size()), held_(skin.size()), kink_(skin.size()) {
+        triangles();
+        sides();
+    }
+
+    std::vector<D3> ways(const std::vector<std::uint8_t>& free) {
+        std::vector<D3> out(skin_.size(), D3{});
+        std::vector<std::int64_t> row(skin_.size(), -1);
+        std::vector<Place> moving;
+        for (Place p = 0; p < skin_.size(); ++p)
+            if (free[p] && !held_[p] && area_[p] > 0) row[p] = static_cast<std::int64_t>(moving.size()), moving.push_back(p);
+        report_.solved = moving.size();
+        if (moving.empty()) return out;
+
+        // t with which a wave of the length keeps a half after both passes: q / (1 + q) = 1 / sqrt(2), q = t (2 pi / length)^4.
+        const double strength = (1 + std::numbers::sqrt2) * std::pow(options_.length / (2 * std::numbers::pi), 4);
+        std::vector<double> stiff(skin_.size());  // of the bending at each place
+        for (Place p = 0; p < skin_.size(); ++p) {
+            if (kink_[p] || flat_[p] || !(area_[p] > 0)) continue;
+            const double less = steepest_[p] > kNeedle ? kNeedle / steepest_[p] : 1;
+            report_.needles += less < 1;
+            stiff[p] = strength * less * less / area_[p];
+        }
+
+        SparseSymmetric matrix;
+        matrix.start.assign(1, 0);
+        std::vector<D3> places(moving.size()), right(moving.size());
+        std::vector<double> mass(moving.size()), sum(moving.size());
+        std::vector<std::uint32_t> touched;
+        std::vector<std::uint8_t> seen(moving.size());
+        std::vector<D3> bend(skin_.size(), D3{});  // the Laplacian of the old form
+        for (Place p = 0; p < skin_.size(); ++p)
+            for (std::size_t k = start_[p]; k < start_[p + 1]; ++k) {
+                const D3 to = sub(point(next_[k]), point(p));
+                for (std::size_t c = 0; c < 3; ++c) bend[p][c] += weight_[k] * to[c];
+            }
+        for (std::size_t i = 0; i < moving.size(); ++i) {
+            const Place a = moving[i];
+            places[i] = point(a);
+            mass[i] = area_[a];
+            const auto put = [&](Place b, double value) {
+                if (row[b] < 0) return;
+                const auto j = static_cast<std::uint32_t>(row[b]);
+                if (!seen[j]) seen[j] = 1, touched.push_back(j);
+                sum[j] += value;
+            };
+            put(a, mass[i]);
+            // Every place whose Laplacian holds a: a itself and its neighbours.
+            const auto from = [&](Place p, double of_a) {
+                if (!(stiff[p] > 0)) return;
+                const double by = stiff[p] * of_a;
+                put(p, -by * whole_[p]);
+                for (std::size_t k = start_[p]; k < start_[p + 1]; ++k) put(next_[k], by * weight_[k]);
+                for (std::size_t c = 0; c < 3; ++c) right[i][c] -= by * bend[p][c];
+            };
+            from(a, -whole_[a]);
+            for (std::size_t k = start_[a]; k < start_[a + 1]; ++k) from(next_[k], weight_[k]);
+            std::sort(touched.begin(), touched.end());
+            for (const std::uint32_t j : touched) {
+                matrix.column.push_back(j), matrix.value.push_back(sum[j]);
+                sum[j] = 0, seen[j] = 0;
+            }
+            touched.clear();
+            matrix.start.push_back(matrix.column.size());
+        }
+
+        const SparseCholesky factor(matrix, places, kMostBytes);
+        report_.factor_bytes = factor.bytes();
+        const auto solved = [&](const std::vector<D3>& b) {
+            std::vector<D3> x = b;
+            factor.solve(x);
+            std::vector<D3> left = b;  // once more for what rounding left
+            for (std::size_t i = 0; i < x.size(); ++i)
+                for (std::size_t k = matrix.start[i]; k < matrix.start[i + 1]; ++k)
+                    for (std::size_t c = 0; c < 3; ++c) left[i][c] -= matrix.value[k] * x[matrix.column[k]][c];
+            factor.solve(left);
+            for (std::size_t i = 0; i < x.size(); ++i)
+                for (std::size_t c = 0; c < 3; ++c) x[i][c] += left[i][c];
+            return x;
+        };
+        const std::vector<D3> first = solved(right);
+        std::vector<D3> gone(first.size());
+        for (std::size_t i = 0; i < gone.size(); ++i)
+            for (std::size_t c = 0; c < 3; ++c) gone[i][c] = -mass[i] * first[i][c];
+        const std::vector<D3> back = solved(gone);
+        for (std::size_t i = 0; i < moving.size(); ++i)
+            for (std::size_t c = 0; c < 3; ++c) out[moving[i]][c] = first[i][c] + back[i][c];
+        return out;
+    }
+
+private:
+    const D3& point(Place p) const { return mesh_.positions[skin_.vertex[p]]; }
+
+    void triangles() {
+        for (std::uint32_t f = 0; f < mesh_.face_count(); ++f)
+            for (std::uint32_t first = mesh_.face_offsets[f], c = first + 2; c < mesh_.face_offsets[f + 1]; ++c) {
+                Triangle t{{}, {first, c - 1, c}, f, {}};
+                for (std::size_t k = 0; k < 3; ++k) t.at[k] = skin_.place[mesh_.corners[t.corner[k]]];
+                if (t.at[0] == t.at[1] || t.at[1] == t.at[2] || t.at[2] == t.at[0]) continue;
+                std::array<D3, 3> edge;  // edge k begins at corner k
+                std::array<double, 3> square;
+                for (std::size_t k = 0; k < 3; ++k) edge[k] = sub(point(t.at[(k + 1) % 3]), point(t.at[k])), square[k] = dot(edge[k], edge[k]);
+                const D3 n = cross(edge[0], edge[1]);
+                const double twice = std::sqrt(dot(n, n));
+                std::array<double, 3> cot{};
+                if (twice > 1e-9 * std::max({square[0], square[1], square[2]})) {
+                    t.normal = {n[0] / twice, n[1] / twice, n[2] / twice};
+                    for (std::size_t k = 0; k < 3; ++k) cot[k] = -dot(edge[k], edge[(k + 2) % 3]) / twice;
+                    const auto blunt = static_cast<std::size_t>(std::min_element(cot.begin(), cot.end()) - cot.begin());
+                    for (std::size_t k = 0; k < 3; ++k) {  // the part of the triangle nearest to each corner
+                        const std::size_t after = (k + 1) % 3, before = (k + 2) % 3;
+                        area_[t.at[k]] += cot[blunt] < 0 ? twice / (k == blunt ? 4 : 8) : (square[before] * cot[after] + square[k] * cot[before]) / 8;
+                        steepest_[t.at[k]] = std::max({steepest_[t.at[k]], std::abs(cot[0]), std::abs(cot[1]), std::abs(cot[2])});
+                    }
+                } else for (const Place p : t.at) flat_[p] = 1;
+                const auto index = static_cast<std::uint32_t>(triangles_.size());
+                for (std::uint8_t k = 0; k < 3; ++k) {
+                    const Place a = t.at[k], b = t.at[(k + 1u) % 3];
+                    sides_.push_back({std::min(a, b), std::max(a, b), index, k, a > b, cot[(k + 2u) % 3] / 2});
+                }
+                triangles_.push_back(t);
+            }
+        for (const std::uint8_t f : flat_) report_.needles += f;
+    }
+
+    void hold(const Side& side, bool kink, std::size_t& count) {
+        ++count;
+        for (const Place p : {side.a, side.b}) held_[p] = 1, kink_[p] = static_cast<std::uint8_t>(kink_[p] | (kink ? 1 : 0));
+    }
+
+    // The UV or the material is another one on the other side of the edge.
+    bool seam(const Side& one, const Side& two) const {
+        const Triangle &s = triangles_[one.triangle], &t = triangles_[two.triangle];
+        if (!mesh_.face_materials.empty() && mesh_.face_materials[s.face] != mesh_.face_materials[t.face]) return true;
+        const auto corner = [](const Triangle& of, const Side& side, bool at_b) { return of.corner[(side.first + (side.back != at_b ? 1u : 0u)) % 3]; };
+        for (const fbx::UvLayer& layer : mesh_.uv_layers)
+            for (const bool at_b : {false, true})
+                if (layer.values[corner(s, one, at_b)] != layer.values[corner(t, two, at_b)]) return true;
+        return false;
+    }
+
+    void sides() {
+        std::sort(sides_.begin(), sides_.end(), [](const Side& x, const Side& y) { return x.a != y.a ? x.a < y.a : x.b != y.b ? x.b < y.b : x.triangle < y.triangle; });
+        const double sharp = std::cos(options_.keep_angle * std::numbers::pi / 180);
+        std::vector<Side> edges;  // one for both triangles, with the weight of both
+        for (std::size_t i = 0, end = 0; i < sides_.size(); i = end) {
+            for (end = i + 1; end < sides_.size() && sides_[end].a == sides_[i].a && sides_[end].b == sides_[i].b;) ++end;
+            edges.push_back(sides_[i]);
+            for (std::size_t k = i + 1; k < end; ++k) edges.back().weight += sides_[k].weight;
+            if (end - i == 1) hold(sides_[i], true, report_.rim_edges);
+            else if (end - i > 2) hold(sides_[i], true, report_.branching_edges);
+            else {
+                const Side &one = sides_[i], &two = sides_[i + 1];
+                const Triangle &s = triangles_[one.triangle], &t = triangles_[two.triangle];
+                if (s.face == t.face) continue;
+                const bool flat = dot(s.normal, s.normal) > 0 && dot(t.normal, t.normal) > 0;
+                const double turn = dot(s.normal, t.normal) * (one.back == two.back ? -1 : 1);
+                if (flat && options_.keep_angle < 180 && turn < sharp) hold(one, true, report_.sharp_edges);
+                else if (!options_.free_seams && seam(one, two)) hold(one, false, report_.seam_edges);
+            }
+        }
+        sides_ = {};
+        start_.assign(skin_.size() + 1, 0);
+        for (const Side& e : edges) ++start_[e.a + 1], ++start_[e.b + 1];
+        for (std::size_t p = 0; p < skin_.size(); ++p) start_[p + 1] += start_[p];
+        std::vector<std::size_t> at(start_.begin(), start_.end() - 1);
+        next_.resize(edges.size() * 2), weight_.resize(edges.size() * 2), whole_.assign(skin_.size(), 0);
+        for (const Side& e : edges)
+            for (const auto& [p, q] : {std::pair{e.a, e.b}, std::pair{e.b, e.a}}) {
+                next_[at[p]] = q, weight_[at[p]++] = e.weight;
+                whole_[p] += e.weight;
+            }
+        small_pieces();
+        for (const std::uint8_t h : held_) report_.held += h;
+    }
+
+    // A piece that hangs together and is no longer than the length has nothing but what the length takes away.
+    void small_pieces() {
+        std::vector<std::uint8_t> seen(skin_.size());
+        std::vector<Place> piece;
+        for (Place first = 0; first < skin_.size(); ++first) {
+            if (seen[first] || start_[first] == start_[first + 1]) continue;
+            piece.assign(1, first), seen[first] = 1;
+            D3 low = point(first), high = low;
+            for (std::size_t i = 0; i < piece.size(); ++i) {
+                const D3& at = point(piece[i]);
+                for (int k = 0; k < 3; ++k) low[k] = std::min(low[k], at[k]), high[k] = std::max(high[k], at[k]);
+                for (std::size_t e = start_[piece[i]]; e < start_[piece[i] + 1]; ++e)
+                    if (!seen[next_[e]]) seen[next_[e]] = 1, piece.push_back(next_[e]);
+            }
+            const D3 size = sub(high, low);
+            if (dot(size, size) >= options_.length * options_.length) continue;
+            ++report_.small_pieces;
+            for (const Place p : piece) held_[p] = 1;
+        }
+    }
+
+    const fbx::Mesh& mesh_;
+    const JoinedPlaces& skin_;
+    const SmoothOptions& options_;
+    LengthReport& report_;
+    std::vector<double> area_, steepest_;            // per place: its share of the surface, the greatest cotangent at it
+    std::vector<std::uint8_t> flat_, held_, kink_;   // touches a triangle without an area; does not move; has no bending of its own
+    std::vector<Triangle> triangles_;
+    std::vector<Side> sides_;
+    std::vector<std::size_t> start_;                 // the neighbours of each place, with the weight of the edge
+    std::vector<Place> next_;
+    std::vector<double> weight_, whole_;
+};
+
+} // namespace
+
+std::vector<D3> bending_ways(const fbx::Mesh& mesh, const JoinedPlaces& skin, const std::vector<std::uint8_t>& free, const SmoothOptions& options, LengthReport& report) {
+    if (!(options.length > 0) || !std::isfinite(options.length)) throw std::invalid_argument("the length must be more than 0");
+    if (free.size() != skin.size()) throw std::invalid_argument("every place has to be free or not");
+    return Sheet(mesh, skin, options, report).ways(free);
+}
+
+} // namespace uzasset

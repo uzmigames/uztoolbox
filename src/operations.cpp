@@ -412,6 +412,7 @@ Json registry_json() {
         out.push_back({{"name", d.name}, {"version", d.version}, {"description", d.description}, {"sources", d.sources},
                        {"source_kinds", std::move(kinds)}, {"parameters_schema", parameters_schema(d)},
                        {"capabilities", d.capabilities}, {"writes_outputs", d.writes_outputs}});
+        if (!d.optional_sources.empty()) out.back()["optional_sources"] = d.optional_sources;
     }
     return out;
 }
@@ -466,9 +467,11 @@ Result run(const std::string& operation, const Json& parameters, const std::map<
            const fs::path& output_dir) {
     const Descriptor* d = find(operation);
     if (!d) throw std::invalid_argument("Unknown operation: " + operation);
-    if (sources.size() != d->sources.size()) throw std::invalid_argument(operation + " expects its declared sources");
     for (const auto& name : d->sources)
-        if (!sources.count(name)) throw std::invalid_argument(operation + " requires source " + name);
+        if (!sources.count(name) && std::find(d->optional_sources.begin(), d->optional_sources.end(), name) == d->optional_sources.end())
+            throw std::invalid_argument(operation + " requires source " + name);
+    for (const auto& given : sources)
+        if (std::find(d->sources.begin(), d->sources.end(), given.first) == d->sources.end()) throw std::invalid_argument(operation + " expects its declared sources");
     const Json p = normalize_parameters(operation, parameters);
     if (operation == "asset.inspect") return asset_inspect(p, sources.at("input"));
     if (operation == "uv.islands") return uv_islands(p, sources.at("input"));
