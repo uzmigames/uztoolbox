@@ -388,6 +388,11 @@ ctest --test-dir out/catalog -C Release --output-on-failure
 A machine without a graphics card draws the tests on the software renderer: configure with `-DCATALOG_TESTS_SOFTWARE=ON` and leave out by
 name what needs a card, as `.github/workflows/build.yml` does.
 
+A material whose extras name a height map, `"relief": {"height": 5, "depth": 0.0189}`, is drawn with the relief of its surface: a scale hides
+the one behind it and shades it, without one triangle more. `height` is the number of a texture (1 is the surface, 0 the deepest place),
+`depth` is in units of the model; `channel`, `minSteps`, `maxSteps`, `selfShadow` and `cutAtUvBorder` may follow. The box "height" beside the
+other maps turns it off. `Pipeline/panel/relief.py` of that repository writes it into a file.
+
 `uzpack` puts a model with all its originals into one small file and brings it into another checkout or into an empty folder. Equal files,
 and the maps inside `.uzp` and `.glb`, are stored once; every file comes back with the same bytes. The list of files comes from
 `Pipeline/package/choose.py` of that repository, which also stops at keys, account names, paths of the computer and files of others.

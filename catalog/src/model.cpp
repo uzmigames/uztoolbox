@@ -943,8 +943,10 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
         if (!used[i]) continue;
         if (!view) fail("external pictures are not supported");
         int channel = -1;
+        bool worn = false;
+        for (const auto& m : model.materials) for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.through}) worn |= at == static_cast<int>(i);
         for (const auto& m : model.materials) if (m.relief.height == static_cast<int>(i)) channel = m.relief.channel;
-        if (channel >= 0 && model.images[i].texel != Texel::Height) fail("the height of a relief needs a picture of its own");
+        if (channel >= 0 && (worn || model.images[i].texel != Texel::Height)) fail("the height of a relief needs a picture of its own");
         pictures[i] = std::async(std::launch::async, [view, channel] { return channel < 0 ? read_picture(cgltf_buffer_view_data(view), view->size) : read_height(cgltf_buffer_view_data(view), view->size, channel); });
     }
     std::vector<int> place;
