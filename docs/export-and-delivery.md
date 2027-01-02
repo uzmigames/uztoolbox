@@ -198,6 +198,9 @@ Tested by `delivery_tests` (library) and `ops_delivery_integration` (CLI and job
   their hashes. The engine code uses binary `.uzskel`, unlike the documentation's JSON `.uzskeleton`.
   Skeleton bind comes from inverse bind matrices, not the joint nodes' current pose; the exported float TRS
   hierarchy is recomposed and checked for preservation. Non-rigid inverse binds are refused.
+- A material with `extras.relief` (`height`: index of its texture, `depth`: centimetres from white down to black) also
+  gets `<material>_height.uztexture`, and its `.uzmat` the `relief` with that map and depth. White is the surface of the
+  mesh. A material without it is cooked as before, byte for byte.
 - UzPainter's material graph is hash-verified before a constrained derivation applies the delivered `twoSided`
   and MASK `alphaClipThreshold` values. Any other graph difference is refused. The cook report retains the
   original receipt/hash plus `uzmat_contract`, changed JSON paths and the shipped `final_sha256`.

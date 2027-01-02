@@ -436,6 +436,8 @@ std::vector<UzSkelBone> uzskel_from_joints(const std::vector<SkinnedGlbJoint>& j
 struct CookTextures {
     std::filesystem::path albedo, normal, orm;  // PNGs; albedo RGB (opaque) or RGBA (masked); normal OpenGL +Y
     std::filesystem::path emissive;             // optional sRGB PNG; empty: UzPainter binds its black emissive
+    std::filesystem::path height;               // optional PNG of the size of the others, white the surface; empty: no relief
+    double height_cm{};                         // how deep its black lies; above 0 when there is a height
 };
 struct CookedFile {
     std::string path;    // relative to the output folder

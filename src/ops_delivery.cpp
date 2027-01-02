@@ -603,7 +603,8 @@ Result consolidate_op(const std::map<std::string, fs::path>& sources, const fs::
 // runtime vertex layout, one submesh per material section, converted to the engine's cook space) with `<SK_name>.uzskel`
 // for a skinned file, and per material section `<material>_{albedo,normal,orm,emissive}.uztexture` + `<material>.uzmat`
 // cooked by UzPainter's `cook-uzengine` from the PNGs embedded in the delivery file (the emissive is the material's
-// emissiveTexture at factor 1, or UzPainter's black when the material emits nothing). Everything is verified before the
+// emissiveTexture at factor 1, or UzPainter's black when the material emits nothing; the height and its depth in centimetres
+// of a material with extras.relief become `<material>_height.uztexture` and the `relief` of the .uzmat). Everything is verified before the
 // report says so: the mesh and skeleton by this toolbox's validating readers, the textures by the cook receipt and the
 // UZTX header rules, the engine headers by their pinned hashes when an engine tree is given. An engine load is not
 // performed and is reported as the open gate.
@@ -662,6 +663,8 @@ struct DeliveryMaterial {
     bool double_sided{};
     std::string base_color_png, normal_png, orm_png;  // bytes; empty when unbound
     std::string emissive_png;                         // bytes; empty when the material emits nothing (no texture or factor 0)
+    std::string height_png;                           // bytes; empty when the material has no relief (extras.relief, Pipeline/panel/relief.py)
+    double height_cm{};                               // from its white down to its black
     bool emissive_scaled{};                           // a factor other than 0 or 1: the cook has no factor, so it is refused
 };
 struct DeliveryGlbInfo {
@@ -715,6 +718,17 @@ DeliveryGlbInfo read_delivery_glb(const fs::path& path) {
             const auto every = [&](float value) { return std::all_of(mat.emissive_factor, mat.emissive_factor + 3, [&](float f) { return f * strength == value; }); };
             if (every(1.0f)) out.emissive_png = image_bytes(mat.emissive_texture);
             else out.emissive_scaled = !every(0.0f);
+        }
+        if (const Json extras = mat.extras.data ? Json::parse(mat.extras.data, nullptr, false) : Json(); extras.is_object() && extras.contains("relief")) {
+            const Json& relief = extras.at("relief");
+            const auto number = [&](const char* key, double other) { return relief.is_object() && relief.contains(key) && relief.at(key).is_number() ? relief.at(key).get<double>() : other; };
+            const double at = number("height", -1);
+            out.height_cm = number("depth", 0);
+            if (at < 0 || at >= static_cast<double>(raw->textures_count) || !(out.height_cm > 0) || number("channel", 0) != 0)
+                throw std::invalid_argument("Material '" + out.name + "' tells of a relief without a picture in its first channel or without a depth above zero");
+            cgltf_texture_view view{};
+            view.texture = &raw->textures[static_cast<std::size_t>(at)];
+            out.height_png = image_bytes(view);
         }
         info.materials.push_back(std::move(out));
     }
@@ -840,12 +854,13 @@ Result cook_uzengine_op(const std::map<std::string, fs::path>& sources, const fs
         const DeliveryMaterial& m = glb.materials[i];
         Json entry{{"name", m.name}, {"alpha_mode", m.alpha_mode}, {"double_sided", m.double_sided}, {"submesh", i}};
         Json images = Json::object();
-        const std::pair<const char*, const std::string*> roles[] = {{"base_color", &m.base_color_png}, {"normal", &m.normal_png}, {"orm", &m.orm_png}, {"emissive", &m.emissive_png}};
+        const std::pair<const char*, const std::string*> roles[] = {{"base_color", &m.base_color_png}, {"normal", &m.normal_png}, {"orm", &m.orm_png}, {"emissive", &m.emissive_png}, {"height", &m.height_png}};
         for (const auto& [role, png] : roles)
             if (!png->empty()) {
                 const auto info = inspect_png(*png);
                 images[role] = {{"sha256", assembly::sha256_hex(*png)}, {"width", info.width}, {"height", info.height}, {"bit_depth", info.bit_depth}};
             }
+        if (!m.height_png.empty()) images["height"]["depth_cm"] = m.height_cm;
         entry["embedded_images"] = images;
         if (!config.textures) {
             entry["cook"] = "not run (textures: false)";
@@ -853,7 +868,7 @@ Result cook_uzengine_op(const std::map<std::string, fs::path>& sources, const fs
             continue;
         }
         if (m.base_color_png.empty() || m.normal_png.empty() || m.orm_png.empty()) {
-            entry["cook"] = "refused: cook-uzengine needs base colour, normal and ORM; this material binds " + std::to_string(images.size() - images.count("emissive")) + " of them";
+            entry["cook"] = "refused: cook-uzengine needs base colour, normal and ORM; this material binds " + std::to_string(images.size() - images.count("emissive") - images.count("height")) + " of them";
             textures_ok = false;
             materials.push_back(std::move(entry));
             continue;
@@ -875,6 +890,11 @@ Result cook_uzengine_op(const std::map<std::string, fs::path>& sources, const fs
         if (!m.emissive_png.empty()) {
             textures.emissive = staging / "emissive.png";
             writes.push_back({&textures.emissive, &m.emissive_png});
+        }
+        if (!m.height_png.empty()) {
+            textures.height = staging / "height.png";
+            textures.height_cm = m.height_cm;
+            writes.push_back({&textures.height, &m.height_png});
         }
         for (const auto& [path, png] : writes) {
             std::ofstream f(*path, std::ios::binary);

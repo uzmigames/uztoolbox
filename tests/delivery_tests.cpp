@@ -1116,6 +1116,10 @@ void test_cook_refusals() {
                                         "missing cooker refused before any spawn");
     expect_throw<std::invalid_argument>([&] { cook_uzengine_textures(g_dir / "SKM_Engine.glb", "MI/X", dir / "out", textures, std::chrono::seconds(5)); },
                                         "a set name with a separator refused");
+    CookTextures raised = textures;
+    raised.height = dir / "a.png";
+    expect_throw<std::invalid_argument>([&] { cook_uzengine_textures(g_dir / "SKM_Engine.glb", "MI_X", dir / "out", raised, std::chrono::seconds(5)); },
+                                        "a height without its depth refused");
     // cmd.exe (true elsewhere) as the cooker: it exits 0 and prints no receipt, so nothing is verified.
 #ifdef _WIN32
     wchar_t system_dir[MAX_PATH]{};

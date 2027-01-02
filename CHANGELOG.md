@@ -10,6 +10,9 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 
 ### Added
 
+- **The relief goes into the export for UzEngine:** `delivery.cook_uzengine` cooks the height map of a material with `extras.relief` and writes it with
+  its depth into the `.uzmat`; a material without one gives the same files as before
+  ([docs/export-and-delivery.md](docs/export-and-delivery.md)).
 - **A good eye in a head that exists:** `eye.fit` takes the old eye balls out of a head and puts in a ball with a cornea and the shade of the lids in
   its vertex colours, a wet edge and a knob of flesh, for every level of detail, leaving the rest of the head as it is; `UzPainter.exe eye` paints
   the maps ([docs/eye-fit.md](docs/eye-fit.md)).

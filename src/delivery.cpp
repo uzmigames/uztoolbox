@@ -2079,6 +2079,10 @@ CookResult cook_uzengine_textures(const std::filesystem::path& uzpainter_exe, co
         throw std::invalid_argument("a texture set name is one file-name stem: '" + set_name + "'");
     std::vector<std::pair<const char*, const std::filesystem::path*>> inputs{{"albedo", &textures.albedo}, {"normal", &textures.normal}, {"orm", &textures.orm}};
     if (!textures.emissive.empty()) inputs.push_back({"emissive", &textures.emissive});
+    if (!textures.height.empty()) {
+        if (!(std::isfinite(textures.height_cm) && textures.height_cm > 0)) throw std::invalid_argument("a height needs its depth in centimetres");
+        inputs.push_back({"height", &textures.height});
+    }
     std::map<std::string, std::string> input_sha;
     for (const auto& [role, path] : inputs) {
         if (!std::filesystem::is_regular_file(*path, ec)) throw std::invalid_argument(std::string("missing ") + role + " PNG: " + path->string());
@@ -2095,6 +2099,8 @@ CookResult cook_uzengine_textures(const std::filesystem::path& uzpainter_exe, co
         arguments.push_back(L"--emissive");
         arguments.push_back(std::filesystem::absolute(textures.emissive).wstring());
     }
+    if (!textures.height.empty())
+        for (const std::wstring& a : {std::wstring(L"--height"), std::filesystem::absolute(textures.height).wstring(), std::wstring(L"--height-cm"), std::to_wstring(textures.height_cm)}) arguments.push_back(a);
     (void)set_w;
 #ifdef _WIN32
     SetEnvironmentVariableW(L"UZP_HEADLESS", L"1");
@@ -2184,6 +2190,10 @@ CookResult cook_uzengine_textures(const std::filesystem::path& uzpainter_exe, co
                             }
                         }
                         if (!output) bad("uzmat has no PBROutput (id 1) with 7 inputs");
+                        if (const auto relief = graph.find("relief"); !textures.height.empty()) {
+                            if (relief == graph.end() || !relief->is_object() || std::abs(relief->value("depth", 0.0) - textures.height_cm) > 1e-5) bad("uzmat has no relief of the given depth");
+                            else file.mismatches.push_back("texture:" + relief->value("height", ""));
+                        } else if (relief != graph.end()) bad("uzmat has a relief that nobody gave");
                     }
                 }
             }
