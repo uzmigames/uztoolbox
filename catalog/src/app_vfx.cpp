@@ -45,7 +45,7 @@ void App::open_effect(const std::string& file, bool keep) {
                     playing = window_ != nullptr;
                 }
                 rest_ = 0;
-                view_.mode = Mode::Textured;
+                view_.mode = Mode::Textured;   // until the light of the effects is passed (vfx-light-2): Mode::Cinematic
                 view_.only = -1;
                 model_changed_ = true;
                 wake();

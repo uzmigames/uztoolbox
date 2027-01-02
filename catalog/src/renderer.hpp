@@ -198,6 +198,7 @@ private:
         gpu::Ref<gpu::Texture> under_depth;
         gpu::Ref<gpu::View> under_dsv;
     };
+    const Canvas& portrait_canvas() const;   // of the picture that the studio has just made
     gpu::View* with_effect(const View& view, const Canvas& canvas, gpu::View* shown, int full_width, int full_height);   // vfx.cpp
     struct Swift {   // the shadow maps of all panels in one picture, for a portrait that moves
         gpu::Ref<gpu::Texture> maps;

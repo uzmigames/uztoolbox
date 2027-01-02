@@ -832,7 +832,10 @@ gpu::View* Renderer::draw(const View& view, int full_width, int full_height, flo
     if (!in_portrait_) { portrait_.reset(); swift_.reset(); }   // its pictures are large
     if (loaded_ && view.mode == Mode::Render) return draw_day(view, full_width, full_height, scale);
     leave_day();
-    if (in_portrait_) return studio_moves ? draw_swift(view, full_width, full_height, scale) : draw_studio(view, full_width, full_height);
+    if (in_portrait_) {
+        auto* seen = studio_moves ? draw_swift(view, full_width, full_height, scale) : draw_studio(view, full_width, full_height);
+        return effect ? with_effect(view, portrait_canvas(), seen, full_width, full_height) : seen;
+    }
     const bool reduced = scale < 1 && !effect;
     const int width = reduced ? std::max(16, static_cast<int>(std::lround(full_width * scale))) : full_width;
     const int height = reduced ? std::max(16, static_cast<int>(std::lround(full_height * scale))) : full_height;

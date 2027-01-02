@@ -4,7 +4,11 @@
 
 #include "../third_party/uzvfx/uzvfx_live.h"
 #include "shaders/PSVfxDepth.hpp"
+#include "shaders/PSVfxFar.hpp"
+#include "shaders/PSVfxFilm.hpp"
+#include "shaders/PSVfxLight.hpp"
 #include "shaders/PSVfxPicture.hpp"
+#include "shaders/PSVfxStudio.hpp"
 #include "shaders/VSVfx.hpp"
 
 #ifdef _WIN32
@@ -55,7 +59,10 @@ struct Sight {   // of vfx.hlsl
     XMFLOAT3 right; float half_width;
     XMFLOAT3 up; float half_height;
     XMFLOAT3 forward; float model;
-    float width, height, lamps, unused;
+    float width, height, lamps, floored;
+    XMFLOAT3 middle; float ground;
+    XMFLOAT3 edge; float hue;
+    float perspective, unused[3];
     Lamp lamp[8];
 };
 static_assert(sizeof(Lamp) == sizeof(uzvfx_live_lamp));
@@ -120,8 +127,11 @@ struct LiveEffect::Inside {
     const uzvfx_live_info& info;
     std::uint64_t pictures = 0;
     Shared color, depth, result;
+    Shared stage, film;     // only ours: the empty studio, and what its film saw
+    const Shared* last = &result;
     int width = 0, height = 0;
-    gpu::Ref<gpu::Shader> vs, ps_depth, ps_picture;
+    bool linear = false;
+    gpu::Ref<gpu::Shader> vs, ps_depth, ps_picture, ps_far, ps_studio, ps_light, ps_film;
     gpu::Ref<gpu::Buffer> seen;
     double card = 0, wait = 0;
 
@@ -130,7 +140,7 @@ struct LiveEffect::Inside {
     void let_go() {
         const Hold hold(library_lock);
         calls.forget();
-        for (auto* s : {&color, &depth, &result}) {
+        for (auto* s : {&color, &depth, &result, &stage, &film}) {
 #ifdef _WIN32
             if (s->handle) CloseHandle(s->handle);
 #endif
@@ -138,25 +148,32 @@ struct LiveEffect::Inside {
         }
         width = height = 0;
     }
-    void resize(int w, int h) {
-        if (w == width && h == height) return;
+    void resize(int w, int h, bool light = false) {   // light: as it is before the film
+        last = light ? &film : &result;
+        if (w == width && h == height && light == linear) return;
         let_go();
-        const auto make = [&](Shared& s, gpu::Format format, const char* name) {
+        const auto make = [&](Shared& s, gpu::Format format, const char* name, bool both = true) {
             uz::RHITextureDesc d;
             d.width = static_cast<std::uint32_t>(w);
             d.height = static_cast<std::uint32_t>(h);
             d.format = format;
             d.usage = gpu::Usage::RenderTarget | gpu::Usage::ShaderResource;
-            d.shared = true;
+            d.shared = both;
             d.debugName = name;
             s.texture = device.texture(d);
             s.rtv = device.view(s.texture, gpu::Usage::RenderTarget);
             s.srv = device.view(s.texture, gpu::Usage::ShaderResource);
-            s.handle = device.share(s.texture);
+            if (both) s.handle = device.share(s.texture);
         };
-        make(color, gpu::Format::RGBA8Unorm, "a picture for an effect");
+        const auto colours = light ? gpu::Format::RGBA16Float : gpu::Format::RGBA8Unorm;
+        make(color, colours, "a picture for an effect");
         make(depth, gpu::Format::R32Float, "the distances for an effect");
-        make(result, gpu::Format::RGBA8Unorm, "a picture with an effect");
+        make(result, colours, "a picture with an effect");
+        if (light) {
+            make(stage, gpu::Format::RGBA8Unorm, "a studio for an effect", false);
+            make(film, gpu::Format::RGBA8Unorm, "an effect on film", false);
+        }
+        linear = light;
         width = w;
         height = h;
     }
@@ -167,6 +184,10 @@ LiveEffect::LiveEffect(gpu::Device& device, std::shared_ptr<OpenedEffect> opened
     in_->vs = device.shader(shader_VSVfx, uz::RHIShaderStages::Vertex, "VSVfx");
     in_->ps_depth = device.shader(shader_PSVfxDepth, uz::RHIShaderStages::Pixel, "PSVfxDepth");
     in_->ps_picture = device.shader(shader_PSVfxPicture, uz::RHIShaderStages::Pixel, "PSVfxPicture");
+    in_->ps_far = device.shader(shader_PSVfxFar, uz::RHIShaderStages::Pixel, "PSVfxFar");
+    in_->ps_studio = device.shader(shader_PSVfxStudio, uz::RHIShaderStages::Pixel, "PSVfxStudio");
+    in_->ps_light = device.shader(shader_PSVfxLight, uz::RHIShaderStages::Pixel, "PSVfxLight");
+    in_->ps_film = device.shader(shader_PSVfxFilm, uz::RHIShaderStages::Pixel, "PSVfxFilm");
     in_->seen = device.constants(sizeof(Sight));
 }
 
@@ -184,7 +205,7 @@ void LiveEffect::advance(double by) {
 }
 XMFLOAT3 LiveEffect::low() const { return {at.x + in_->info.low[0], at.y + in_->info.low[1], at.z + in_->info.low[2]}; }
 XMFLOAT3 LiveEffect::high() const { return {at.x + in_->info.high[0], at.y + in_->info.high[1], at.z + in_->info.high[2]}; }
-const gpu::Ref<gpu::Texture>& LiveEffect::drawn() const { return in_->result.texture; }
+const gpu::Ref<gpu::Texture>& LiveEffect::drawn() const { return in_->last->texture; }
 double LiveEffect::card_ms() const { return in_->card; }
 std::uint64_t LiveEffect::pictures() const { return in_->pictures; }
 double LiveEffect::wait_ms() const { return in_->wait; }
@@ -293,11 +314,105 @@ gpu::View* LiveEffect::over(gpu::View* picture, gpu::View* depth, const EffectVi
     return finish(in.calls.draw(in.effect, &p, in.color.handle, in.depth.handle, in.result.handle) != 0, start);
 }
 
+// What of the lamps of a studio falls on smoke and stones, in the words of the library: one that comes from somewhere, and what comes from above and from below. A lamp of power 1 gives a white surface 1 / pi.
+static void light_by(const Studio& studio, const EffectView& view, uzvfx_live_picture& p) {
+    const Studio::Lamp* key = nullptr;
+    for (const auto& l : studio.lamps) if (!l.whole && (!key || l.power > key->power)) key = &l;
+    const auto add = [&](float (&to)[3], const XMFLOAT3& colour, float much) {
+        to[0] += colour.x * much; to[1] += colour.y * much; to[2] += colour.z * much;
+    };
+    const float unit = studio.exposure / XM_PI;
+    for (const auto& l : studio.lamps) {
+        if (&l == key) continue;
+        add(p.sky, l.colour, l.power * unit * (l.whole ? 1.f : .25f));   // one that stands somewhere gives a quarter of itself, over all sides
+        add(p.ground, l.colour, l.power * unit * (l.whole ? std::clamp(.5f - .5f * l.low, .1f, 1.f) * .5f : .1f));
+    }
+    for (auto* to : {&p.sky, &p.ground}) add(*to, {1, 1, 1}, studio.around * studio.exposure);
+    if (!key) return;
+    add(p.key, key->colour, key->power * unit);
+    const auto to = XMVector3Normalize(XMLoadFloat3(&key->at));
+    const float x = XMVectorGetX(to), y = XMVectorGetY(to), z = -XMVectorGetZ(to);   // seen from the camera, and `forward` goes away from it
+    copy(p.to_key, {x * view.right.x + y * view.up.x + z * view.forward.x, x * view.right.y + y * view.up.y + z * view.forward.y, x * view.right.z + y * view.up.z + z * view.forward.z});
+}
+
+gpu::View* LiveEffect::filmed(gpu::View* picture, gpu::View* depth, const EffectView& view, const Studio& studio) {
+    const Hold hold(library_lock);
+    auto& in = *in_;
+    auto& context = in.device.context();
+    in.resize(view.width, view.height, true);
+
+    Sight s{};
+    s.eye = view.eye; s.reach = view.reach;
+    s.right = view.right; s.half_width = view.half_width;
+    s.up = view.up; s.half_height = view.half_height;
+    s.forward = view.forward; s.model = picture ? 1.f : 0.f;
+    s.width = static_cast<float>(view.width); s.height = static_cast<float>(view.height);
+    s.floored = 1; s.ground = view.floor;
+    s.middle = studio.middle; s.edge = studio.edge; s.hue = studio.hue;
+    s.perspective = view.perspective ? 1.f : 0.f;
+    s.lamps = lamps ? static_cast<float>(in.calls.lamps(in.effect, reinterpret_cast<uzvfx_live_lamp*>(s.lamp), static_cast<std::uint32_t>(std::size(s.lamp)))) : 0;
+    for (auto& l : s.lamp) l.position = {l.position.x + at.x, l.position.y + at.y, l.position.z + at.z};
+    context.write(in.seen, &s, sizeof s);
+
+    const auto ready = [&] {
+        context.no_targets();
+        context.no_resources(0, 3);
+        context.layout(nullptr);
+        context.topology(gpu::Topology::TriangleStrip);
+        context.vertex_shader(in.vs);
+        context.constants(0, {in.seen});
+        context.raster({.cullMode = gpu::RHICullMode::None});
+        gpu::Depth off;
+        off.depthEnable = off.depthWrite = false;
+        context.depth(off);
+        context.blend({});
+        context.viewport(view.width, view.height);
+    };
+    const auto pass = [&](gpu::Shader* ps, const Shared& to, std::initializer_list<gpu::View*> from) {
+        context.no_targets();
+        context.no_resources(0, 3);
+        context.targets(to.rtv);
+        context.resources(0, from);
+        context.pixel_shader(ps);
+        context.draw(4);
+    };
+    ready();
+    if (!picture) {
+        pass(in.ps_studio, in.stage, {});
+        picture = in.stage.srv;
+    }
+    pass(in.ps_far, in.depth, {picture, depth});
+    pass(in.ps_light, in.color, {picture, nullptr, in.depth.srv});
+    context.no_targets();
+    context.no_resources(0, 3);
+
+    uzvfx_live_picture p{};
+    p.width = static_cast<std::uint32_t>(view.width);
+    p.height = static_cast<std::uint32_t>(view.height);
+    copy(p.eye, {view.eye.x - at.x, view.eye.y - at.y, view.eye.z - at.z}); copy(p.right, view.right); copy(p.up, view.up); copy(p.forward, view.forward);
+    p.half_width = view.half_width;
+    p.half_height = view.half_height;
+    p.perspective = view.perspective ? 1 : 0;
+    p.glow = glow;
+    p.linear = 1;
+    light_by(studio, view, p);
+
+    const double start = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    context.hand_over({in.color.texture, in.depth.texture, in.result.texture});
+    finish(in.calls.draw(in.effect, &p, in.color.handle, in.depth.handle, in.result.handle) != 0, start);
+
+    ready();
+    pass(in.ps_film, in.film, {picture, in.color.srv, in.result.srv});
+    context.no_targets();
+    context.no_resources(0, 3);
+    return in.film.srv;
+}
+
 // The end of a picture in the studio: the camera of draw() in the words of the effect.
 gpu::View* Renderer::with_effect(const View& view, const Canvas& canvas, gpu::View* shown, int full_width, int full_height) {
     if (view.mode == Mode::Uv) return shown;
     const float aspect = static_cast<float>(full_width) / full_height;
-    if (!loaded_) {   // alone it stands on the stage of UzVFX, seen with a perspective
+    if (!loaded_) {   // alone it stands on the stage of UzVFX, seen with a perspective; in the cinematic studio with the same camera
         const auto back = camera_direction(view.camera);
         EffectView e;
         e.width = full_width;
@@ -308,7 +423,10 @@ gpu::View* Renderer::with_effect(const View& view, const Canvas& canvas, gpu::Vi
         e.forward = {-back.x, -back.y, -back.z};
         e.half_height = view.camera.field;
         e.half_width = e.half_height * aspect;
-        auto* stage = effect->alone(e);
+        const bool film = view.mode == Mode::Cinematic;
+        e.perspective = true;
+        e.floor = effect->at.y;
+        auto* stage = film ? effect->filmed(nullptr, nullptr, e, studio ? *studio : studio_for({})) : effect->alone(e);
         shown_ = effect->drawn();
         return stage;
     }
@@ -327,7 +445,8 @@ gpu::View* Renderer::with_effect(const View& view, const Canvas& canvas, gpu::Vi
     e.half_height = view.camera.extent(aspect);
     e.half_width = e.half_height * aspect;
     e.reach = reach * 2;
-    auto* with = effect->over(shown, canvas.depth_srv, e);
+    e.floor = box.lo.y;
+    auto* with = in_portrait_ ? effect->filmed(shown, canvas.depth_srv, e, *studio) : effect->over(shown, canvas.depth_srv, e);
     shown_ = effect->drawn();
     return with;
 }

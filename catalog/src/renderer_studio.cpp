@@ -125,16 +125,17 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     p.rounds = 0;
     p.before_width = full_width;
     p.before_height = full_height;
-    const bool reduced = scale < 1;
+    const bool reduced = scale < 1 && !effect;
     const int width = reduced ? std::max(16, static_cast<int>(std::lround(full_width * scale))) : full_width, height = reduced ? std::max(16, static_cast<int>(std::lround(full_height * scale))) : full_height;
     auto& canvas = swift_->small;
-    if (canvas.width != width || canvas.height != height) {
+    if (canvas.width != width || canvas.height != height || (effect && !canvas.depth_srv)) {
         canvas = {};
         canvas.color = target(width, height, gpu::Format::RGBA16Float, kSamples, true);
-        auto d = picture_of(width, height, gpu::Format::D32Float, gpu::Usage::DepthStencil, "the depth of the moving portrait");
+        auto d = picture_of(width, height, gpu::Format::D32Float, effect ? gpu::Usage::DepthStencil | gpu::Usage::ShaderResource : gpu::Usage::DepthStencil, "the depth of the moving portrait");
         d.sampleCount = kSamples;
         canvas.depth = device_->texture(d);
         canvas.dsv = device_->view(canvas.depth, gpu::Usage::DepthStencil);
+        if (effect) canvas.depth_srv = device_->view(canvas.depth, gpu::Usage::ShaderResource);
         canvas.width = width;
         canvas.height = height;
     }
@@ -289,19 +290,22 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     return p.before = large_.srv.get();
 }
 
+const Renderer::Canvas& Renderer::portrait_canvas() const { return portrait_->swift ? swift_->small : portrait_->canvas; }
+
 gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
     if (!portrait_) portrait_ = std::make_unique<Portrait>();
     auto& p = *portrait_;
     auto& canvas = p.canvas;
     p.swift = false;
-    if (canvas.width != width || canvas.height != height) {
+    if (canvas.width != width || canvas.height != height || (effect && !canvas.depth_srv)) {
         canvas = {};
         p.rounds = 0;
         canvas.color = target(width, height, gpu::Format::RGBA16Float, kSamples);
-        auto d = picture_of(width, height, gpu::Format::D32Float, gpu::Usage::DepthStencil, "the depth of the portrait");
+        auto d = picture_of(width, height, gpu::Format::D32Float, effect ? gpu::Usage::DepthStencil | gpu::Usage::ShaderResource : gpu::Usage::DepthStencil, "the depth of the portrait");
         d.sampleCount = kSamples;
         canvas.depth = device_->texture(d);
         canvas.dsv = device_->view(canvas.depth, gpu::Usage::DepthStencil);
+        if (effect) canvas.depth_srv = device_->view(canvas.depth, gpu::Usage::ShaderResource);
         canvas.shown = target(width, height, gpu::Format::RGBA16Float);
         canvas.width = width;
         canvas.height = height;

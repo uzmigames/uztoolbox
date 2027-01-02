@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define UZVFX_LIVE_VERSION 1
+#define UZVFX_LIVE_VERSION 2
 
 typedef struct uzvfx_live uzvfx_live;
 
@@ -45,6 +45,9 @@ typedef struct uzvfx_live_picture {
     // The light around it, linear, for smoke and stones: from above, from below, and one strong light.
     float sky[3], ground[3], key[3], to_key[3];
     float glow;  // of the bloom; 1 is that of the previews
+    // 1: `color` and `result` of `draw` are RGBA16 float with linear light, for a program that bends everything for the screen
+    // itself, once. 0: RGBA8 with the values of a screen (sRGB).
+    uint32_t linear;
 } uzvfx_live_picture;
 
 UZVFX_LIVE uint32_t uzvfx_live_version(void);
@@ -66,8 +69,8 @@ UZVFX_LIVE double uzvfx_live_time(const uzvfx_live* effect);
 UZVFX_LIVE uint32_t uzvfx_live_lamps(const uzvfx_live* effect, uzvfx_live_lamp* lamps, uint32_t most);
 
 // Draws this moment. The three handles are NT handles of shared D3D12 or D3D11 textures of the size of the picture:
-// `color` RGBA8 with the values of a screen (sRGB), `depth` R32 float in metres from the eye, 0 for nothing there, and
-// `result` RGBA8, written. Both devices must be done with them: it returns when the card has finished. 1 when it is drawn.
+// `color` RGBA8 with the values of a screen (sRGB), or as `linear` of the picture says, `depth` R32 float in metres from the eye, 0 for nothing there, and
+// `result` in the format of `color`, written. Both devices must be done with them: it returns when the card has finished. 1 when it is drawn.
 UZVFX_LIVE uint32_t uzvfx_live_draw(uzvfx_live* effect, const uzvfx_live_picture* picture, void* color, void* depth, void* result);
 // An effect alone: UzVFX draws the whole picture, with the stage and the finish of its own window. Of `picture` it takes the
 // size, the camera, which must have a perspective, and the glow. `day`: 0 is the night of the window, 1 its day.
@@ -78,7 +81,7 @@ UZVFX_LIVE uint32_t uzvfx_live_show_memory(uzvfx_live* effect, const uzvfx_live_
 UZVFX_LIVE void uzvfx_live_first_view(const uzvfx_live* effect, float aspect, uzvfx_live_picture* picture, float target[3]);
 // The textures of these handles are not used any more. Before they are destroyed or change their size.
 UZVFX_LIVE void uzvfx_live_forget(void);
-// The same from and to memory, for tests: width * height pixels without gaps.
+// The same from and to memory, for tests: width * height pixels without gaps, of 4 bytes, or of 8 if `linear`.
 UZVFX_LIVE uint32_t uzvfx_live_draw_memory(uzvfx_live* effect, const uzvfx_live_picture* picture, const uint8_t* color, const float* depth, uint8_t* result);
 // Milliseconds of the card for the last picture, without waiting for it; 0 when it is not known.
 UZVFX_LIVE double uzvfx_live_cost(void);

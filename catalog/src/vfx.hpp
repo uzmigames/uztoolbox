@@ -13,12 +13,15 @@
 namespace catalog {
 
 struct Camera;
+struct Studio;
 
 struct EffectView {   // what an effect has to know of a picture
     int width = 0, height = 0;
     DirectX::XMFLOAT3 eye{}, right{1, 0, 0}, up{0, 1, 0}, forward{0, 0, -1};
     float half_width = 1, half_height = 1;   // metres, without perspective
     float reach = 1;                         // metres that the depth goes from 0 to 1
+    bool perspective = false;                // then the two halves are at a metre from the eye
+    float floor = 0;                         // how high it lies
 };
 
 // What the library has read of a .uzvc. By any thread, and it may take a second: the first one also makes the device of the library. `card`: IRHIDevice::GetAdapterLuid().
@@ -44,6 +47,8 @@ public:
     gpu::View* over(gpu::View* picture, gpu::View* depth, const EffectView& view);
     // The effect alone, on the stage of the window of UzVFX and drawn by it: the same picture. `half_width` and `half_height` of `view` are at a metre from the eye.
     gpu::View* alone(const EffectView& view);
+    // In front of the film of a cinematic studio: the light of the picture, the effect and the glow together, seen once. Without a picture the effect stands alone in that studio. `studio` lights its smoke and its stones.
+    gpu::View* filmed(gpu::View* picture, gpu::View* depth, const EffectView& view, const Studio& studio);
     const gpu::Ref<gpu::Texture>& drawn() const;   // that picture, for who reads it back
     double card_ms() const;          // of UzVFX for one of the last pictures; 0 for the first few
     std::uint64_t pictures() const;  // drawn so far
