@@ -130,7 +130,7 @@ float3 many_hair(Lit i, float3 n, float3 colour) {
 }
 float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;
-    if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
+    if (maps & MAP_COLOR) albedo *= look(baseMap, i.uv);
     if (alphaCutoff > 0 && !cut_by_sample) clip(albedo.a - alphaCutoff);
     const float side = front ? 1 : -1;
     const float3 geometric = normalize(i.normal) * side;
@@ -138,19 +138,19 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     [branch] if (maps & MAP_EYE) return float4(many_eye(i, geometric), 1);
     float rough = roughness, metal = metallic, occlusion = 1;
     float3 dyed = 0;
-    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(look(dyeMask, i.uv), albedo.rgb, rough, metal);
     [branch] if (maps & MAP_HAIR) return float4(many_hair(i, normalize(i.normal), albedo.rgb) + dyed, maps & MAP_OVER ? albedo.a : 1);
     if (maps & MAP_NORMAL) {
         const float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
         const float2 m = relief_of(i.uv);
         n = normalize(t * side * m.x + b * side * m.y + geometric * sqrt(saturate(1 - dot(m, m))));
     }
-    if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
-    if (maps & MAP_AO) occlusion = aoMap.Sample(aniso, i.uv).r;
+    if (maps & MAP_ORM) { const float3 orm = look(ormMap, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
+    if (maps & MAP_AO) occlusion = look(aoMap, i.uv).r;
     [branch] if (maps & MAP_TILED) lay_stone(i.at, geometric, i.uv, albedo.rgb, rough, occlusion, n);
     const float3 painted = albedo.rgb;
     const float bare = metal;
-    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if (maps & MAP_DYE) dyed = hued(look(dyeMask, i.uv), albedo.rgb, rough, metal);
     const float3 bend = max(abs(ddx(geometric)), abs(ddy(geometric)));
     rough = min(max(rough, 0.0525) + max(bend.x, max(bend.y, bend.z)), 1);
 
@@ -174,7 +174,7 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
         const float power = l.power * l.rest, dull = sqrt(sqrt(rough * rough * rough * rough + l.blunt)), nl = saturate(dot(n, l.way)), facing = dot(geometric, l.way);
         float seen = 0;
         [branch] if (facing > (skin > 0 ? -.2 : 0) || nl > 0) seen = seen_from(l, i.at, geometric, i.clip.xy);      // by the form, not by the relief: the four pixels of a square go the same way
-        seen = by_four(seen, i.clip.xy);
+        seen = by_four(seen, i.clip.xy) * relief_lit(l.way);
         [branch] if (skin > 0) {
             const float grey = power * skin_grey(l.colour) * seen;
             fine += grey * saturate((dot(n, l.way) + .12) / 1.12);
@@ -205,11 +205,19 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
         color = lerp(color, albedo.rgb / PI * light + (shine + mirrored) * occlusion * mirrors, skin);
     }
     float3 glow = emissive;
-    if (maps & MAP_EMISSIVE) glow *= emissiveMap.Sample(aniso, i.uv).rgb;
+    if (maps & MAP_EMISSIVE) glow *= look(emissiveMap, i.uv).rgb;
     return float4(max(color + glow + dyed, 0), maps & MAP_OVER ? albedo.a : 1);
 }
 // The depth of all this alone, before it is lit: the same places, cut and torn the same.
 void PSManyCut(Lit i) { if (maps & MAP_COLOR) clip(baseMap.Sample(aniso, i.uv).a * baseColor.a - alphaCutoff); }
+void PSManyReliefCut(Lit i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), viewDir, i.uv) && front) discard; }
+float4 PSManyRelief(Lit i, bool front : SV_IsFrontFace) : SV_Target {      // PSLitRelief of shaders.hlsl; what the relief cuts away the depth has cut already
+    const float2 flat_ = i.uv;
+    relieved = true;
+    relief_met(i.at, normalize(i.normal), viewDir, i.uv);
+    if (!front) i.uv = flat_;
+    return PSMany(i, front);
+}
 uint torn_at(Lit i) {
     const float2 across = ddx(i.uv) * .5, down = ddy(i.uv) * .5;
     const float whole = baseColor.a * (1 + max(0, baseMap.CalculateLevelOfDetail(aniso, i.uv) - 1) * .22);

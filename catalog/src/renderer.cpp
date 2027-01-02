@@ -9,10 +9,13 @@
 #include "shaders/PSFloor.hpp"
 #include "shaders/PSLine.hpp"
 #include "shaders/PSLit.hpp"
+#include "shaders/PSLitRelief.hpp"
 #include "shaders/PSFade.hpp"
 #include "shaders/PSMany.hpp"
 #include "shaders/PSManyCloth.hpp"
 #include "shaders/PSManyCut.hpp"
+#include "shaders/PSManyRelief.hpp"
+#include "shaders/PSManyReliefCut.hpp"
 #include "shaders/PSManyTorn.hpp"
 #include "shaders/PSManyUnder.hpp"
 #include "shaders/PSMomentsH.hpp"
@@ -123,7 +126,7 @@ Renderer::Renderer() {
 #define SHADER(kind, member, name) member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
     SHADER(Vertex, vs_lit_, VSLit); SHADER(Vertex, vs_depth_, VSDepth); SHADER(Vertex, vs_screen_, VSScreen);
     SHADER(Vertex, vs_floor_, VSFloor); SHADER(Vertex, vs_line_, VSLine); SHADER(Vertex, vs_uv_, VSUv); SHADER(Vertex, vs_picture_, VSPicture);
-    SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_cloth_, PSCloth); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
+    SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_lit_relief_, PSLitRelief); SHADER(Pixel, ps_many_relief_, PSManyRelief); SHADER(Pixel, ps_many_relief_cut_, PSManyReliefCut); SHADER(Pixel, ps_cloth_, PSCloth); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
     SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
     SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi); SHADER(Pixel, ps_depth_, PSDepth);
     SHADER(Pixel, ps_fade_, PSFade); SHADER(Pixel, ps_many_, PSMany); SHADER(Pixel, ps_many_cloth_, PSManyCloth); SHADER(Pixel, ps_many_under_, PSManyUnder); SHADER(Pixel, ps_many_torn_, PSManyTorn); SHADER(Pixel, ps_many_cut_, PSManyCut);
@@ -182,8 +185,8 @@ Texture Renderer::upload(const Picture& picture, Texel texel, bool mipmaps, bool
         for (std::size_t i = 0; i < xy.size(); ++i) xy[i] = static_cast<std::uint16_t>(from[i * 4] | from[i * 4 + 1] << 8);
     }
     const void* texels = normal ? static_cast<const void*>(xy.data()) : picture.rgba.data();
-    auto d = picture_of(picture.width, picture.height, normal ? gpu::Format::RG8Unorm : gpu::Format::RGBA8Unorm, mipmaps ? gpu::Usage::ShaderResource | gpu::Usage::RenderTarget : gpu::Usage::ShaderResource, "a texture");
-    d.alsoSrgb = !normal;
+    auto d = picture_of(picture.width, picture.height, normal ? gpu::Format::RG8Unorm : texel == Texel::Height ? gpu::Format::RG16Unorm : gpu::Format::RGBA8Unorm, mipmaps ? gpu::Usage::ShaderResource | gpu::Usage::RenderTarget : gpu::Usage::ShaderResource, "a texture");
+    d.alsoSrgb = !normal && texel != Texel::Height;
     if (mipmaps) d.mipLevels = levels_of(picture.width, picture.height);
     const uz::RHISubresourceData first{texels, d.width * (normal ? 2 : 4)};
     out.texture = device_->texture(d, {&first, 1});
@@ -361,7 +364,7 @@ void Renderer::open(Model&& model, bool painted, std::optional<Brought> brought)
         image.picture = {};
     }
     for (const auto& m : model_.materials)
-        available_ |= (m.base >= 0 ? MapColor : 0) | (m.normal >= 0 ? MapNormal : 0) | (m.orm >= 0 ? MapOrm : 0) | (m.ao >= 0 ? MapAo : 0) | (m.glow >= 0 ? MapGlow : 0);
+        available_ |= (m.base >= 0 ? MapColor : 0) | (m.normal >= 0 ? MapNormal : 0) | (m.orm >= 0 ? MapOrm : 0) | (m.ao >= 0 ? MapAo : 0) | (m.glow >= 0 ? MapGlow : 0) | (m.relief.height >= 0 ? MapHeight : 0);
     loaded_ = true;
 }
 
@@ -459,6 +462,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         const bool moves = posed_cloth_ && d.sheet >= 0;   // cloth: its vertices are where they belong already
         o.bone_base = moves ? model_.palette_size : d.bone_base;
         gpu::View* maps[5] = {};
+        bool relief = false;
         if (pass == PassBehindWire) {
             o.line = XMFLOAT4(kBackground);
         } else if (pass == PassWire) {
@@ -511,6 +515,12 @@ void Renderer::draw_model(unsigned pass, const View& view) {
                 gpu::View* stone[] = {maps_[t.colour].view, maps_[t.normal].view, maps_[t.orm].view};
                 context_->resources(20, stone);
             }
+            if (const auto& r = m.relief; r.height >= 0 && view.maps & MapHeight && !(o.maps & (kHair | kEye | kTiled))) {
+                relief = true;
+                o.relief[0] = r.depth, o.relief[1] = r.fewest, o.relief[2] = r.most, o.relief[3] = r.shade;
+                o.relief_of[0] = r.cut ? 4 : 0;   // the channel was chosen when the picture was read
+                context_->resources(19, {maps_[r.height].view});
+            }
             if (static_cast<std::size_t>(d.material) < dyed_.size() && dyed_[d.material].mask && painted_ && view.maps & MapColor && !(o.maps & kEye)) {
                 const auto& dye = dyed_[d.material];
                 o.maps |= kDye;
@@ -536,12 +546,15 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         }
         const bool torn = (pass == PassLit || pass == PassOpen) && (d.sheet >= 0 || ((hair_by_sample || m.strand) && o.maps & kHair)) && cutout && o.maps & MapColor;
         const bool swift = in_portrait_ && portrait_ && portrait_->swift;
-        if (pass == PassOpen) context_->pixel_shader(torn ? ps_many_torn_ : cutout ? ps_many_cut_ : nullptr);
+        relief = relief && !cutout && (pass == PassLit || pass == PassOpen || day);
+        if (pass == PassOpen) context_->pixel_shader(torn ? ps_many_torn_ : cutout ? ps_many_cut_ : relief ? ps_many_relief_cut_ : nullptr);
         else if (torn) context_->pixel_shader(swift ? ps_many_cloth_ : ps_cloth_);
+        else if (relief) context_->pixel_shader(pass == PassFirst ? sunny_.relief_cut : day ? sunny_.lit_relief : swift ? ps_many_relief_ : ps_lit_relief_);
         if (moves) context_->vertices(dressed_, stride);
         context_->draw_indexed(d.index_count, d.instances, d.first_index, static_cast<int>(moves ? wardrobe_->first(d.sheet) : d.base_vertex));
         if (moves) context_->vertices(vertices_, stride);
-        if (torn && pass == PassLit) context_->pixel_shader(swift ? ps_many_ : ps_lit_);
+        if ((torn || relief) && pass == PassLit) context_->pixel_shader(swift ? ps_many_ : ps_lit_);
+        if (relief && pass == PassDay) context_->pixel_shader(sunny_.lit);
     }
 }
 

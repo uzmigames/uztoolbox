@@ -30,6 +30,24 @@ IWICImagingFactory* factory() {   // free-threaded; every calling thread joins t
     return shared;
 }
 
+Picture height_of(std::vector<std::uint16_t>&& four, int width, int height, int channel) {
+    Picture out{width, height, std::vector<std::uint8_t>(four.size())};
+    for (std::size_t i = 0; i < four.size() / 4; ++i) {
+        const auto v = four[i * 4 + channel];
+        for (const int at : {0, 2}) out.rgba[i * 4 + at] = static_cast<std::uint8_t>(v), out.rgba[i * 4 + at + 1] = static_cast<std::uint8_t>(v >> 8);
+    }
+    return out;
+}
+
+ComPtr<IWICBitmapDecoder> opened(const std::uint8_t* bytes, std::size_t size) {
+    ComPtr<IWICStream> stream;
+    check(factory()->CreateStream(&stream), "no stream");
+    check(stream->InitializeFromMemory(const_cast<BYTE*>(bytes), static_cast<DWORD>(size)), "no stream");
+    ComPtr<IWICBitmapDecoder> decoder;
+    check(factory()->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder), "not a PNG or JPEG");
+    return decoder;
+}
+
 Picture decode(IWICBitmapDecoder* decoder, int side, Cut cut) {
     ComPtr<IWICBitmapFrameDecode> frame;
     check(decoder->GetFrame(0, &frame), "no image in the file");
@@ -75,13 +93,20 @@ Picture read_picture(const std::filesystem::path& file, int side, Cut cut) {
     return decode(decoder.Get(), side, cut);
 }
 
-Picture read_picture(const std::uint8_t* bytes, std::size_t size) {
-    ComPtr<IWICStream> stream;
-    check(factory()->CreateStream(&stream), "no stream");
-    check(stream->InitializeFromMemory(const_cast<BYTE*>(bytes), static_cast<DWORD>(size)), "no stream");
-    ComPtr<IWICBitmapDecoder> decoder;
-    check(factory()->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder), "not a PNG or JPEG");
-    return decode(decoder.Get(), 0, Cut::Whole);
+Picture read_picture(const std::uint8_t* bytes, std::size_t size) { return decode(opened(bytes, size).Get(), 0, Cut::Whole); }
+
+Picture read_height(const std::uint8_t* bytes, std::size_t size, int channel) {
+    ComPtr<IWICBitmapFrameDecode> frame;
+    check(opened(bytes, size)->GetFrame(0, &frame), "no image in the file");
+    UINT width = 0, height = 0;
+    check(frame->GetSize(&width, &height), "no size");
+    if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Picture: size out of range");
+    ComPtr<IWICFormatConverter> wide;
+    check(factory()->CreateFormatConverter(&wide), "no converter");
+    check(wide->Initialize(frame.Get(), GUID_WICPixelFormat64bppRGBA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom), "unsupported pixels");
+    std::vector<std::uint16_t> four(std::size_t{width} * height * 4);
+    check(wide->CopyPixels(nullptr, width * 8, static_cast<UINT>(four.size() * 2), reinterpret_cast<BYTE*>(four.data())), "cannot decode");
+    return height_of(std::move(four), static_cast<int>(width), static_cast<int>(height), channel);
 }
 
 void write_png(const std::filesystem::path& file, const Picture& picture, bool alpha) {

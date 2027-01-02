@@ -126,8 +126,8 @@ float work_badge(ImDrawList* draw, float right, float top, float line, bool wait
     return width;
 }
 
-const char* const kKinds[] = {"colour", "normal", "rough/metal", "occlusion", "glow"};
-constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow};
+const char* const kKinds[] = {"colour", "normal", "rough/metal", "occlusion", "glow", "height"};
+constexpr unsigned kFlags[] = {MapColor, MapNormal, MapOrm, MapAo, MapGlow, MapHeight};
 
 }  // namespace
 
@@ -1168,7 +1168,7 @@ void App::data_column(ImVec2 at, ImVec2 size) {
         else if (shown_.textures.empty() && !scene) ImGui::TextDisabled("Not painted yet.");
         else {
             float x = 0;
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < IM_ARRAYSIZE(kKinds); ++i) {
                 if (!(renderer_.maps() & kFlags[i])) continue;
                 const float width = ImGui::GetFrameHeight() + ImGui::CalcTextSize(kKinds[i]).x + ImGui::GetStyle().ItemInnerSpacing.x;
                 if (x > 0 && x + width < ImGui::GetContentRegionAvail().x) ImGui::SameLine(0, px(12));

@@ -63,7 +63,7 @@ Picture reduced(const Picture& p, int x, int y, int width, int height, int to_wi
 
 struct Release { void operator()(void* p) const { std::free(p); } };
 
-Picture whole_picture(const std::uint8_t* bytes, std::size_t size) {
+Picture whole_picture(const std::uint8_t* bytes, std::size_t size, bool wide = false) {   // wide: 16 bits for each channel
     static constexpr std::uint8_t kPng[] = {0x89, 'P', 'N', 'G'}, kJpeg[] = {0xff, 0xd8, 0xff};
     const auto begins = [&](const auto& with) { return size >= sizeof with && !std::memcmp(bytes, with, sizeof with); };
     wuffs_base__image_decoder::unique_ptr decoder;
@@ -76,8 +76,8 @@ Picture whole_picture(const std::uint8_t* bytes, std::size_t size) {
     check(!decoder->decode_image_config(&head, &from).is_ok(), "no image in the file");
     const std::uint32_t width = head.pixcfg.width(), height = head.pixcfg.height();
     if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Picture: size out of range");
-    Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
-    head.pixcfg.set(WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
+    Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t{width} * height * (wide ? 8 : 4))};
+    head.pixcfg.set(wide ? WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL_4X16LE : WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
     wuffs_base__pixel_buffer pixels{};
     check(!pixels.set_from_slice(&head.pixcfg, wuffs_base__make_slice_u8(out.rgba.data(), out.rgba.size())).is_ok(), "unsupported pixels");
     const auto room = static_cast<std::size_t>(decoder->workbuf_len().max_incl);
@@ -112,6 +112,14 @@ Picture read_picture(const std::filesystem::path& file, int side, Cut cut) {
 }
 
 Picture read_picture(const std::uint8_t* bytes, std::size_t size) { return decode(bytes, size, 0, Cut::Whole); }
+
+Picture read_height(const std::uint8_t* bytes, std::size_t size, int channel) {
+    const Picture four = whole_picture(bytes, size, true);
+    Picture out{four.width, four.height, std::vector<std::uint8_t>(four.rgba.size() / 2)};
+    for (std::size_t i = 0; i < out.rgba.size() / 4; ++i)
+        for (const int at : {0, 2}) std::memcpy(&out.rgba[i * 4 + at], &four.rgba[i * 8 + channel * 2], 2);
+    return out;
+}
 
 void write_png(const std::filesystem::path& file, const Picture& picture, bool alpha) {
     const std::size_t pixels = std::size_t(picture.width) * picture.height;

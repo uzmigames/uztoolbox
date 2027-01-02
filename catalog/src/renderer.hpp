@@ -14,7 +14,7 @@ class LiveEffect;
 
 enum class Mode { Textured, Clay, Wire, Uv, Render, Cinematic };   // Render: out of doors, with a sun and a sky (renderer_day.cpp); Cinematic: soft lamps, as for a portrait (renderer_studio.cpp); all others in the studio
 inline bool painted(Mode m) { return m == Mode::Textured || m == Mode::Cinematic; }   // in the colours of its paint, in a studio
-enum Map : unsigned { MapColor = 1, MapNormal = 2, MapOrm = 4, MapAo = 8, MapGlow = 16, MapAll = 31 };
+enum Map : unsigned { MapColor = 1, MapNormal = 2, MapOrm = 4, MapAo = 8, MapGlow = 16, MapHeight = 32, MapAll = 63 };
 enum class Side { Front, Quarter, Profile, Back };
 enum class Weather { Sun, Evening, Overcast };   // of Mode::Render
 
@@ -245,7 +245,7 @@ private:
     };
     struct DayShaders {   // made at the first picture, then kept
         gpu::Ref<gpu::Shader> model, ground, sky, grass;
-        gpu::Ref<gpu::Shader> cut, lit, earth, blade, behind, average, glare, glare_wide, develop;
+        gpu::Ref<gpu::Shader> cut, lit, lit_relief, relief_cut, earth, blade, behind, average, glare, glare_wide, develop;
         gpu::Ref<gpu::Buffer> constants;
     };
     void enter_day(int width, int height);
@@ -295,7 +295,7 @@ private:
     Target moments_, moments_temp_, contact_, contact_temp_;
     std::unique_ptr<Portrait> portrait_;
     std::unique_ptr<Swift> swift_;
-    gpu::Ref<gpu::Shader> ps_fade_, ps_many_, ps_many_cloth_, ps_many_under_, ps_many_torn_, ps_many_cut_;
+    gpu::Ref<gpu::Shader> ps_fade_, ps_many_, ps_many_cloth_, ps_many_under_, ps_many_torn_, ps_many_cut_, ps_lit_relief_, ps_many_relief_, ps_many_relief_cut_;
     bool in_portrait_ = false;     // the last picture was one
     Canvas full_, small_;          // small_ is made with the first picture that moves
     Target enlarged_, large_;      // of FSR, before and after its sharpening

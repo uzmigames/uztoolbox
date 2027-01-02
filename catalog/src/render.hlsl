@@ -321,7 +321,7 @@ float3 on_hair(Stood i, float3 n, float3 v, float3 colour, float hollow, float4 
 
 float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;   // the surface: as PSLit reads it
-    if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
+    if (maps & MAP_COLOR) albedo *= look(baseMap, i.uv);
     if (alphaCutoff > 0) clip(leaf_edge(albedo.a, i.uv) - alphaCutoff);
     const float side = front || (maps & MAP_HAIR) ? 1 : -1;   // hair: its two faces have the light of the lock already, and behind a card lies the body
     const float3 smooth_ = normalize(i.normal) * side;
@@ -334,16 +334,16 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
         n = normalize(t * side * m.x + b * side * m.y + smooth_ * m.z);
     }
     float rough = roughness, metal = metallic, hollow = 1;
-    if (maps & MAP_ORM) { const float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
-    if (maps & MAP_AO) hollow = aoMap.Sample(aniso, i.uv).r;
+    if (maps & MAP_ORM) { const float3 orm = look(ormMap, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
+    if (maps & MAP_AO) hollow = look(aoMap, i.uv).r;
     [branch] if (maps & MAP_LEAF) return on_leaf(i, albedo.rgb, smooth_, n, rough, hollow);
     [branch] if (maps & MAP_TILED) lay_stone(i.at, smooth_, i.uv, albedo.rgb, rough, hollow, n);
     const float3 atX = ddx(i.at), atY = ddy(i.at);
-    [branch] if (pictures > 0 && ownGround > 0 && (maps & (MAP_COLOR | MAP_TILED)) == MAP_COLOR) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, i.uv)), atX.xz, atY.xz, albedo.rgb, n, rough);
+    [branch] if (pictures > 0 && ownGround > 0 && (maps & (MAP_COLOR | MAP_TILED)) == MAP_COLOR) grained(i.at, max(length(atX), length(atY)) / exp2(baseMap.CalculateLevelOfDetailUnclamped(aniso, uv_of_mesh(i.uv))), atX.xz, atY.xz, albedo.rgb, n, rough);
     const float3 painted = albedo.rgb;
     const float bare = metal;
     float3 dyed = 0;
-    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if (maps & MAP_DYE) dyed = hued(look(dyeMask, i.uv), albedo.rgb, rough, metal);
     const float3 bendX = ddx(n), bendY = ddy(n);   // relief finer than a pixel makes a surface rougher, not full of sparks (Tokuyoshi and Kaplanyan 2019)
     rough = max(rough, .06);
     rough = sqrt(sqrt(saturate(rough * rough * rough * rough + min(.5 * (dot(bendX, bendX) + dot(bendY, bendY)), .18))));
@@ -369,7 +369,7 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     light += mirror * (f0 * split.x + split.y) * parts.a * lerp(1, hollow, .7);
 
     [branch] if (any(sunLight > 0)) {
-        const float nl = saturate(dot(n, sunWay)), seen = sun_seen(i.at, smooth_, u.x, i.clip.xy);
+        const float nl = saturate(dot(n, sunWay)), seen = sun_seen(i.at, smooth_, u.x, i.clip.xy) * relief_lit(sunWay);
         const float3 h = normalize(sunWay + v);
         const float nh = saturate(dot(n, h)), vh = saturate(dot(v, h)), q = nh * nh * (a2 - 1) + 1;
         const float D = a2 / (PI * q * q), V = .5 / max(nl * sqrt(a2 + (1 - a2) * nv * nv) + nv * sqrt(a2 + (1 - a2) * nl * nl), 1e-5);
@@ -380,7 +380,7 @@ float4 PSDay(Stood i, bool front : SV_IsFrontFace) : SV_Target {
     [branch] if (strands) light = on_hair(i, normalize(i.normal), v, albedo.rgb, hollow, parts, back.rgb, u.x);
     [branch] if (maps & MAP_SKIN) light = lerp(light, on_skin(i.at, smooth_, n, v, albedo.rgb, rough, hollow, parts, back.rgb, u.x, i.clip.xy, skin_mirrors(i.uv)), skin_here(painted, bare));
     float3 shine = emissive * glow;
-    if (maps & MAP_EMISSIVE) shine *= emissiveMap.Sample(aniso, i.uv).rgb;
+    if (maps & MAP_EMISSIVE) shine *= look(emissiveMap, i.uv).rgb;
     return float4(min(max(hazed(light + shine + dyed * glow, i.at), 0), 2000), 1);
 }
 
@@ -426,6 +426,14 @@ float grows(float2 p) {   // 0 bare earth, 1 thick grass
 
 float3 grass_tint(float broad) { return lerp(float3(1.12, .98, .80), float3(.74, .86, .72), saturate(broad * 1.8 - .4)); }
 
+void PSDayReliefCut(Stood i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.uv) && front) discard; }
+float4 PSDayRelief(Stood i, bool front : SV_IsFrontFace) : SV_Target {      // relief.hlsli; what it cuts away the depth has cut already
+    const float2 flat_ = i.uv;
+    relieved = true;
+    relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.uv);
+    if (!front) i.uv = flat_;
+    return PSDay(i, front);
+}
 float4 PSGround(Lies i) : SV_Target {
     const float2 p = i.at.xz / reach;
     const float pixel = max(length(ddx(p)), length(ddy(p)));

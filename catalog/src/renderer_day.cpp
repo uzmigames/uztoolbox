@@ -5,6 +5,8 @@
 #include "shaders/PSAverage.hpp"
 #include "shaders/PSDay.hpp"
 #include "shaders/PSDayCut.hpp"
+#include "shaders/PSDayRelief.hpp"
+#include "shaders/PSDayReliefCut.hpp"
 #include "shaders/PSDevelop.hpp"
 #include "shaders/PSGlare.hpp"
 #include "shaders/PSGlareWide.hpp"
@@ -171,7 +173,7 @@ void Renderer::enter_day(int width, int height) {
     if (!sunny_.model) {
 #define SHADER(kind, member, name) sunny_.member = device_->shader(shader_##name, uz::RHIShaderStages::kind, #name)
         SHADER(Vertex, model, VSDay); SHADER(Vertex, ground, VSGround); SHADER(Vertex, sky, VSSky); SHADER(Vertex, grass, VSGrass); SHADER(Pixel, blade, PSGrass);
-        SHADER(Pixel, cut, PSDayCut); SHADER(Pixel, lit, PSDay); SHADER(Pixel, earth, PSGround); SHADER(Pixel, behind, PSSky);
+        SHADER(Pixel, cut, PSDayCut); SHADER(Pixel, lit, PSDay); SHADER(Pixel, lit_relief, PSDayRelief); SHADER(Pixel, relief_cut, PSDayReliefCut); SHADER(Pixel, earth, PSGround); SHADER(Pixel, behind, PSSky);
         SHADER(Pixel, average, PSAverage); SHADER(Pixel, glare, PSGlare); SHADER(Pixel, glare_wide, PSGlareWide); SHADER(Pixel, develop, PSDevelop);
 #undef SHADER
         sunny_.constants = device_->constants(sizeof(DayData));

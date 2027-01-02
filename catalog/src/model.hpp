@@ -23,7 +23,7 @@ struct Vertex {
     std::array<std::uint16_t, 4> weights;  // UNORM16
 };
 
-enum class Texel { Color, Data, Normal };   // sRGB picture, raw channels, two-channel tangent normal
+enum class Texel { Color, Data, Normal, Height };   // sRGB picture, raw channels, two-channel tangent normal, one channel of 16 bits (read_height)
 
 struct MapImage {
     Texel texel = Texel::Data;
@@ -71,6 +71,7 @@ struct Material {
     bool fabric = false;     // {"fabric": 1}: cloth beside bare skin; in the studio it gets a light from round about of its own, FABRIC_FLOOR and FABRIC_SKY of shaders.hlsl
     bool all_skin = false;   // {"skin": 2}: all of it is skin, of any colour
     struct { int normal = -1; float repeats = 0, strength = 0; int parts = -1; float cavity = 0; } fine;   // {"fine": {"normal": texture, "repeats": times over the sheet, "strength": 0 to 1}}: the finest relief of skin, added to its normal map; "parts", "cavity": skin_parts of shaders.hlsl
+    struct { int height = -1; float depth = 0, fewest = 8, most = 32, shade = 1; int channel = 0; bool cut = false; } relief;   // {"relief": {"height": texture, "depth": centimetres, "channel", "minSteps", "maxSteps", "selfShadow", "cutAtUvBorder"}}, the names of a .uzmat of UzEngine: how deep the surface goes in where the picture is dark (relief.hlsli)
     bool strand = false; std::array<float, 4> hair_look{1, 1, 1, .22f};   // {"hair": 2, "hairLook": [four numbers]}: the green of its ORM picture is the way from root to tip, the blue the number of the hair (hair_lamp_strand)
     bool hair = false;   // {"hair": 1}: strands, whose tangents run from root to tip (hair.hlsli)
     float eye = 0;       // {"eye": metres}: an eye whose pictures are seen from the front and so wide (eye.hlsli); 0: none

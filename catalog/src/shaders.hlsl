@@ -21,6 +21,7 @@ cbuffer Object : BLOCK(1) {
     float metallic;     float roughness;       uint maps;         uint boneBase;
     float4 lineColor;                          // lines, blur direction (xy) and image channel mask
     uint4 hues;         float4 middles;        // hue.hlsli
+    float4 relief;      uint4 reliefOf;        // relief.hlsli: depth in centimetres, fewest and most steps, how dark its own shadow is; the channel of the height, and 4: cut where the UV ends
 };
 static const uint MAP_COLOR = 1, MAP_NORMAL = 2, MAP_ORM = 4, MAP_AO = 8, MAP_EMISSIVE = 16, MAP_SKIN = 32, MAP_TILED = 64, MAP_EYE = 128, MAP_HAIR = 256, MAP_STRAND = 4096, MAP_OVER = 8192, MAP_THIN = 16384, MAP_FABRIC = 32768, MAP_DYE = 65536;
 static const float PI = 3.14159265358979;
@@ -36,6 +37,7 @@ BOUND Texture2D shadowMap SLOT(6);
 BOUND Texture2D sourceMap SLOT(7);
 SamplerState aniso : register(s0);     // wrap
 SamplerState bilinear : register(s1);  // clamp
+#include "relief.hlsli"
 #include "tiling.hlsli"
 #include "skin.hlsli"
 #include "eye.hlsli"
@@ -152,10 +154,10 @@ float3 hair_in_studio(Lit i, float3 n, float3 colour) {
 
 // Of a skin material without repeating stone, lineColor: 1 when all of it is skin, whatever its colour is; how often its fine relief repeats over the sheet; how strong that is; 1 and more: it has a picture of its parts, and the rest is how
 // much of the shine a pore takes. That picture: red the cavity of the pores, green how much the place shines (lips little), blue where the fine relief lies (not on lids and lips).
-float3 skin_parts(float2 uv) { return (maps & (MAP_SKIN | MAP_TILED)) == MAP_SKIN && lineColor.w >= 1 ? tileOrm.Sample(aniso, uv).rgb : 1; }
+float3 skin_parts(float2 uv) { return (maps & (MAP_SKIN | MAP_TILED)) == MAP_SKIN && lineColor.w >= 1 ? look(tileOrm, uv).rgb : 1; }
 float2 relief_of(float2 uv) {
-    float2 m = normalMap.Sample(aniso, uv).xy * 2 - 1;
-    [branch] if ((maps & (MAP_SKIN | MAP_TILED)) == MAP_SKIN && lineColor.z > 0) m += (tileNormal.Sample(aniso, uv * lineColor.y).xy * 2 - 1) * lineColor.z * skin_parts(uv).b;
+    float2 m = look(normalMap, uv).xy * 2 - 1;
+    [branch] if ((maps & (MAP_SKIN | MAP_TILED)) == MAP_SKIN && lineColor.z > 0) m += (tileNormal.SampleGrad(aniso, uv * lineColor.y, along_x(uv) * lineColor.y, along_y(uv) * lineColor.y).xy * 2 - 1) * lineColor.z * skin_parts(uv).b;
     return m;
 }
 float skin_mirrors(float2 uv) { const float3 p = skin_parts(uv); return p.g * lerp(1, p.r, frac(lineColor.w)); }   // of the shine
@@ -212,7 +214,7 @@ float4 PSSpread(float4 clip : SV_Position) : SV_Target {      // lineColor.xy: t
 static const float SKIN_SMOOTH = .002;     // relief finer than this, metres, is not carried by the light that spreads
 float2 relief_smooth(float2 uv) {          // what is left of the relief without it: the picture read as if a pixel were so wide
     const float wide = max(1, SKIN_SMOOTH / max(skinSpread.x, 1e-6));
-    return normalMap.SampleGrad(aniso, uv, ddx(uv) * wide, ddy(uv) * wide).xy * 2 - 1;
+    return normalMap.SampleGrad(aniso, uv, along_x(uv) * wide, along_y(uv) * wide).xy * 2 - 1;
 }
 float3 skin_bent(Lit i, float3 flat_, float2 m) {
     const float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
@@ -224,7 +226,7 @@ static const float FABRIC_SKY = .28, FABRIC_FLOOR = .20;   // the same for cloth
 float skin_lamp(float3 n, float seen) { return keyIrradiance * seen * saturate((dot(n, keyDir) + .12) / 1.12) + PI * lerp(SKIN_FLOOR, SKIN_SKY, n.y * .5 + .5); }
 float3 skin_in_studio(Lit i, float3 flat_, float3 n, float3 colour, float rough, float hollow) {
     const float mirrors = skin_mirrors(i.uv);
-    const float seen = keyShadow(i.shadow), usual = gather.x > 0 ? 1 : keyIrradiance + PI * SKIN_SKY, meant = gather.x > 0 ? 1 : .9 * (keyIrradiance + PI * sky);
+    const float seen = keyShadow(i.shadow) * relief_lit(keyDir), usual = gather.x > 0 ? 1 : keyIrradiance + PI * SKIN_SKY, meant = gather.x > 0 ? 1 : .9 * (keyIrradiance + PI * sky);
     float3 falls = skin_wrapped(n, flat_, keyDir);
     falls = lerp(falls, skin_grey(falls), .75 * smoothstep(.05, .55, dot(flat_, keyDir)));   // the red of the flesh belongs to the edge of the shade, not to the lit side
     float3 light = keyIrradiance * falls * skin_edge(seen) + PI * lerp(SKIN_FLOOR, SKIN_SKY, n.y * .5 + .5) * skin_edge(hollow);
@@ -271,7 +273,7 @@ float4 PSUnder(Lit i, bool front : SV_IsFrontFace) : SV_Target {
 static bool cut_by_sample = false;   // PSCloth has done it already
 float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float4 albedo = baseColor;
-    if (maps & MAP_COLOR) albedo *= baseMap.Sample(aniso, i.uv);
+    if (maps & MAP_COLOR) albedo *= look(baseMap, i.uv);
     if (alphaCutoff > 0 && !cut_by_sample) clip(albedo.a - alphaCutoff);
     float side = front ? 1 : -1;
     float3 geometric = normalize(i.normal) * side, n = geometric;
@@ -279,7 +281,7 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     const float over = !(maps & MAP_OVER) ? 1 : gather.x > 0 ? albedo.a : 1 - encode((1 - albedo.a).xxx).x;   // alpha is told for linear light; this picture is encoded already
     float rough = roughness, metal = metallic, occlusion = 1;
     float3 dyed = 0;
-    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if ((maps & (MAP_DYE | MAP_HAIR)) == (MAP_DYE | MAP_HAIR)) dyed = hued(look(dyeMask, i.uv), albedo.rgb, rough, metal);
     [branch] if (maps & MAP_HAIR) return float4(encode(hair_in_studio(i, normalize(i.normal), albedo.rgb) + dyed * (gather.x > 0 ? lamp.x : 1)), over);   // its two faces have the light of the lock already
     if (maps & MAP_NORMAL) {
         float3 t = normalize(i.tangent.xyz), b = normalize(cross(normalize(i.normal), t) * i.tangent.w);
@@ -288,12 +290,12 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
         m.z = sqrt(saturate(1 - dot(m.xy, m.xy)));
         n = normalize(t * side * m.x + b * side * m.y + geometric * m.z);
     }
-    if (maps & MAP_ORM) { float3 orm = ormMap.Sample(aniso, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
-    if (maps & MAP_AO) occlusion = aoMap.Sample(aniso, i.uv).r;
+    if (maps & MAP_ORM) { float3 orm = look(ormMap, i.uv).rgb; rough *= orm.g; metal *= orm.b; }
+    if (maps & MAP_AO) occlusion = look(aoMap, i.uv).r;
     [branch] if (maps & MAP_TILED) lay_stone(i.at, geometric, i.uv, albedo.rgb, rough, occlusion, n);
     const float3 painted = albedo.rgb;   // what is skin and what is flesh is told by the paint, not by the hue on it
     const float bare = metal;
-    [branch] if (maps & MAP_DYE) dyed = hued(dyeMask.Sample(aniso, i.uv), albedo.rgb, rough, metal);
+    [branch] if (maps & MAP_DYE) dyed = hued(look(dyeMask, i.uv), albedo.rgb, rough, metal);
     float3 bend = max(abs(ddx(geometric)), abs(ddy(geometric)));
     rough = min(max(rough, 0.0525) + max(bend.x, max(bend.y, bend.z)), 1);
 
@@ -307,7 +309,7 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
     float V = 0.5 / max(nl * sqrt(a2 + (1 - a2) * nv * nv) + nv * sqrt(a2 + (1 - a2) * nl * nl), 1e-6);
     float fresnel = exp2((-5.55473 * vh - 6.98316) * vh);
     float3 F = f0 * (1 - fresnel) + fresnel;
-    float3 key = keyIrradiance * nl * keyShadow(i.shadow);
+    float3 key = keyIrradiance * nl * keyShadow(i.shadow) * relief_lit(keyDir);
     [branch] if (gather.x > 0) { key *= lerp(1, occlusion, .6); F *= gather.w; }   // hollows that are finer than the shadows
     const bool fabric = maps & MAP_FABRIC && gather.x <= 0;
     float3 color = key * (diffuse / PI + D * V * F) + lerp(fabric ? FABRIC_FLOOR : floorFill, fabric ? FABRIC_SKY : sky, n.y * 0.5 + 0.5) * diffuse * occlusion;
@@ -318,10 +320,18 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
         color += keyIrradiance / PI * lineColor.x * flesh * saturate(-dot(geometric, keyDir)) * exp(-max(i.shadow.z - before, 0) / metre / .008) * albedo.rgb * sqrt(saturate(albedo.rgb / max(albedo.r, 1e-4)));
     }
     float3 glow = emissive;
-    if (maps & MAP_EMISSIVE) glow *= emissiveMap.Sample(aniso, i.uv).rgb;
+    if (maps & MAP_EMISSIVE) glow *= look(emissiveMap, i.uv).rgb;
     glow += dyed;
     [branch] if (gather.x > 0) glow *= lamp.x;   // once, not with every lamp
     return float4(encode(color + glow), over);
+}
+
+float4 PSLitRelief(Lit i, bool front : SV_IsFrontFace) : SV_Target {      // relief.hlsli
+    const float2 flat_ = i.uv;
+    relieved = true;
+    const bool met = relief_met(i.at, normalize(i.normal), viewDir, i.uv);
+    if (!front) i.uv = flat_; else if (!met) discard;
+    return PSLit(i, front);
 }
 
 // Cloth is lit like everything else, but torn at each of the four samples of a pixel by itself: its edge and its loose threads are as soft as the outline of the body, not a staircase of whole pixels.

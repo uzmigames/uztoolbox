@@ -4,7 +4,7 @@
 //   UzCatalog --moves game|CLIP                          the window, in the game or on that clip of the players
 //   UzCatalog --screenshot out.png [--model ID|FILE.glb] [--size 1200x900] [--ui] [--mode textured|clay|wire|uv|render]
 //             [--light sun|evening|overcast] [--sun DEGREES round the model]    of the mode render
-//             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow] [--skeleton]
+//             [--side front|quarter|side|back] [--clip NAME] [--time S] [--off colour,normal,orm,ao,glow,height] [--skeleton]
 //             [--grid] [--backdrop] [--cloth off] [--wind METRES A SECOND] [--film N [--every S]: N pictures of the clip side by side] [--area Creatures|Players|Maps|VFX] [--filter WORDS] [--order newest|name|animations|triangles]
 //             [--texture KIND[:r|g|b]] [--lod N] [--tab model|process|screenshots|render] [--step ID] [--object NAME [--look High|Low|Painted|Render|Cinematic]]
 //             [--shot NAME: the camera of a photograph; without --ui only its set, or its scene] [--edit PIECE: its controls, with that piece chosen]
@@ -385,7 +385,7 @@ int screenshot(App& app, const Arguments& a) {
     std::string off = a.get("off");
     for (std::size_t at; !off.empty(); off.erase(0, at == std::string::npos ? at : at + 1)) {
         at = off.find(',');
-        app.switch_map(choose<unsigned>(off.substr(0, at), {{"colour", MapColor}, {"normal", MapNormal}, {"orm", MapOrm}, {"ao", MapAo}, {"glow", MapGlow}}));
+        app.switch_map(choose<unsigned>(off.substr(0, at), {{"colour", MapColor}, {"normal", MapNormal}, {"orm", MapOrm}, {"ao", MapAo}, {"glow", MapGlow}, {"height", MapHeight}}));
     }
     auto& r = app.renderer();
     if (a.has("studio")) { r.studio = read_studio(wide(a.get("studio"))); r.studio_moves = a.has("moving"); view.mode = Mode::Cinematic; }   // a portrait (renderer_studio.cpp)

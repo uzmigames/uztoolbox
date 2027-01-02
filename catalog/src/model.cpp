@@ -243,6 +243,22 @@ void read_materials(const cgltf_data& data, Model& model) {
         out.normal = map(m.normal_texture, Texel::Normal);
         out.base = map(pbr.base_color_texture, Texel::Color);
         out.glow = map(m.emissive_texture, Texel::Color);
+        if (extras.is_object() && extras.contains("relief")) {
+            const auto& r = extras["relief"];
+            auto& to = out.relief;
+            const int at = static_cast<int>(told(r, "height").value_or(-1));
+            to.depth = told(r, "depth").value_or(0);
+            to.fewest = told(r, "minSteps").value_or(to.fewest);
+            to.most = told(r, "maxSteps").value_or(to.most);
+            to.shade = told(r, "selfShadow").value_or(to.shade);
+            to.channel = static_cast<int>(told(r, "channel").value_or(0));
+            to.cut = r.is_object() && r.value("cutAtUvBorder", nlohmann::json()) == nlohmann::json(true);
+            if (at < 0 || at >= static_cast<int>(data.textures_count) || to.depth <= 0 || to.channel < 0 || to.channel > 3 || to.fewest < 1 || to.most < to.fewest || to.most > 256 || to.shade < 0 || to.shade > 1)
+                fail("the material " + out.name + " tells of a relief without a picture, a depth above zero or steps from 1 to 256");
+            cgltf_texture_view view{};
+            view.texture = &data.textures[at];
+            to.height = map(view, Texel::Height);
+        }
         if (extras.is_object() && extras.contains("through")) {
             const auto& t = extras["through"];
             if (!t.is_array() || t.size() != 2 || !t[0].is_number_unsigned() || !t[1].is_number() || t[0].get<std::size_t>() >= data.textures_count) fail("extras.through of a material is not a texture and a number");
@@ -919,14 +935,17 @@ Model load_glb(const std::filesystem::path& file, const std::function<bool()>& s
     read_materials(*data, model);
     std::vector<char> used(data->images_count);
     for (const auto& m : model.materials)
-        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.through, m.tiling.colour, m.tiling.normal, m.tiling.orm, m.fine.normal, m.fine.parts})
+        for (const int at : {m.base, m.normal, m.orm, m.ao, m.glow, m.through, m.tiling.colour, m.tiling.normal, m.tiling.orm, m.fine.normal, m.fine.parts, m.relief.height})
             if (at >= 0 && with_pictures) used[at] = 1;
     std::vector<std::future<Picture>> pictures(data->images_count);   // decoding is most of the time: one thread each
     for (cgltf_size i = 0; i < data->images_count; ++i) {
         const auto* view = data->images[i].buffer_view;
         if (!used[i]) continue;
         if (!view) fail("external pictures are not supported");
-        pictures[i] = std::async(std::launch::async, [view] { return read_picture(cgltf_buffer_view_data(view), view->size); });
+        int channel = -1;
+        for (const auto& m : model.materials) if (m.relief.height == static_cast<int>(i)) channel = m.relief.channel;
+        if (channel >= 0 && model.images[i].texel != Texel::Height) fail("the height of a relief needs a picture of its own");
+        pictures[i] = std::async(std::launch::async, [view, channel] { return channel < 0 ? read_picture(cgltf_buffer_view_data(view), view->size) : read_height(cgltf_buffer_view_data(view), view->size, channel); });
     }
     std::vector<int> place;
     read_nodes(*data, model, place);

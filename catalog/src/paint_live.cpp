@@ -270,7 +270,7 @@ void Renderer::paint(const std::vector<PaintMaps>& sets) {
         painted_ = true;
     }
     for (const auto& m : model_.materials)
-        available_ |= (m.base >= 0 ? MapColor : 0) | (m.normal >= 0 ? MapNormal : 0) | (m.orm >= 0 ? MapOrm : 0) | (m.ao >= 0 ? MapAo : 0) | (m.glow >= 0 ? MapGlow : 0);
+        available_ |= (m.base >= 0 ? MapColor : 0) | (m.normal >= 0 ? MapNormal : 0) | (m.orm >= 0 ? MapOrm : 0) | (m.ao >= 0 ? MapAo : 0) | (m.glow >= 0 ? MapGlow : 0) | (m.relief.height >= 0 ? MapHeight : 0);
     if (sets.empty()) own_look_.reset();
     forget_mesh();
     ++studio_changed;
