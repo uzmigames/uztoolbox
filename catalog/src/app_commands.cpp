@@ -267,7 +267,7 @@ Picture App::picture_of_view(int width, int height) {
     if (in_moves() && moves_->look().mode == MovesRoom::Mode::Clip) return moves_->still(moves_->look().at, width, height);
     auto* last = in_moves() ? moves_->drawn() : in_screenshots() && stage_ ? stage_->drawn() : nullptr;
     if (!last && in_area() && renderer_.model()) {
-        do renderer_.draw(view_, width, height); while (renderer_.unfinished());
+        renderer_.draw_done(view_, width, height);
         last = renderer_.drawn();
         model_changed_ = true;
     }

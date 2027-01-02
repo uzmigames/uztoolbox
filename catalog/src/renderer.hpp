@@ -160,6 +160,7 @@ public:
     // scale below 1: drawn that much smaller and brought to full size by FSR 1, for a picture that moves
     gpu::View* draw(const View& view, int width, int height, float scale = 1);
     Picture read_back(gpu::Texture* texture);
+    gpu::View* draw_done(const View& view, int width, int height);   // for a file: drawn until nothing gets better, also while a clip plays in the window
     gpu::Texture* drawn() const { return shown_; }
     // Mode::Render: the camera of the view gets its eye, as draw() does it; whoever asks the camera where something is asks after this.
     void stand(View& view) const;

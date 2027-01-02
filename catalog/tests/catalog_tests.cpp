@@ -2402,6 +2402,9 @@ void test_over(const fs::path& work) {   // a material that is blended lies over
         r.studio_moves = true;   // something moves: one picture has all lamps
         const auto moving = draw();
         CHECK(r.unfinished() && std::abs(at(moving, 100, 100).b - at(done, 100, 100).b) < 16 && apart(at(moving, 2, 2), at(done, 2, 2)) <= 1);
+        r.draw_done(v, 200, 200);   // for a file it is done all the same, and ends
+        CHECK(!r.unfinished() && r.studio_moves && r.read_back(r.drawn()).rgba == done.rgba);
+        draw();
         r.studio_moves = false;   // and at rest it goes over into the same picture as before
         draw();
         CHECK(r.unfinished() == (step > 0));

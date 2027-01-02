@@ -166,7 +166,7 @@ void App::keep_picture() {
     std::strftime(stamp, sizeof stamp, "view-%Y%m%d-%H%M%S", &local);
     try {
         const View v = scene_view(16 / 9.f);
-        do renderer_.draw(v, 3840, 2160); while (renderer_.unfinished());
+        renderer_.draw_done(v, 3840, 2160);
         auto taken = std::make_shared<Picture>(renderer_.read_back(renderer_.drawn()));
         nlohmann::ordered_json all{{"format", "uz.views/1"}, {"views", nlohmann::ordered_json::array()}};
         if (std::ifstream in(listing); in) all = nlohmann::ordered_json::parse(in);

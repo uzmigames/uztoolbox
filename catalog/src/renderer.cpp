@@ -767,6 +767,18 @@ void Renderer::pose(const View& view) {
 
 gpu::View* Renderer::draw(const View& view, int full_width, int full_height, float scale) {
     full_width = std::clamp(full_width, 16, 8192);
+// A portrait of something that moves is never done: with a clip playing, the picture that the assistant asked for was drawn for ever, and the window hung (2027-01-01).
+gpu::View* Renderer::draw_done(const View& view, int width, int height) {
+    struct Still {
+        Renderer& r;
+        bool moved = std::exchange(r.studio_moves, false);
+        ~Still() { r.studio_moves = moved; }
+    } still{*this};
+    gpu::View* last;
+    do last = draw(view, width, height); while (unfinished());
+    return last;
+}
+
     full_height = std::clamp(full_height, 16, 8192);
     in_portrait_ = studio && loaded_ && view.mode == Mode::Cinematic;
     if (!in_portrait_) { portrait_.reset(); swift_.reset(); }   // its pictures are large

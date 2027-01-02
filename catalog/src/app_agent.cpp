@@ -150,7 +150,7 @@ Picture App::strip_of_clip(std::string& about, std::optional<float> from, std::o
         } else {
             auto view = view_;
             view.time = at;
-            do renderer_.draw(view, kTileWide, kTileHigh); while (renderer_.unfinished());
+            renderer_.draw_done(view, kTileWide, kTileHigh);
             tile = renderer_.read_back(renderer_.drawn());
         }
         put(sheet, tile, i % kStripWide * kTileWide, i / kStripWide * kTileHigh);
