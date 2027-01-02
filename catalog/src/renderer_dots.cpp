@@ -73,9 +73,9 @@ void Renderer::begin_dots() {
                 device_->rhi().WaitForCopies();
                 own.ready = 1;
             }
-            for (int i = 0; i < 2 && !own.stop; ++i) {
+            for (int i = 0; i < 3 && !own.stop; ++i) {
                 auto& level = own.levels[i];
-                level.mesh = coarser(mesh, scales, i ? cell / 2 : cell, own.stop);
+                level.mesh = coarser(mesh, scales, cell / static_cast<float>(1 << i), own.stop);
                 if (own.stop || level.mesh.corners.empty()) break;
                 level.places = device_->buffer(level.mesh.places.size() * sizeof(XMFLOAT3), uz::RHIBufferUsage::VertexBuffer, level.mesh.places.data());
                 level.corners = device_->buffer(level.mesh.corners.size() * 4, uz::RHIBufferUsage::IndexBuffer, level.mesh.corners.data());
@@ -94,7 +94,8 @@ void Renderer::begin_dots() {
 const Dots::Level* Renderer::dots_level(float across) const {
     const float radius = std::max({model_.box.hi.x - model_.box.lo.x, model_.box.hi.y - model_.box.lo.y, model_.box.hi.z - model_.box.lo.z, 1e-3f}) / 2, part = across / (radius * 2.6f);
     const int ready = dots_ ? dots_->ready.load() : 0;
-    return part > .99f && ready >= 2 ? &dots_->levels[0] : part > .495f && ready >= 3 ? &dots_->levels[1] : nullptr;
+    const int i = part > .99f ? 0 : part > .495f ? 1 : 2;   // no map is narrower than .3 of it (draw_swift())
+    return ready >= i + 2 ? &dots_->levels[i] : nullptr;
 }
 
 // Their shadow into the map that is the target, with the camera of the lamp in the frame.

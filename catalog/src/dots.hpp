@@ -11,8 +11,8 @@ struct Dots {
     // made beside the drawing, once for each mesh; until it is there the whole vertices do its work
     struct Level { Coarse mesh; gpu::Ref<gpu::Buffer> places, corners; };
     gpu::Ref<gpu::Buffer> places;   // of every vertex its place alone, a fifth of what the card has to read for a shadow
-    Level levels[2];                // cells as large as a texel of a shadow map round the whole model, and half of it
-    std::atomic<int> ready{0};      // 1 the places, 2 and 3 the levels
+    Level levels[3];                // cells as large as a texel of a shadow map round the whole model, a half and a quarter of it
+    std::atomic<int> ready{0};      // 1 the places, 2 to 4 the levels
     std::atomic<bool> done{false}, stop{false};
     std::thread work;
 
