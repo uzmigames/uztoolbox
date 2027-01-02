@@ -70,7 +70,9 @@ void Assistant::ReadStore(const App&) {
     const Json& open = PartOf(PartOf(m_store, "projects"), KeyOf(m_project).c_str());
     for (const Json& saved : PartOf(open, "open")) {
         const fs::path folder = PathFrom(TextOf(saved, "folder"));
-        New(folder.empty() ? NewFolder() : folder).Restore(saved);
+        Conversation& restored = New(folder.empty() ? NewFolder() : folder);
+        restored.Restore(saved);
+        restored.GoOnAfterCut();
         if (Active().IsNew() && Active().draft.IsEmpty()) m_tabs.pop_back(); // its file is gone
         m_active = m_tabs.empty() ? 0 : m_tabs.size() - 1;
     }

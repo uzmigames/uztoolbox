@@ -119,6 +119,8 @@ public:
     bool IsNew() const { return m_timeline.Entries().empty() && m_session.empty() && m_relayed.empty() && !IsReading(); }
     Json Saved() const;
     void Restore(const Json& saved);
+    /// It was cut off in the middle of its work when the program ended: it goes on by itself as soon as its messages are read.
+    void GoOnAfterCut() { m_goesOnAfterCut = m_wasCutOff; }
 
     /// Takes one from the list. Its messages are read on another thread.
     void Open(const PastConversation& past);
@@ -245,6 +247,7 @@ private:
     void Repeat(App& app, const std::string& notice);
     /// Leaves the process of the old account and does what waited for that.
     void Leave(App& app);
+    void TryGoOnAfterCut(App& app);
     void SendHeld(App& app);
     void AskMeters();
     void AskTitle(const std::string& text);
@@ -282,6 +285,8 @@ private:
     /// From other windows, for when the messages of before are read or the turn ended: the project and the whole text.
     std::vector<std::pair<std::string, std::string>> m_relayed;
     bool m_wasCutOff = false;
+    bool m_goesOnAfterCut = false;
+    double m_goesOnBy = 0;
     std::vector<Question> m_questions;
     bool m_isWorking = false;
     bool m_didSomething = false;

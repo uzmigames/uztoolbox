@@ -19,6 +19,8 @@ constexpr uintmax_t kLargestRead = 24 * 1024 * 1024;
 /// A conversation that somebody else wrote to since then may still be open there. Two writers would ruin its file.
 constexpr auto kOthersWork = std::chrono::minutes(2);
 constexpr double kStopsWithin = 6;
+/// How long a conversation that was cut off waits for another window to close it, before it is left to the person.
+constexpr double kWaitsForOthers = 60;
 /// Name of what Claude Code asks the editor before each tool that reads or changes a file.
 constexpr const char* kBeforeFile = "before-file";
 /// Claude Code says this in every problem that a login solves.
@@ -228,6 +230,7 @@ void Conversation::Update(App& app) {
     if (std::optional<ReadConversation> read = m_reading.Take()) TakePast(std::move(*read));
     if (!m_relayed.empty() && !IsReading() && !m_isWorking && !m_isBlocked && !m_shared.program.empty())
         for (auto& [from, whole] : std::exchange(m_relayed, {})) Deliver(app, {NewUuid(), Json::array({TextBlock(whole)}), {whole, {}, ""}, m_leaves, from});
+    if (m_goesOnAfterCut && !IsReading() && !m_shared.program.empty()) TryGoOnAfterCut(app);
     if (!m_nextSession.empty()) {
         const bool isAlive = m_process.IsRunning(); // asked before reading, so that the last lines are not lost
         for (const Json& message : m_process.Read()) Take(app, message);
@@ -247,6 +250,21 @@ void Conversation::Update(App& app) {
     }
     if (m_leaves && !m_isWorking && (m_isBlocked || m_timeline.Agents().empty()) && std::ranges::all_of(m_queue, &Queued::isHeld)) Leave(app);
     if (m_isWorking || IsReading() || m_process.IsRunning()) app.host.Wake();
+}
+
+// While the process of before still ends, or another window has the conversation open, it waits; then it is left to the person.
+void Conversation::TryGoOnAfterCut(App& app) {
+    const double now = ImGui::GetTime();
+    if (m_goesOnBy == 0) m_goesOnBy = now + kWaitsForOthers;
+    app.host.Wake();
+    const Account& account = m_shared.accounts.InUse();
+    const bool isOpenElsewhere = m_shared.elsewhere.Has({{account.Id(), account.folder}}, m_session);
+    if (isOpenElsewhere && now < m_goesOnBy) return;
+    m_goesOnAfterCut = false;
+    if (isOpenElsewhere || m_isWorking || !m_wasCutOff) return;
+    m_timeline.Add(Kind::Notice, "Going on from where it stopped");
+    Send(app, {Queued{NewUuid(), Json::array({TextBlock(kGoOn)}), {}, false, ""}});
+    m_didSomething = true; // if it fails, it is asked to go on again and not to begin anew
 }
 
 // ─── Messages of the person ─────────────────────────────────────────────────

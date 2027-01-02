@@ -61,6 +61,16 @@ void test_agent(const fs::path& work) {
         const auto after = said(app, "e agora");
         CHECK(after.find("o pé esquerdo") != after.npos && after.find("retomada: sim") != after.npos);
     }
+    {
+        App app(root, nullptr, 1);
+        app.agent_say("longo", 2);                  // the window closes in the middle of this answer
+        CHECK(state(app).value("agentAnswering", false));
+    }
+    {
+        App app(root, nullptr, 1);                  // and the next one goes on with it, nobody writes a word
+        for (int i = 0; i < 20 && last(app).find("retomada") == std::string::npos; ++i) app.agent_say("", 0);
+        CHECK(last(app).find("retomada: sim") != std::string::npos);
+    }
     _putenv_s("UZCATALOG_TEST_HOME", "");
     App::agent_start = kept;
 }
