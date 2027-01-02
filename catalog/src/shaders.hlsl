@@ -329,7 +329,7 @@ float4 PSLit(Lit i, bool front : SV_IsFrontFace) : SV_Target {
 float4 PSLitRelief(Lit i, bool front : SV_IsFrontFace) : SV_Target {      // relief.hlsli
     const float2 flat_ = i.uv;
     relieved = true;
-    const bool met = relief_met(i.at, normalize(i.normal), viewDir, i.uv);
+    const bool met = relief_met(i.at, normalize(i.normal), viewDir, i.clip.xy, i.uv);
     if (!front) i.uv = flat_; else if (!met) discard;
     return PSLit(i, front);
 }

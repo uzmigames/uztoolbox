@@ -273,6 +273,7 @@ private:
     void upload_mesh(Brought* brought = nullptr);
     const Box& shown_box(const View& view) const { return view.only >= 0 ? model_.objects[view.only].box : model_.box; }
     void draw_model(unsigned pass, const View& view);
+    void draw_backs(const View& view, int width, int height, bool day = false);   // for relief.hlsli, with the camera that frame_ holds; before the targets are set
     void draw_blended(const View& view);         // over what draw_model(PassLit) has just drawn, with the same targets and lights
     void draw_shadows(const View& view);
     bool lights_skin(const Material& m) const;   // it has the light of skin in the studio
@@ -300,6 +301,9 @@ private:
     gpu::Ref<gpu::Texture> shadow_depth_;
     gpu::Ref<gpu::View> shadow_dsv_;
     gpu::Ref<gpu::View> shadow_srv_;
+    gpu::Ref<gpu::Texture> backs_;        // of a body with relief: where a look comes out of it
+    gpu::Ref<gpu::View> backs_dsv_, backs_srv_;
+    int backs_width_ = 0, backs_height_ = 0;
     gpu::Ref<gpu::Texture> thin_depth_;   // of the skin alone, as the lamp sees it
     gpu::Ref<gpu::View> thin_dsv_, thin_srv_;
     Target moments_, moments_temp_, contact_, contact_temp_;

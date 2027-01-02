@@ -12,7 +12,7 @@ namespace catalog {
 
 inline constexpr int kSamples = 4;
 inline constexpr float kUnpainted = .32f;   // mid grey: near white burns out under the studio's key and hides the form
-enum Pass : unsigned { PassLit, PassBehindWire, PassWire, PassShadow, PassContact, PassCast, PassFirst, PassDay, PassUnder, PassThin, PassOver, PassOpen };   // PassCast: from both sides; PassFirst: the depth of PassDay alone; PassUnder, PassThin: skin alone, the light that goes into it, and where the lamp sees it; PassOver: what is blended, after everything of PassLit; PassOpen: the depth of PassLit alone
+enum Pass : unsigned { PassLit, PassBehindWire, PassWire, PassShadow, PassContact, PassCast, PassFirst, PassDay, PassUnder, PassThin, PassOver, PassOpen, PassBacks, PassDayBacks };   // PassCast: from both sides; PassFirst: the depth of PassDay alone; PassUnder, PassThin: skin alone, the light that goes into it, and where the lamp sees it; PassOver: what is blended, after everything of PassLit; PassOpen: the depth of PassLit alone
 
 struct FrameData {
     DirectX::XMFLOAT4X4 view_proj, light;

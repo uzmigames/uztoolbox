@@ -380,6 +380,7 @@ gpu::View* Renderer::draw_day(const View& asked, int full_width, int full_height
     }
     context_->write(frame_, &f, sizeof f);
 
+    draw_backs(view, width, height, true);
     context_->viewport(width, height);
     const float black[4] = {};
     context_->targets(day.light_rtv, day.depth_dsv);

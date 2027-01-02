@@ -460,7 +460,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
     context_->vertices(vertices_, stride);
     context_->indices(indices_);
     context_->topology(gpu::Topology::TriangleList);
-    const bool day = pass == PassFirst || pass == PassDay;
+    const bool day = pass == PassFirst || pass == PassDay || pass == PassDayBacks, backs = pass == PassBacks || pass == PassDayBacks;
     context_->vertex_shader(day ? sunny_.model : pass == PassLit || pass == PassUnder || pass == PassOver || pass == PassOpen ? vs_lit_ : vs_depth_);
     context_->resources(0, {bones_view_});
     for (const auto& d : model_.draws) {
@@ -546,10 +546,12 @@ void Renderer::draw_model(unsigned pass, const View& view) {
             if (m.base >= 0 && !(o.maps & MapColor)) continue;   // its alpha is switched off with its colour
             o.maps |= kOver;
         }
+        const bool cutout = o.cutoff > 0;
+        if (backs && (!relief || cutout)) continue;
         context_->write(object_, &o, sizeof o);
         context_->resources(1, maps);
-        const bool cutout = o.cutoff > 0;
         if (pass == PassLit || pass == PassOver || pass == PassUnder || pass == PassThin || pass == PassOpen || day) context_->raster(m.two_sided ? cull_none_ : cull_back_);
+        if (backs) context_->raster(cull_front_);
         if (pass == PassCast || pass == PassFirst) context_->pixel_shader(!cutout ? nullptr : day ? sunny_.cut : ps_cutout_);
         if (pass == PassShadow) {   // opaque pieces cast from their back faces: from the front ones they would shade themselves
             context_->raster(cutout ? cull_none_ : cull_front_);
@@ -557,7 +559,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         }
         const bool torn = (pass == PassLit || pass == PassOpen) && (d.sheet >= 0 || ((hair_by_sample || m.strand) && o.maps & kHair)) && cutout && o.maps & MapColor;
         const bool swift = in_portrait_ && portrait_ && portrait_->swift;
-        relief = relief && !cutout && (pass == PassLit || pass == PassOpen || day);
+        relief = relief && !cutout && !backs && (pass == PassLit || pass == PassOpen || day);
         if (pass == PassOpen) context_->pixel_shader(torn ? ps_many_torn_ : cutout ? ps_many_cut_ : relief ? ps_many_relief_cut_ : nullptr);
         else if (torn) context_->pixel_shader(swift ? ps_many_cloth_ : ps_cloth_);
         else if (relief) context_->pixel_shader(pass == PassFirst ? sunny_.relief_cut : day ? sunny_.lit_relief : swift ? ps_many_relief_ : ps_lit_relief_);
@@ -567,6 +569,26 @@ void Renderer::draw_model(unsigned pass, const View& view) {
         if ((torn || relief) && pass == PassLit) context_->pixel_shader(swift ? ps_many_ : ps_lit_);
         if (relief && pass == PassDay) context_->pixel_shader(sunny_.lit);
     }
+}
+
+void Renderer::draw_backs(const View& view, int width, int height, bool day) {
+    if (!(view.maps & MapHeight) || std::none_of(model_.materials.begin(), model_.materials.end(), [](const auto& m) { return m.relief.height >= 0; })) return;
+    context_->no_resources(27, 1);
+    if (width > backs_width_ || height > backs_height_) {
+        backs_width_ = std::max(width, backs_width_), backs_height_ = std::max(height, backs_height_);
+        backs_ = device_->texture(picture_of(backs_width_, backs_height_, gpu::Format::D32Float, gpu::Usage::DepthStencil | gpu::Usage::ShaderResource, "the backs under a relief"));
+        backs_dsv_ = device_->view(backs_, gpu::Usage::DepthStencil);
+        backs_srv_ = device_->view(backs_, gpu::Usage::ShaderResource);
+    }
+    context_->viewport(width, height);
+    context_->targets(nullptr, backs_dsv_);
+    context_->clear_depth(backs_dsv_);
+    context_->blend(opaque_);
+    context_->depth(depth_on_);
+    context_->pixel_shader(nullptr);
+    draw_model(day ? PassDayBacks : PassBacks, view);
+    context_->no_targets();
+    context_->resources(27, {backs_srv_});
 }
 
 void Renderer::fill(gpu::Shader* shader, const Target& to, gpu::View* from, int width, int height, const gpu::Blend& blend) {
@@ -859,13 +881,14 @@ gpu::View* Renderer::draw(const View& view, int full_width, int full_height, flo
         const bool under = lit && spreads(view);
         if (under) f.skin_spread = {half * 2 / height, XMVectorGetX(XMVector3Dot(target, XMLoadFloat3(&back))), 1, 0};
         context_->write(frame_, &f, sizeof f);
+        if (lit) draw_backs(view, width, height);
         if (under) {
             draw_under(view, canvas, width, height, moments_.srv);
             lap("skin");
-            context_->viewport(width, height);
-            context_->targets(canvas.color.rtv, canvas.dsv);
-            context_->resources(23, {canvas.under.srv});
         }
+        context_->viewport(width, height);
+        context_->targets(canvas.color.rtv, canvas.dsv);
+        if (under) context_->resources(23, {canvas.under.srv});
 
         context_->blend(opaque_);
         context_->depth(depth_on_);

@@ -4,6 +4,8 @@
 #ifndef RELIEF_HLSLI
 #define RELIEF_HLSLI
 BOUND Texture2D heightMap SLOT(19);
+BOUND Texture2D reliefBacks SLOT(27);             // the depth of the nearest back faces of all that has relief, drawn before it with the same camera (Renderer::draw_backs)
+static const float RELIEF_EDGE = .45;             // only what is seen flatter than this can be cut away: a fin that is thinner than the relief is deep stays whole
 static const float RELIEF_SLOPE = 1. / 16;        // a flatter look than this is not followed, or one step would be a whole scale
 static const float RELIEF_SOFT = .01;             // of the depth: the least softness of a shadow
 static const uint RELIEF_ROUNDS = 3, RELIEF_SHADE = 16;
@@ -20,10 +22,38 @@ float2 uv_of_mesh(float2 uv) { if (relieved) return uv_flat; return uv; }
 
 float relief_depth(float2 uv, float lod) { return (1 - saturate(heightMap.SampleLevel(aniso, uv, lod)[reliefOf.x & 3])) * relief_deep; }
 
-// Where the look from `v` meets the relief. false: it leaves the surface again before it meets anything, and the pixel belongs to what lies behind.
-bool relief_met(float3 at, float3 normal, float3 v, inout float2 uv) {
+// How far the look goes from there through the body until it comes out of its back, in centimetres; below 0: nothing says that it comes out. The bend of the surface alone cannot tell it: over a fold
+// the smoothed normal turns away at once, and a hollow body would be open there.
+float relief_through(float3 at, float3 v, float2 pixel) {
+    const int3 p = int3(pixel, 0);
+    float back = reliefBacks.Load(p).x, wide = .05;
+    if (back >= 1) {      // a pixel that the outline only touches: its middle lies beside the body
+        back = min(min(reliefBacks.Load(p, int2(1, 0)).x, reliefBacks.Load(p, int2(-1, 0)).x), min(reliefBacks.Load(p, int2(0, 1)).x, reliefBacks.Load(p, int2(0, -1)).x));
+        wide = 1;
+    }
+    if (back <= 0 || back >= 1) return -1;
+    const float4 from = mul(float4(at, 1), viewProj), to = mul(float4(-v, 0), viewProj);
+    const float way = (back * from.w - from.z) / (to.z - back * to.w) * 100;
+    return way > -wide * relief_deep ? max(way, 1e-3) : -1;
+}
+// Whether the outline of the body lies no further from here than `reach` pixels: there is no back there. Only so near may a look leave: a normal that is smoothed over the rim of a plate says "outline"
+// in the middle of the body too. `place` is this pixel in the picture (-1 to 1), `pixel` how far the next one is.
+bool relief_outline(float2 screen, float reach, float2 place, float2 pixel) {
+    static const float2 ways[8] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {.7071, .7071}, {-.7071, .7071}, {.7071, -.7071}, {-.7071, -.7071}};
+    bool found = false;
+    [unroll] for (uint i = 0; i < 8; ++i) {
+        const float2 by = round(ways[i] * max(reach, 1));
+        found = found || (all(abs(place + by * pixel) < 1) && reliefBacks.Load(int3(screen + by, 0)).x >= 1);      // beside the picture nothing is known
+    }
+    return found;
+}
+
+// Where the look from `v` meets the relief. false: it leaves the body again before it meets anything, and the pixel belongs to what lies behind.
+bool relief_met(float3 at, float3 normal, float3 v, float2 screen, inout float2 uv) {
     const float3 x = ddx(at) * 100, y = ddy(at) * 100, nx = ddx(normal), ny = ddy(normal);
     uv_dx = ddx(uv); uv_dy = ddy(uv); uv_flat = uv;
+    const float4 seen = mul(float4(at, 1), viewProj);
+    const float2 place = seen.xy / seen.w, next = float2(ddx(place.x), ddy(place.y));
     relief_lod = heightMap.CalculateLevelOfDetail(aniso, uv);
     relief_uv = uv; relief_under = 0; relief_u = relief_v = 0; relief_size = 1; relief_normal = normal;
     const float pixel = min(length(x), length(y));
@@ -36,10 +66,12 @@ bool relief_met(float3 at, float3 normal, float3 v, inout float2 uv) {
     const float facing = dot(normal, v), slope = max(facing, RELIEF_SLOPE);
     const float3 aside = v - normal * facing;
     const float2 run = -float2(dot(v, relief_u), dot(v, relief_v));
-    const float bend = dot(nx * dot(aside, r1) + ny * dot(aside, r2), aside) / det;       // of the surface along the look: a round body falls away under it
-    const float reach = slope * slope - 2 * bend * relief_deep;
-    const bool leaves = reach < 0;
-    const float end = leaves ? 2 * slope / bend : 2 * relief_deep / (slope + sqrt(max(reach, 0)));
+    // The surface along the look: a round body falls away under it, and the look comes out again where the back of the body is. Where it does not, the bend that is measured here counts only as far as
+    // the look still reaches the bottom of the relief.
+    const float through = relief_through(at, v, screen);
+    const bool leaves = through > 0 && facing < RELIEF_EDGE && through * slope < 4 * relief_deep && relief_outline(screen, relief_deep / pixel, place, next);
+    const float bend = leaves ? 2 * slope / through : min(dot(nx * dot(aside, r1) + ny * dot(aside, r2), aside) / det, slope * slope / (2 * relief_deep));
+    const float end = leaves ? through : 2 * relief_deep / (slope + sqrt(max(slope * slope - 2 * bend * relief_deep, 0)));
     uint width, height, levels;
     heightMap.GetDimensions(0, width, height, levels);
     relief_size = float2(width, height) * exp2(-relief_lod);

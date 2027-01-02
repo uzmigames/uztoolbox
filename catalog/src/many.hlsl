@@ -210,12 +210,12 @@ float4 PSMany(Lit i, bool front : SV_IsFrontFace) : SV_Target {
 }
 // The depth of all this alone, before it is lit: the same places, cut and torn the same.
 void PSManyCut(Lit i) { if (maps & MAP_COLOR) clip(baseMap.Sample(aniso, i.uv).a * baseColor.a - alphaCutoff); }
-void PSManyReliefCut(Lit i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), viewDir, i.uv) && front) discard; }
-float4 PSManyRelief(Lit i, bool front : SV_IsFrontFace) : SV_Target {      // PSLitRelief of shaders.hlsl; what the relief cuts away the depth has cut already
+void PSManyReliefCut(Lit i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), viewDir, i.clip.xy, i.uv) && front) discard; }
+float4 PSManyRelief(Lit i, bool front : SV_IsFrontFace) : SV_Target {      // PSLitRelief of shaders.hlsl
     const float2 flat_ = i.uv;
     relieved = true;
-    relief_met(i.at, normalize(i.normal), viewDir, i.uv);
-    if (!front) i.uv = flat_;
+    const bool met = relief_met(i.at, normalize(i.normal), viewDir, i.clip.xy, i.uv);
+    if (!front) i.uv = flat_; else if (!met) discard;      // where the depth is empty this would be drawn all the same
     return PSMany(i, front);
 }
 uint torn_at(Lit i) {

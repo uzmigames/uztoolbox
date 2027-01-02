@@ -426,12 +426,12 @@ float grows(float2 p) {   // 0 bare earth, 1 thick grass
 
 float3 grass_tint(float broad) { return lerp(float3(1.12, .98, .80), float3(.74, .86, .72), saturate(broad * 1.8 - .4)); }
 
-void PSDayReliefCut(Stood i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.uv) && front) discard; }
-float4 PSDayRelief(Stood i, bool front : SV_IsFrontFace) : SV_Target {      // relief.hlsli; what it cuts away the depth has cut already
+void PSDayReliefCut(Stood i, bool front : SV_IsFrontFace) { if (!relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.clip.xy, i.uv) && front) discard; }
+float4 PSDayRelief(Stood i, bool front : SV_IsFrontFace) : SV_Target {      // relief.hlsli
     const float2 flat_ = i.uv;
     relieved = true;
-    relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.uv);
-    if (!front) i.uv = flat_;
+    const bool met = relief_met(i.at, normalize(i.normal), normalize(eye - i.at), i.clip.xy, i.uv);
+    if (!front) i.uv = flat_; else if (!met) discard;      // where the depth is empty this would be drawn all the same
     return PSDay(i, front);
 }
 float4 PSGround(Lies i) : SV_Target {

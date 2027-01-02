@@ -235,6 +235,7 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     f.lamp = {1, 0, 1, studio->round};
     if (under) f.skin_spread = {half * 2 / height, XMVectorGetX(XMVector3Dot(seen, toward)), studio->flesh, 0};
     context_->write(frame_, &f, sizeof f);
+    draw_backs(view, width, height);
     if (under) draw_under(view, canvas, width, height, swift_->srv, ps_many_under_);
     lap("skin");
     const float nothing[4] = {};
@@ -343,6 +344,7 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
         f.view_dir = back;
         context_->write(frame_, &f, sizeof f);
         context_->no_resources(6, 1);
+        if (beside_dots_) draw_backs(view, width, height);
         context_->viewport(width, height);
         context_->targets(canvas.color.rtv, canvas.dsv);
         context_->clear(canvas.color.rtv, nothing);
@@ -406,6 +408,7 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
                 return;
             }
         }
+        draw_backs(view, width, height);
         if (under) draw_under(view, canvas, width, height, shadow_srv_);
         context_->viewport(width, height);
         context_->targets(canvas.color.rtv, canvas.dsv);
