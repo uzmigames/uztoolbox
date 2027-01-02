@@ -142,6 +142,8 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     const bool measure = begin_clock();
     context_->constants(0, {frame_, object_, swift_->panels});
     pose(view);
+    find_dotted(view);
+    const struct Guard { std::vector<char>& of; ~Guard() { of.clear(); } } guard{dotted_};   // only this picture is drawn so
     shadow_key_.w = -1;
 
     const auto& box = shown_box(view);
@@ -153,6 +155,7 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     const float across = std::min(radius * 2.6f, 2 * (half * std::hypot(aspect, 1.f) + .4f * radius));
     const XMVECTOR middle = across < radius * 2.6f ? seen : centre;
     const bool under = spreads(view);
+    const auto* level = dots_level(across);
 
     ManyData m{};
     int panels = 0, tiles = 0;
@@ -172,6 +175,7 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
         context_->viewport(static_cast<float>(x * ManyData::kTile), static_cast<float>(y * ManyData::kTile), static_cast<float>(ManyData::kTile), static_cast<float>(ManyData::kTile));
         if (pass == PassThin) context_->pixel_shader(nullptr);
         draw_model(pass, view);
+        if (pass == PassShadow) cast_dotted(level);
         return XMFLOAT2{static_cast<float>(x), static_cast<float>(y)};
     };
     for (const auto& l : studio->lamps) {
@@ -225,7 +229,7 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     XMStoreFloat4x4(&f.view_proj, XMMatrixLookToRH(seen + toward * reach, -toward, to_world(view.camera, 0, 1, 0)) * XMMatrixOrthographicRH(half * 2 * aspect, half * 2, 0, reach * 2));
     f.view_dir = back;
     f.normal_bias = across / ManyData::kTile * 1.2f;
-    f.shadow_bias = -.0012f / (radius * 7.9f);
+    f.shadow_bias = -std::max(.0012f, level && !dotted_.empty() ? level->mesh.away : 0) / (radius * 7.9f);
     f.gather = {1, studio->sheen, studio->blunt * studio->blunt, 1};
     f.bands = {studio->bands.x, studio->bands.y, studio->bands.z, studio->dye};
     f.lamp = {1, 0, 1, studio->round};
@@ -242,6 +246,13 @@ gpu::View* Renderer::draw_swift(const View& view, int full_width, int full_heigh
     context_->depth(depth_on_);
     draw_model(PassOpen, view);   // the nearest first: a lock has many hairs behind each other, and only what is seen is worth all lamps
     lap("depth");
+    if (!dotted_.empty()) {
+        draw_dots(view, canvas.dsv, f.view_proj, width, height);
+        lap("dots");
+        context_->resources(6, {swift_->srv});
+        fill(ps_dots_moving_, canvas.color, dots_->srv, width, height);
+        context_->targets(canvas.color.rtv, canvas.dsv);
+    }
     if (under) context_->resources(23, {canvas.under.srv});
     context_->depth(depth_read_);
     context_->pixel_shader(ps_many_);
@@ -299,6 +310,9 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
     context_->constants(0, {frame_, object_});
     pose(view);
     shadow_key_.w = -1;   // the shadow of the every-day studio is gone after this
+    find_dotted(view);
+    const struct Guard { std::vector<char>& of; ~Guard() { of.clear(); } } guard{dotted_};
+    const bool dotted = !dotted_.empty();
 
     const auto& box = shown_box(view);
     const float radius = std::max({box.hi.x - box.lo.x, box.hi.y - box.lo.y, box.hi.z - box.lo.z, 1e-3f}) / 2;
@@ -322,6 +336,22 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
     p.changed = studio_changed;
     int all = 0;
     for (const auto& l : studio->lamps) all += l.count;
+    const auto moved = [&](const XMFLOAT2& jitter) { return camera * XMMatrixTranslation((jitter.x - .5f) * 2 / width, (jitter.y - .5f) * 2 / height, 0); };
+    const auto put_dots = [&] {   // once for all lamps of a round, with what stands beside them for its depth
+        FrameData f{};
+        XMStoreFloat4x4(&f.view_proj, moved(even(p.rounds)));
+        f.view_dir = back;
+        context_->write(frame_, &f, sizeof f);
+        context_->no_resources(6, 1);
+        context_->viewport(width, height);
+        context_->targets(canvas.color.rtv, canvas.dsv);
+        context_->clear(canvas.color.rtv, nothing);
+        context_->clear_depth(canvas.dsv);
+        context_->blend(opaque_);
+        context_->depth(depth_on_);
+        if (beside_dots_) draw_model(PassOpen, view);
+        draw_dots(view, canvas.dsv, f.view_proj, width, height);
+    };
     int at = 0;   // of the lamps of this round
     const auto one = [&](const XMVECTOR& way, float strength, const XMFLOAT3& colour, float share, float round, float shine, float blunt, float hair, float rest, float window) {   // one small lamp, or the light that comes from everywhere (strength 0)
         FrameData f{};
@@ -339,6 +369,7 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
         context_->clear_depth(shadow_dsv_);
         context_->viewport(kShadowSize, kShadowSize);
         draw_model(PassShadow, view);
+        if (strength * rest > 0) cast_dotted(nullptr);
         if (under) {
             thin_map();
             context_->targets(nullptr, thin_dsv_);
@@ -346,8 +377,7 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
             context_->pixel_shader(nullptr);
             draw_model(PassThin, view);
         }
-        const auto jitter = even(p.rounds * (all + 1) + at);
-        XMStoreFloat4x4(&f.view_proj, camera * XMMatrixTranslation((jitter.x - .5f) * 2 / width, (jitter.y - .5f) * 2 / height, 0));
+        XMStoreFloat4x4(&f.view_proj, moved(even(dotted ? p.rounds : p.rounds * (all + 1) + at)));
         f.light = light;
         XMStoreFloat3(&f.key_dir, way);
         f.key = strength * rest;
@@ -361,14 +391,29 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
         f.bands = {studio->bands.x, studio->bands.y, studio->bands.z, studio->dye};
         if (under) f.skin_spread = {half * 2 / height, XMVectorGetX(XMVector3Dot(seen, toward)), studio->flesh, 0};
         context_->write(frame_, &f, sizeof f);
+        ObjectData o;
+        o.line = {colour.x, colour.y, colour.z, share};
+        if (dotted) {
+            context_->no_targets();
+            context_->write(object_, &o, sizeof o);
+            context_->resources(6, {shadow_srv_});
+            fill(ps_dots_still_, p.sum, dots_->srv, width, height, more_);
+            if (!beside_dots_) {
+                context_->no_resources(0, 8);
+                context_->no_targets();
+                context_->flush();
+                ++at;
+                return;
+            }
+        }
         if (under) draw_under(view, canvas, width, height, shadow_srv_);
         context_->viewport(width, height);
         context_->targets(canvas.color.rtv, canvas.dsv);
         context_->clear(canvas.color.rtv, nothing);
-        context_->clear_depth(canvas.dsv);
+        if (!dotted) context_->clear_depth(canvas.dsv);
         if (under) context_->resources(23, {canvas.under.srv});
         context_->blend(opaque_);
-        context_->depth(depth_on_);
+        context_->depth(dotted ? depth_read_ : depth_on_);
         context_->pixel_shader(ps_lit_);
         context_->resources(6, {shadow_srv_});
         draw_model(PassLit, view);
@@ -376,8 +421,6 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
         context_->no_resources(0, 8);
         context_->no_targets();
         context_->resolve(canvas.shown.texture, canvas.color.texture);
-        ObjectData o;
-        o.line = {colour.x, colour.y, colour.z, share};
         context_->write(object_, &o, sizeof o);
         fill(ps_gather_, p.sum, canvas.shown.srv, width, height, more_);
         context_->flush();
@@ -386,6 +429,7 @@ gpu::View* Renderer::draw_studio(const View& view, int width, int height) {
     const float share = 1.f / (all + 1);
     for (int left = studio_step > 0 ? studio_step : studio->rounds; left > 0 && p.rounds < studio->rounds; --left, ++p.rounds) {
         at = 0;
+        if (dotted) put_dots();
         for (const auto& l : studio->lamps) {
             const XMVECTOR to = XMVector3Normalize(XMLoadFloat3(&l.at)), right = XMVector3Normalize(XMVector3Cross(XMVectorSet(0, 1, 0, 0), to)), high = XMVector3Cross(to, right);
             for (int i = 0; i < l.count; ++i) {

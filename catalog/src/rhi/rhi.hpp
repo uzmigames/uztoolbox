@@ -26,7 +26,7 @@ enum class RHIBackend : uint8_t { DX12, DX11, Vulkan };
 
 enum class RHIFormat : uint8_t {
     Unknown, R8Unorm, RG8Unorm, RGBA8Unorm, RGBA8Srgb, RG16Float, RGBA16Float, R32Float, RG32Float, RGB32Float, RGBA32Float, D16Unorm, D32Float,
-    RG16Unorm, RGBA16Unorm, RGBA16Snorm, RGBA16Uint, RGBA8Uint, RG11B10Float, R32Sint,   // +
+    RG16Unorm, RGBA16Unorm, RGBA16Snorm, RGBA16Uint, RGBA8Uint, RG11B10Float, R32Sint, RGBA32Uint,   // +
 };
 constexpr uint32_t BytesPerTexel(RHIFormat f) {
     switch (f) {
@@ -34,7 +34,7 @@ constexpr uint32_t BytesPerTexel(RHIFormat f) {
         case RHIFormat::RG8Unorm: case RHIFormat::D16Unorm: return 2;
         case RHIFormat::RGBA16Float: case RHIFormat::RG32Float: case RHIFormat::RGBA16Unorm: case RHIFormat::RGBA16Snorm: case RHIFormat::RGBA16Uint: return 8;
         case RHIFormat::RGB32Float: return 12;
-        case RHIFormat::RGBA32Float: return 16;
+        case RHIFormat::RGBA32Float: case RHIFormat::RGBA32Uint: return 16;
         case RHIFormat::Unknown: return 0;
         default: return 4;
     }

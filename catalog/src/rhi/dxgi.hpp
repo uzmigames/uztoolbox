@@ -32,6 +32,7 @@ constexpr DXGI_FORMAT ToDxgi(RHIFormat f) {
         case RHIFormat::RGBA8Uint: return DXGI_FORMAT_R8G8B8A8_UINT;
         case RHIFormat::RG11B10Float: return DXGI_FORMAT_R11G11B10_FLOAT;
         case RHIFormat::R32Sint: return DXGI_FORMAT_R32_SINT;
+        case RHIFormat::RGBA32Uint: return DXGI_FORMAT_R32G32B32A32_UINT;
         default: return DXGI_FORMAT_UNKNOWN;
     }
 }

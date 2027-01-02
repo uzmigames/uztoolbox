@@ -24,7 +24,7 @@
 //                                                        seconds on the first model and again on it at the end
 //   UzCatalog --hidden-run S --report out.json [--mode M] [--size WxH] [--clip NAME] [--eye yaw,pitch,zoom[,x,y,z]] [--tour]  the window loop without showing it (--model "FIRST>SECOND": the second one after the first): frames, CPU and what held up the drawing, playing/idle/minimised;
 //                                                        the tour goes on with a sign that turns, a list that is read again, other models and the pictures of their steps
-//   UzCatalog --bench N --report out.json [as for a picture]     no window: what a picture of that view costs on the processor and on the card, over N of them while the camera turns
+//   UzCatalog --bench N --report out.json [as for a picture]     no window: what a picture of that view costs on the processor and on the card, over N of them while the camera turns; --last FILE.png: the last of them, as it is in motion
 //   UzCatalog --restless N [--seed S] [--filter WORDS]   no window: N steps through whatever there is, in any order
 //   UzCatalog --hidden-run S --report out.json --record FILE.mp4 [--seconds N] --mode cinematic --model ID [--clip NAME] [--eye ...] [--upscale quality]   without showing it: the camera goes round, first
 //             unrecorded, then a film of it is taken; the report has the time of a picture in both, and what the film is
@@ -70,7 +70,7 @@ struct Arguments {
 };
 
 Arguments parse(const std::vector<std::string>& list) {
-    static const std::set<std::string> valued{"cloth-motion", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "after", "trace", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
+    static const std::set<std::string> valued{"cloth-motion", "dots", "last", "legs", "hologram", "hologram-next", "hologram-time", "hologram-film", "wear", "hue", "dye", "pick", "try", "adjust", "move", "at-work", "to-see", "words", "blocks", "hide", "only", "click", "soon", "effect", "effect-at", "effect-time", "studio", "root", "from", "model", "screenshot", "size", "mode", "side", "clip", "time", "off", "texture", "filter", "order", "switches", "report", "record", "seconds", "older", "hold", "hidden-run", "lod", "tab", "step", "object", "area", "upscale", "scaling", "shot", "edit", "look", "light", "sun", "eye", "moves", "keys", "film", "set", "cloth", "wind", "every", "restless", "after", "trace", "seed", "crash-test", "fell", "process", "thread", "pointers", "bench", "backend", "skin-light", "skin-spread", "skin-all", "hair-cut", "animations", "ground", "live", "mount", "weapon", "offhand", "outfit", "body", "list", "slot", "agent-say", "agent-program", "agent-mode"},
         plain{"again", "ui", "door", "skeleton", "grid", "backdrop", "check", "root-motion", "moving", "tour", "card-debug", "card-validate", "controlled", "aside", "fit"};
     Arguments out;
     for (std::size_t i = 1; i < list.size(); ++i) {
@@ -228,6 +228,7 @@ int bench_of(App& app, const Arguments& a, int width, int height, bool clocked, 
     if (const auto* e = app.renderer().effect) out["effect"] = {{"card_ms", e->usual_ms().first}, {"wait_ms", e->usual_ms().second}};
     if (const auto* m = app.renderer().model()) out["triangles"] = m->triangles();
     std::ofstream(wide(a.get("report"))) << out.dump(1);
+    if (a.has("last")) write_png(wide(a.get("last")), app.renderer().read_back(app.renderer().drawn()));
     return 0;
 }
 
@@ -405,6 +406,8 @@ int screenshot(App& app, const Arguments& a) {
         if (a.has("bench")) {
             const float length = model && shot.clip >= 0 ? model->clips[shot.clip].duration : 0;
             r.studio_moves = true;
+            r.draw(shot, width, height, scale);
+            r.finish_dots();
             return bench_of(app, a, width, height, true, [&](int) {
                 shot.camera.yaw += .01f;
                 if (length > 0) {
@@ -651,6 +654,7 @@ int start(const std::vector<std::string>& list) {
         if (a.has("list") && !std::filesystem::is_regular_file(root / App::index_file)) throw std::runtime_error("--list: no such file, " + a.get("list"));
         if (a.has("backend")) Renderer::wanted.backend = choose<uz::RHIBackend>(a.get("backend"), kBackends);
         Renderer::skin_in_studio = choose<bool>(a.get("skin-light", "on"), {{"on", true}, {"off", false}});
+        Renderer::dots = choose<bool>(a.get("dots", "on"), {{"on", true}, {"off", false}});
         Renderer::skin_spreads = choose<bool>(a.get("skin-spread", "on"), {{"on", true}, {"off", false}});
         Renderer::skin_of_all = choose<bool>(a.get("skin-all", "off"), {{"on", true}, {"off", false}});
         Renderer::hair_by_sample = choose<bool>(a.get("hair-cut", "pixel"), {{"sample", true}, {"pixel", false}});

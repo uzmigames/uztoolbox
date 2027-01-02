@@ -80,6 +80,7 @@ endfunction()
 shaders(shaders.hlsl READS src/relief.hlsli src/tiling.hlsli src/hue.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli ENTRIES VSLit VSDepth VSScreen VSFloor VSLine VSUv VSPicture
     PSLit PSLitRelief PSCloth PSCutout PSContact PSMomentsV PSMomentsH PSBlur PSFloor PSLine PSPicture PSPictureUi PSDepth PSUnder PSSpread PSStudio PSPortrait PSPortraitShares PSFade)
 shaders(many.hlsl READS src/shaders.hlsl src/relief.hlsli src/tiling.hlsli src/hue.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli ENTRIES PSMany PSManyCloth PSManyUnder PSManyTorn PSManyCut PSManyRelief PSManyReliefCut)
+shaders(dots.hlsl READS src/many.hlsl src/shaders.hlsl src/relief.hlsli src/tiling.hlsli src/hue.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli ENTRIES PSDot PSDotsMoving PSDotsStill VSPlace)
 shaders(stage.hlsl ENTRIES VSSet PSSet PSSetCut VSWhole PSLens PSBright PSHalve PSDouble PSFinish VSCast VSCastCut PSCastCut PSOpen CSGather CSBounce CSForget CSSoak PSRound PSSmaller PSRough PSPick PSAir)
 shaders(render.hlsl READS src/shaders.hlsl src/relief.hlsli src/tiling.hlsli src/hue.hlsli src/skin.hlsli src/eye.hlsli src/hair.hlsli src/leaf.hlsli
     ENTRIES VSDay VSGround VSGrass VSSky PSDayCut PSDay PSDayRelief PSDayReliefCut PSGround PSGrass PSSky PSAverage PSGlare PSGlareWide PSDevelop)
@@ -134,7 +135,7 @@ else()
 endif()
 add_custom_target(catalog_version COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" -P "${CMAKE_CURRENT_SOURCE_DIR}/version.cmake"
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.h" VERBATIM)
-add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/tailor.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/paint_live.cpp src/stage_light.cpp
+add_library(catalog_core STATIC ${OF_THE_SYSTEM} src/system.cpp src/gpu.cpp src/fall.cpp src/library.cpp src/now.cpp src/model.cpp src/cloth.cpp src/hues.cpp src/tailor.cpp src/renderer.cpp src/renderer_day.cpp src/renderer_studio.cpp src/renderer_dots.cpp src/coarse.cpp src/renderer_photo.cpp src/sound.cpp src/stage.cpp src/live.cpp src/paint_live.cpp src/stage_light.cpp
     src/recorder.cpp src/vfx.cpp src/hologram.cpp src/making.cpp src/arena.cpp src/bench.cpp src/blockout.cpp src/figure.cpp src/arms.cpp src/carry.cpp src/handover.cpp src/wardrobe.cpp src/garment.cpp src/rein.cpp src/hang.cpp src/motion.cpp src/play.cpp
     ${MESHOPT}/allocator.cpp ${MESHOPT}/simplifier.cpp ${SHADER_HEADERS})
 target_include_directories(catalog_core PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

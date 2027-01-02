@@ -1,6 +1,7 @@
 // The studio of the catalogue: one model on the card, drawn on request into a picture the window shows.
 #pragma once
 #include "cloth.hpp"
+#include "dots.hpp"
 #include "gpu.hpp"
 #include "pieces.hpp"
 
@@ -121,9 +122,13 @@ public:
     static inline bool skin_spreads = true;      // and light spreads in it; false: only its short form (skin.hlsli)
     static inline bool skin_of_all = false;      // the same for skin that is found by its colour ({"skin": 1}), the players: off until the owner has decided
     static inline bool hair_by_sample = false;   // hair, brows and lashes are cut at each sample of a pixel, as cloth is
+    static inline bool dots = true;              // a model of more than a million triangles is drawn once for a portrait, and the lamps light what is seen of it (renderer_dots.cpp); false: again for every lamp
+    static inline std::size_t dots_from = 1'000'000;   // so many triangles; below it nothing is won
+    bool by_dots() const { return by_dots_; }   // the last picture went that way
     static inline uz::RHIDeviceDesc wanted;   // the card and how to talk to it, of every Renderer that is made after it was set
     Renderer();
     ~Renderer();
+    void finish_dots();   // waits for the thread of dots_; for measuring and tests
     gpu::Device* device() const { return device_.get(); }
     gpu::Context* context() const { return context_; }
 
@@ -276,13 +281,18 @@ private:
     void thin_map();
     gpu::View* draw_studio(const View& view, int width, int height);
     gpu::View* draw_swift(const View& view, int width, int height, float scale);
+    void find_dotted(const View& view);
+    void begin_dots();
+    const Dots::Level* dots_level(float across) const;
+    void cast_dotted(const Dots::Level* level);
+    void draw_dots(const View& view, gpu::View* depth, const DirectX::XMFLOAT4X4& view_proj, int width, int height);
     void draw_uv(const View& view, int width, int height);
     void draw_lines(const std::vector<DirectX::XMFLOAT3>& points, const DirectX::XMFLOAT4& color);
     void fill(gpu::Shader* shader, const Target& to, gpu::View* from, int width, int height, const gpu::Blend& blend = {});
 
     std::unique_ptr<gpu::Device> device_;   // before all that lies on it
     gpu::Context* context_ = nullptr;
-    gpu::Ref<gpu::Shader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_;
+    gpu::Ref<gpu::Shader> vs_lit_, vs_depth_, vs_screen_, vs_floor_, vs_line_, vs_uv_, vs_picture_, vs_place_;
     gpu::Ref<gpu::Shader> ps_lit_, ps_cloth_, ps_cutout_, ps_contact_, ps_moments_v_, ps_moments_h_, ps_blur_, ps_floor_, ps_line_, ps_picture_, ps_picture_ui_, ps_depth_, ps_easu_, ps_rcas_, ps_under_, ps_spread_, ps_gather_, ps_portrait_, ps_portrait_shares_;
     gpu::Ref<gpu::Layout> mesh_layout_, line_layout_;
     gpu::Ref<gpu::Buffer> frame_, object_, vertices_, indices_, bones_, lines_, uv_edges_;
@@ -295,7 +305,7 @@ private:
     Target moments_, moments_temp_, contact_, contact_temp_;
     std::unique_ptr<Portrait> portrait_;
     std::unique_ptr<Swift> swift_;
-    gpu::Ref<gpu::Shader> ps_fade_, ps_many_, ps_many_cloth_, ps_many_under_, ps_many_torn_, ps_many_cut_, ps_lit_relief_, ps_many_relief_, ps_many_relief_cut_;
+    gpu::Ref<gpu::Shader> ps_fade_, ps_many_, ps_many_cloth_, ps_many_under_, ps_many_torn_, ps_many_cut_, ps_lit_relief_, ps_many_relief_, ps_many_relief_cut_, ps_dot_, ps_dots_moving_, ps_dots_still_;
     bool in_portrait_ = false;     // the last picture was one
     Canvas full_, small_;          // small_ is made with the first picture that moves
     Target enlarged_, large_;      // of FSR, before and after its sharpening
@@ -336,6 +346,10 @@ private:
     bool meadow_ = false;
     DayShaders sunny_;
     std::shared_ptr<PhotoShaders> photo_shaders_;
+    std::vector<char> dotted_;     // the draws of this picture that go through dots; empty outside of a portrait
+    bool beside_dots_ = false;     // and there are others
+    bool by_dots_ = false;         // stays when dotted_ is emptied after the picture
+    std::unique_ptr<Dots> dots_;   // the last: its thread reads the mesh and makes buffers
 };
 
 }  // namespace catalog

@@ -25,6 +25,9 @@
 #include "shaders/PSPortrait.hpp"
 #include "shaders/PSPortraitShares.hpp"
 #include "shaders/PSDepth.hpp"
+#include "shaders/PSDot.hpp"
+#include "shaders/PSDotsMoving.hpp"
+#include "shaders/PSDotsStill.hpp"
 #include "shaders/PSSpread.hpp"
 #include "shaders/PSStudio.hpp"
 #include "shaders/PSUnder.hpp"
@@ -34,6 +37,7 @@
 #include "shaders/VSLine.hpp"
 #include "shaders/VSLit.hpp"
 #include "shaders/VSPicture.hpp"
+#include "shaders/VSPlace.hpp"
 #include "shaders/VSScreen.hpp"
 #include "shaders/VSUv.hpp"
 
@@ -129,7 +133,7 @@ Renderer::Renderer() {
     SHADER(Pixel, ps_lit_, PSLit); SHADER(Pixel, ps_lit_relief_, PSLitRelief); SHADER(Pixel, ps_many_relief_, PSManyRelief); SHADER(Pixel, ps_many_relief_cut_, PSManyReliefCut); SHADER(Pixel, ps_cloth_, PSCloth); SHADER(Pixel, ps_cutout_, PSCutout); SHADER(Pixel, ps_contact_, PSContact);
     SHADER(Pixel, ps_moments_v_, PSMomentsV); SHADER(Pixel, ps_moments_h_, PSMomentsH); SHADER(Pixel, ps_blur_, PSBlur);
     SHADER(Pixel, ps_floor_, PSFloor); SHADER(Pixel, ps_line_, PSLine); SHADER(Pixel, ps_picture_, PSPicture); SHADER(Pixel, ps_picture_ui_, PSPictureUi); SHADER(Pixel, ps_depth_, PSDepth);
-    SHADER(Pixel, ps_fade_, PSFade); SHADER(Pixel, ps_many_, PSMany); SHADER(Pixel, ps_many_cloth_, PSManyCloth); SHADER(Pixel, ps_many_under_, PSManyUnder); SHADER(Pixel, ps_many_torn_, PSManyTorn); SHADER(Pixel, ps_many_cut_, PSManyCut);
+    SHADER(Pixel, ps_fade_, PSFade); SHADER(Pixel, ps_many_, PSMany); SHADER(Pixel, ps_many_cloth_, PSManyCloth); SHADER(Pixel, ps_many_under_, PSManyUnder); SHADER(Pixel, ps_many_torn_, PSManyTorn); SHADER(Pixel, ps_many_cut_, PSManyCut); SHADER(Pixel, ps_dot_, PSDot); SHADER(Pixel, ps_dots_moving_, PSDotsMoving); SHADER(Pixel, ps_dots_still_, PSDotsStill); SHADER(Vertex, vs_place_, VSPlace);
     SHADER(Pixel, ps_under_, PSUnder); SHADER(Pixel, ps_gather_, PSStudio); SHADER(Pixel, ps_portrait_, PSPortrait); SHADER(Pixel, ps_portrait_shares_, PSPortraitShares); SHADER(Pixel, ps_spread_, PSSpread); SHADER(Pixel, ps_easu_, PSEasu); SHADER(Pixel, ps_rcas_, PSRcas);
 #undef SHADER
     mesh_layout_ = device_->layout({{"POSITION", 0, gpu::Format::RGB32Float, offsetof(Vertex, position)}, {"NORMAL", 0, gpu::Format::RGB32Float, offsetof(Vertex, normal)},
@@ -204,6 +208,7 @@ void Renderer::dye(const std::vector<Dyeing>& materials) {
 Renderer::~Renderer() { fall::card_of(nullptr); }
 
 void Renderer::close() {
+    dots_.reset();
     loaded_ = timing_ = away_ = false;
     frame_ms_ = 0;
     wardrobe_.reset();
@@ -238,6 +243,7 @@ std::uint64_t Renderer::weight(const Model& model) {
 }
 
 void Renderer::give_way() {
+    dots_.reset();
     away_ = true;
     vertices_.reset(); indices_.reset();
     for (auto& map : maps_) map = {};
@@ -246,6 +252,7 @@ void Renderer::give_way() {
 }
 
 void Renderer::rest() {
+    dots_.reset();
     leave_day();
     away_ = true;
     vertices_.reset(); indices_.reset(); bones_.reset(); bones_view_.reset(); lines_.reset(); uv_edges_.reset();
@@ -281,6 +288,7 @@ std::optional<Renderer::Brought> Renderer::bring(Model& model) {
 static constexpr std::uint32_t kManyBones = 1024;
 
 void Renderer::upload_mesh(Brought* brought) {
+    dots_.reset();
     vertices_ = brought ? std::move(brought->vertices) : device_->buffer(model_.vertices.size() * sizeof(Vertex), uz::RHIBufferUsage::VertexBuffer, model_.vertices.data());
     indices_ = brought ? std::move(brought->indices) : device_->buffer(model_.indices.size() * 4, uz::RHIBufferUsage::IndexBuffer, model_.indices.data());
     wardrobe_ = model_.sheets.empty() ? nullptr : std::make_unique<Wardrobe>(model_);
@@ -298,6 +306,7 @@ void Renderer::upload_mesh(Brought* brought) {
 }
 
 void Renderer::show_level(Model&& level) {
+    dots_.reset();
     Mesh mesh = fit_level(std::move(level), model_);
     if (!whole_mesh_) whole_mesh_ = std::move(static_cast<Mesh&>(model_));
     static_cast<Mesh&>(model_) = std::move(mesh);
@@ -306,6 +315,7 @@ void Renderer::show_level(Model&& level) {
 
 void Renderer::show_whole() {
     if (!whole_mesh_) return;
+    dots_.reset();
     static_cast<Mesh&>(model_) = std::move(*whole_mesh_);
     whole_mesh_.reset();
     upload_mesh();
@@ -455,6 +465,7 @@ void Renderer::draw_model(unsigned pass, const View& view) {
     context_->resources(0, {bones_view_});
     for (const auto& d : model_.draws) {
         if ((view.only >= 0 && d.object != view.only) || left_out(view.hidden, model_, d)) continue;
+        if (!dotted_.empty() && dotted_[&d - model_.draws.data()] && (pass == PassLit || pass == PassOpen || pass == PassShadow)) continue;   // renderer_dots.cpp
         const auto& m = model_.materials[d.material];
         if ((pass == PassUnder || pass == PassThin) && (!lights_skin(m) || m.base < 0)) continue;
         if (m.blended ? pass != PassOver && pass != PassWire : pass == PassOver) continue;

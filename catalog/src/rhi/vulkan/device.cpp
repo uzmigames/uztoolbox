@@ -50,6 +50,7 @@ VkFormat ToVulkan(RHIFormat f) {
         case RHIFormat::RGBA8Uint: return VK_FORMAT_R8G8B8A8_UINT;
         case RHIFormat::RG11B10Float: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
         case RHIFormat::R32Sint: return VK_FORMAT_R32_SINT;
+        case RHIFormat::RGBA32Uint: return VK_FORMAT_R32G32B32A32_UINT;
         default: return VK_FORMAT_UNDEFINED;
     }
 }
@@ -1179,7 +1180,8 @@ void CommandList::ClearRenderTarget(RHIViewHandle view, const float color[4]) {
     Finish();
     if (color_.view != view) ClearColor();
     color_.view = view;
-    const bool whole = d.textures[d.views[view].texture].desc.format == RHIFormat::R32Sint;   // the only target without a fraction
+    const auto format = d.textures[d.views[view].texture].desc.format;
+    const bool whole = format == RHIFormat::R32Sint || format == RHIFormat::RGBA32Uint;   // the targets without a fraction
     for (int i = 0; i < 4; ++i) if (whole) color_.to.color.int32[i] = static_cast<int32_t>(color[i]); else color_.to.color.float32[i] = color[i];
 }
 void CommandList::ClearDepthStencil(RHIViewHandle view, float depth) {
