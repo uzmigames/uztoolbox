@@ -63,8 +63,9 @@ Picture reduced(const Picture& p, int x, int y, int width, int height, int to_wi
 
 struct Release { void operator()(void* p) const { std::free(p); } };
 
-Picture whole_picture(const std::uint8_t* bytes, std::size_t size, bool wide = false) {   // wide: 16 bits for each channel
-    static constexpr std::uint8_t kPng[] = {0x89, 'P', 'N', 'G'}, kJpeg[] = {0xff, 0xd8, 0xff};
+constexpr std::uint8_t kPng[] = {0x89, 'P', 'N', 'G'}, kJpeg[] = {0xff, 0xd8, 0xff};
+
+Picture whole_picture(const std::uint8_t* bytes, std::size_t size) {
     const auto begins = [&](const auto& with) { return size >= sizeof with && !std::memcmp(bytes, with, sizeof with); };
     wuffs_base__image_decoder::unique_ptr decoder;
     if (begins(kPng)) decoder = wuffs_png__decoder::alloc_as__wuffs_base__image_decoder();
@@ -76,8 +77,8 @@ Picture whole_picture(const std::uint8_t* bytes, std::size_t size, bool wide = f
     check(!decoder->decode_image_config(&head, &from).is_ok(), "no image in the file");
     const std::uint32_t width = head.pixcfg.width(), height = head.pixcfg.height();
     if (!width || !height || width > 16384 || height > 16384) throw std::runtime_error("Picture: size out of range");
-    Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t{width} * height * (wide ? 8 : 4))};
-    head.pixcfg.set(wide ? WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL_4X16LE : WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
+    Picture out{static_cast<int>(width), static_cast<int>(height), std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
+    head.pixcfg.set(WUFFS_BASE__PIXEL_FORMAT__RGBA_NONPREMUL, WUFFS_BASE__PIXEL_SUBSAMPLING__NONE, width, height);
     wuffs_base__pixel_buffer pixels{};
     check(!pixels.set_from_slice(&head.pixcfg, wuffs_base__make_slice_u8(out.rgba.data(), out.rgba.size())).is_ok(), "unsupported pixels");
     const auto room = static_cast<std::size_t>(decoder->workbuf_len().max_incl);
@@ -113,11 +114,29 @@ Picture read_picture(const std::filesystem::path& file, int side, Cut cut) {
 
 Picture read_picture(const std::uint8_t* bytes, std::size_t size) { return decode(bytes, size, 0, Cut::Whole); }
 
+// Wuffs widens no picture of 8 bits to 16, so spng reads the PNG; a JPEG has 8 bits and is widened here.
 Picture read_height(const std::uint8_t* bytes, std::size_t size, int channel) {
-    const Picture four = whole_picture(bytes, size, true);
-    Picture out{four.width, four.height, std::vector<std::uint8_t>(four.rgba.size() / 2)};
-    for (std::size_t i = 0; i < out.rgba.size() / 4; ++i)
-        for (const int at : {0, 2}) std::memcpy(&out.rgba[i * 4 + at], &four.rgba[i * 8 + channel * 2], 2);
+    Picture out{};
+    std::vector<std::uint16_t> four;
+    if (size >= sizeof kPng && !std::memcmp(bytes, kPng, sizeof kPng)) {
+        const Context ctx(spng_ctx_new(0), spng_ctx_free);
+        if (!ctx) throw std::bad_alloc();
+        check(spng_set_png_buffer(ctx.get(), bytes, size), "no image in the file");
+        spng_ihdr head{};
+        check(spng_get_ihdr(ctx.get(), &head), "no image in the file");
+        if (!head.width || !head.height || head.width > 16384 || head.height > 16384) throw std::runtime_error("Picture: size out of range");
+        out.width = static_cast<int>(head.width), out.height = static_cast<int>(head.height);
+        four.resize(std::size_t{head.width} * head.height * 4);
+        check(spng_decode_image(ctx.get(), four.data(), four.size() * 2, SPNG_FMT_RGBA16, SPNG_DECODE_TRNS), "cannot decode");
+    } else {
+        const Picture eight = whole_picture(bytes, size);
+        out.width = eight.width, out.height = eight.height;
+        four.resize(eight.rgba.size());
+        for (std::size_t i = 0; i < four.size(); ++i) four[i] = static_cast<std::uint16_t>(eight.rgba[i] * 257);
+    }
+    out.rgba.resize(four.size());
+    for (std::size_t i = 0; i < four.size() / 4; ++i)
+        for (const int at : {0, 2}) std::memcpy(&out.rgba[i * 4 + at], &four[i * 4 + channel], 2);
     return out;
 }
 

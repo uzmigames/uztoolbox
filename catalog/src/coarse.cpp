@@ -46,7 +46,7 @@ private:
 Coarse coarser(const Mesh& mesh, const std::vector<float>& scales, float cell, const std::atomic<bool>& stop) {
     Coarse out;
     out.parts.resize(mesh.draws.size());
-    std::vector<float> aways;
+    std::vector<float> offsets;
     std::vector<std::uint32_t> whose;
     std::vector<XMFLOAT3> sums;
     std::vector<std::uint32_t> many;
@@ -94,12 +94,12 @@ Coarse coarser(const Mesh& mesh, const std::vector<float>& scales, float cell, c
             const auto& m = out.places[part.base + whose[v]];
             const auto& p = vertices[v].position;
             const auto& up = vertices[v].normal;
-            aways.push_back(std::abs((p.x - m.x) * up.x + (p.y - m.y) * up.y + (p.z - m.z) * up.z) * scales[n]);
+            offsets.push_back(std::abs((p.x - m.x) * up.x + (p.y - m.y) * up.y + (p.z - m.z) * up.z) * scales[n]);
         }
     }
-    if (!aways.empty()) {
-        const auto at = aways.begin() + static_cast<std::ptrdiff_t>(aways.size() * 99 / 100);
-        std::nth_element(aways.begin(), at, aways.end());
+    if (!offsets.empty()) {
+        const auto at = offsets.begin() + static_cast<std::ptrdiff_t>(offsets.size() * 99 / 100);
+        std::nth_element(offsets.begin(), at, offsets.end());
         out.away = *at;
     }
     return out;

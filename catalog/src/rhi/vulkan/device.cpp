@@ -477,6 +477,7 @@ Device::Device(const RHIDeviceDesc& desc) : onError(desc.onError) {
     VkPhysicalDeviceFeatures2 f{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &f11};
     f.features.samplerAnisotropy = f.features.fillModeNonSolid = f.features.depthClamp = f.features.tessellationShader = f.features.fragmentStoresAndAtomics = f.features.shaderStorageImageWriteWithoutFormat = VK_TRUE;
     f.features.wideLines = can.features.wideLines;
+    f.features.sampleRateShading = can.features.sampleRateShading;   // PSDotsMoving works at each sample
     if (desc.validate) f.features.shaderInt64 = f.features.vertexPipelineStoresAndAtomics = f12.bufferDeviceAddress = f12.vulkanMemoryModel = f12.vulkanMemoryModelDeviceScope = VK_TRUE;   // the layer itself needs them
     constexpr float priority = 1;
     const VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, family, 1, &priority};
