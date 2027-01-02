@@ -63,6 +63,14 @@ struct LengthReport {
     std::size_t held{}, solved{};  // places that all these hold; places that were free to go
     std::size_t needles{};         // places at triangles so thin that their bending counts less, or not at all
     std::size_t factor_bytes{};    // the memory of the solver
+    double error{};                // metres, in the mean at most, by what the solver left of the equations
+    std::size_t thin_places{};     // round which the surface closes within 1.7 lengths, with the skin round them: they would melt and are held
+    struct Thin {
+        fbx::Double3 at;
+        double girth;  // the least of it, metres
+        std::size_t places;
+    };
+    std::vector<Thin> thin;        // the stretches of them, the largest first
 };
 struct EditReport {
     std::size_t in_region{}, moved{};

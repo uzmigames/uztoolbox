@@ -11,8 +11,9 @@ UzToolbox was developed inside the Assets3D repository until 2026-12-23; the com
 ### Added
 
 - **Smoothing by a length:** `geometry.smooth --length 30` takes away the dents and folds shorter than 30 mm and leaves the longer ones, at any density
-  of the mesh, without making sleeves and fingers thinner; rims, sharp edges (`--keep-angle`) and seams stay, and the report names parts that go through
-  one another now. Without a region the command line takes the whole document ([docs/geometry.md](docs/geometry.md)).
+  of the mesh; rims, sharp edges (`--keep-angle`) and seams stay, and so do cords, fingers and other stretches too thin for the length, which the report
+  names with their place, as it names parts that go through one another now. With `--length` the command line may leave the region out, for the whole
+  document; a length that changes nothing is a failure with its reason ([docs/geometry.md](docs/geometry.md)).
 - **The relief goes into the export for UzEngine:** `delivery.cook_uzengine` cooks the height map of a material with `extras.relief` and writes it with
   its depth into the `.uzmat`; a material without one gives the same files as before
   ([docs/export-and-delivery.md](docs/export-and-delivery.md)).

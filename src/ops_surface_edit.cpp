@@ -242,6 +242,7 @@ Json new_crossings(const fbx::Mesh& before, const fbx::Mesh& after, const Joined
 }
 
 Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources, const fs::path& out) {
+    if (!sources.count("region") && !(p.at("length_mm").get<double>() > 0)) throw std::invalid_argument("geometry.smooth requires source region; only --length may go without it");
     require_new_folder("geometry.smooth", out);
     Json source_files = Json::array(), meshes = Json::array();
     fbx::Scene scene = read_scene(sources.at("input"), "input", source_files);
@@ -257,18 +258,29 @@ Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources,
     o.keep_angle = p.at("keep_angle").get<double>();
     o.free_seams = p.at("free_seams").get<bool>();
     bool pass = false;
+    std::string reason;
     for (fbx::Mesh& mesh : scene.meshes) {
         if (!region.mesh.empty() && region.mesh != mesh.name) continue;
         const JoinedPlaces places = join_places(mesh);
         const fbx::Mesh before = o.length > 0 ? mesh : fbx::Mesh{};
         const EditReport r = smooth_region(mesh, places, region_shares(mesh, places, region), o);
-        pass = pass || r.in_region;
+        if (o.length > 0) {
+            // A length that changes nothing is no result: say why.
+            const double far = r.way.empty() ? 0 : *std::max_element(r.way.begin(), r.way.end());
+            if (r.length.solved && far >= 1e-6) pass = true;
+            else if (!r.in_region) reason += mesh.name + ": no point in the region; ";
+            else if (r.length.solved) reason += mesh.name + ": no point moves by a thousandth of a millimetre; ";
+            else reason += mesh.name + ": every point in the region is held, as a piece shorter than the length, as a part thinner than it, or at a rim, an edge or a seam; ";
+        } else pass = pass || r.in_region;
         meshes.push_back({{"mesh", mesh.name}, {"vertices", mesh.positions.size()}, {"in_region", r.in_region}, {"moved", r.moved}, {"way_mm", spread(millimetres(r.way))},
                           {"faces_turned_over", r.turned_faces}, {"volume_m3", {r.volume_before, r.volume_after}}});
         if (o.length > 0) {
             meshes.back()["held"] = {{"places", r.length.held}, {"rim_edges", r.length.rim_edges}, {"sharp_edges", r.length.sharp_edges}, {"seam_edges", r.length.seam_edges},
-                                     {"branching_edges", r.length.branching_edges}, {"small_pieces", r.length.small_pieces}};
-            meshes.back()["solver"] = {{"places", r.length.solved}, {"needles", r.length.needles}, {"memory_mb", r.length.factor_bytes >> 20}};
+                                     {"branching_edges", r.length.branching_edges}, {"small_pieces", r.length.small_pieces},
+                                     {"thin_places", r.length.thin_places}, {"thin_parts", r.length.thin.size()}, {"thin_at", Json::array()}};
+            for (std::size_t i = 0; i < std::min<std::size_t>(r.length.thin.size(), 10); ++i)
+                meshes.back()["held"]["thin_at"].push_back({{"at", r.length.thin[i].at}, {"girth_mm", r.length.thin[i].girth * 1000}, {"places", r.length.thin[i].places}});
+            meshes.back()["solver"] = {{"places", r.length.solved}, {"needles", r.length.needles}, {"memory_mb", r.length.factor_bytes >> 20}, {"error_mm", r.length.error * 1000}};
             meshes.back()["crossings"] = new_crossings(before, mesh, places);
         }
     }
@@ -278,6 +290,7 @@ Result run_smooth(const Json& p, const std::map<std::string, fs::path>& sources,
     write_file(out / "edited.uzsource", bytes.data(), bytes.size());
     Json report = header("geometry.smooth", std::move(source_files), p);
     report["diagnostics_pass"] = pass;  // a region that holds no point is an error of the region
+    if (!pass && !reason.empty()) report["reason"] = reason.substr(0, reason.size() - 2);
     report["summary"] = {{"name", scene.name}, {"meshes", std::move(meshes)}};
     report["files"] = {"edited.uzsource"};
     report["region"] = sources.count("region") ? "given" : "whole document";
@@ -640,7 +653,7 @@ Family surface_edit_family() {
                boolean_parameter("free_seams", "--free-seams", "With --length: the points on seams of UV and material move with the skin instead of staying")},
               notes, true,
               "One region of a mesh made smooth, with a soft edge: the document again as edited.uzsource, with the same polygons, UV and weights, and every point outside the region where it was. "
-              "region: JSON, uzasset.region/1; on the command line it may be left out, for the whole document",
+              "region: JSON, uzasset.region/1; only with --length may the command line leave it out, for the whole document",
               {"uzsource", "json"}, {}, {"region"}},
              {"geometry.carry", 1, {"input", "from"},
               {boolean_parameter("weights", "--weights", "Carry the weights, and the bones when the input has none"),

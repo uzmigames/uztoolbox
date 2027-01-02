@@ -40,4 +40,9 @@ private:
     std::size_t bytes_{};
 };
 
+// x of matrix x = right by its factor, with one round more for what rounding left. mass: of every row, not more than the matrix gives it (x matrix x >= mass x x).
+// Throws std::invalid_argument when what is left of the equations allows x to be off by more than `most` in the mean; `error` is made that bound if it is larger.
+std::vector<std::array<double, 3>> solve_checked(const SparseCholesky& factor, const SparseSymmetric& matrix, const std::vector<double>& mass,
+                                                 const std::vector<std::array<double, 3>>& right, double most, double& error);
+
 } // namespace uzasset

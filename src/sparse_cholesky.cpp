@@ -206,4 +206,28 @@ void SparseCholesky::solve(std::vector<std::array<double, 3>>& right) const {
     for (std::size_t i = 0; i < x.size(); ++i) right[order_[i]] = x[i];
 }
 
+std::vector<std::array<double, 3>> solve_checked(const SparseCholesky& factor, const SparseSymmetric& matrix, const std::vector<double>& mass,
+                                                 const std::vector<std::array<double, 3>>& right, double most, double& error) {
+    std::vector<std::array<double, 3>> x = right, left;
+    const auto rest = [&] {
+        left = right;
+        for (std::size_t i = 0; i < x.size(); ++i)
+            for (std::size_t k = matrix.start[i]; k < matrix.start[i + 1]; ++k)
+                for (std::size_t c = 0; c < 3; ++c) left[i][c] -= matrix.value[k] * x[matrix.column[k]][c];
+    };
+    factor.solve(x);
+    rest();
+    factor.solve(left);
+    for (std::size_t i = 0; i < x.size(); ++i)
+        for (std::size_t c = 0; c < 3; ++c) x[i][c] += left[i][c];
+    // matrix >= mass, so the error e has e mass e <= left / mass x left.
+    rest();
+    double off = 0, whole = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) off += (left[i][0] * left[i][0] + left[i][1] * left[i][1] + left[i][2] * left[i][2]) / mass[i], whole += mass[i];
+    off = whole > 0 ? std::sqrt(off / whole) : 0;
+    if (!(off <= most)) throw std::invalid_argument("the solver did not find the answer, it may be off by " + std::to_string(off) + " m: a shorter length, or a mesh without needles");
+    error = std::max(error, off);
+    return x;
+}
+
 } // namespace uzasset

@@ -324,7 +324,7 @@ or materials do (`--layers-may-change` lets these pass). The picture options are
 
 ### `geometry.smooth`
 
-Sources `input` and, if not the whole document, `region`; writes `edited.uzsource`: the same document, other places for the points of the region. Points
+Sources `input` and `region`, which only `--length` may go without, for the whole document; writes `edited.uzsource`: the same document, other places for the points of the region. Points
 with a share of 0, polygons, UV and weights stay bit for bit; normals and tangents that the document holds turn with the skin, also at
 the neighbours of the region. Four ways:
 
@@ -332,7 +332,7 @@ the neighbours of the region. Four ways:
 |---|---|---|
 | `--rounds` (40), `--factor` (0.5) | every round a point goes that part of the way to the mean of its neighbours, times its share | joints, steps, seams; it also shrinks a little |
 | the same and `--back` | after every round one back by that factor, a little over `--factor` (0.55 and 0.565) | noise and rings; the form keeps its volume |
-| `--length` (mm) | waves shorter than the length go, longer ones stay, at any density of the mesh: a wave of the length keeps 1/2 of its height, one of half the length 1/20, one of twice the length 0.98 | small dents and folds of a whole piece, without getting thinner |
+| `--length` (mm) | waves shorter than the length go, longer ones stay, at any density of the mesh: a wave of the length keeps 1/2 of its height, one of half the length 1/20, one of twice the length 0.98 | small dents and folds of a whole piece; what is too thin for the length is held |
 | `--plate` | the skin over the region laid new as a thin plate that leaves the border in the direction in which the skin comes | dents, false grooves, a cut-off nail; the old form inside the region is forgotten |
 
 `--along-normal` lets a point go only along its normal, `--limit` holds its way (metres). Report per mesh: points in the region, points moved,
@@ -341,15 +341,23 @@ holds no point is an error. A job and an MCP tool name every source: there `{"sc
 
 **By length** (`src/bending.cpp`). Rounds reach as far as the mesh is coarse; a length does not depend on it. The surface is a sheet held by its old form
 that resists bending: `(M + t B) x = M x0`, with the area `M` of each point and the bending `B` of the old form, and the same once more for what went
-away, which gives the volume back: a tube keeps its radius as long as its girth is well over the length. `t = (1 + sqrt 2) (length / 2 pi)^4`, so that
+away, which gives the volume back: a tube keeps its radius as long as its girth is well over the length (a girth of twice
+the length loses 2 % of it, 1.7 lengths 5 %, one length the half). `t = (1 + sqrt 2) (length / 2 pi)^4`, so that
 both passes together keep a half at the length. `B` is the cotangent Laplacian squared, not the quadratic bending over hinges (Bergou and others, 2006):
 on a regular net the hinges give 3 to 9 times the bending of a wave, by its direction to the edges, and the length would not be the one asked for.
 
 - Held bit for bit: open rims, edges of three and more polygons, edges whose polygons turn by more than `--keep-angle` (60 degrees; 180: none), and the
   seams of UV and material, which `--free-seams` lets go; and every piece of the mesh that is no longer than the length (a buckle, a rivet), which
-  would melt. At a rim and a sharp edge the surface may have a kink; over a seam it runs on.
+  would melt. At a rim and a sharp edge the surface may have a kink; over a seam it runs on. A triangle so thin that its normal means nothing hides
+  no sharp edge: the polygons on both sides of it are compared.
+- Held too: thin stretches of a longer piece, a cord, a finger, the tip of a tail. At each point the shortest way round the surface is looked for; where it
+  is under 1.7 lengths and the walls along it do not lean (by more than 17 degrees: that is a bump or a dent, which goes), the point stays, with the skin
+  up to 0.3 girths from it. A stretch shorter than a quarter of its girth is the wall of a fold and goes too. The loose shreds of a generated high and
+  a fold that lies over itself like a finger are thin as well: they stay and are named, clean them first. The report names their number (`held.thin_places`, `thin_parts`) and the ten largest stretches with place and least girth
+  (`thin_at`): to smooth them, a shorter length in a region of their own.
 - A region ends like a held seam; its shares between 0 and 1 go that part of the way. `--limit` and `--along-normal` work as in the other ways.
-- The report adds the held edges by kind, the points solved, the points at triangles so thin that their bending counts less, the memory of the solver, and
+- Nothing solved, or no point moved by a thousandth of a millimetre, is a failure (exit 2) and `reason` says why: no point in the region, or all of them held.
+- The report adds the held edges by kind, the points solved, the most that the solver may be off in the mean (`error_mm`; over 1/10,000 of the length it is refused), the points at triangles so thin that their bending counts less, the memory of the solver, and
   the pairs of triangles of the same mesh that cross now and did not before, with ten places. Crossings between two meshes: `geometry.crossings`.
 - One thread, the same result every time. Measured with reading, writing and the crossings (a generated pair of trousers, 60 mm): 175,000
   points in 24 s with 0.6 GB for the solver; 700,000 points in under 4 minutes with 2.6 GB for the solver and about 11 GB for the whole program. A solver that

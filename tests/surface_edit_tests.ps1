@@ -85,6 +85,13 @@ try {
     Check ((Smooth 'lc' (Text 'whole.json' '{"schema": "uzasset.region/1", "places": [{"whole": true}]}') @('--length', '60', '--free-seams')) -eq 0 -and (Hash 'lb/edited.uzsource') -eq (Hash 'lc/edited.uzsource')) 'which is the whole mesh, the same every time'
     Check ((Smooth 'ld' $ball @('--length', '60', '--plate')) -eq 1 -and $said -match 'two ways') 'a length and a plate together are refused'
     Check ((Op @('geometry.smooth', '--source', "input=$net", '--source', "other=$net", '--output-dir', (Join-Path $work 'le'))) -eq 1) 'a source that it does not know is refused'
+    # Only the length may go without a region: the old ways would take the whole document.
+    Check ((Op @('geometry.smooth', '--source', "input=$net", '--output-dir', (Join-Path $work 'lf'))) -eq 1 -and $said -match 'requires source region' -and -not (Test-Path -LiteralPath (Join-Path $work 'lf'))) "rounds without a region are refused: $said"
+    Check ((Op @('geometry.smooth', '--source', "input=$net", '--plate', '--output-dir', (Join-Path $work 'lf'))) -eq 1 -and $said -match 'requires source region') "a plate without a region is refused: $said"
+    # Nothing done is a defect with its reason: a length beyond the size of the mesh, and a region without a point.
+    Check ((Smooth 'lg' $ball @('--length', '5000', '--free-seams')) -eq 2 -and (Report 'lg').reason -match 'shorter than the length') "a length larger than the mesh is a defect: $((Report 'lg').reason)"
+    Check ((Smooth 'lh' (Join-Path $work 'far.json') @('--length', '60')) -eq 2 -and (Report 'lh').reason -match 'no point in the region') "a region without a point is one too: $((Report 'lh').reason)"
+    Check (-not (Report 'la').Contains('reason')) 'what was smoothed needs no reason'
 
     # Weights, UV and attributes from the flat net of 20 x 20 cells to one of 10 x 10 on the same ground: weight and UV grow evenly with x and y, so they are known everywhere.
     $flat = Join-Path $work 'flat.uzsource'; $coarse = Join-Path $work 'coarse.uzsource'
